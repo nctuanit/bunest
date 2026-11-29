@@ -584,6 +584,44 @@ export class ItemEntity {
     index.dispose();
   });
 
+  it("indexes @bunest/* framework library packages without generating .bunest/types/bunest.d.ts", async () => {
+    vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": true };
+
+    const monoRoot = createTempWorkspace({
+      "package.json": JSON.stringify({ name: "bunest-monorepo", private: true }),
+      "packages/security/package.json": JSON.stringify({ name: "@bunest/security", version: "0.1.0" }),
+      "packages/security/src/sample.service.ts": `function Injectable(): ClassDecorator { return () => {}; }
+@Injectable()
+export class SampleService {}
+`,
+    });
+
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(monoRoot), name: "mono", index: 0 }];
+    const index = new BunestWorkspaceIndex();
+    await index.initialize();
+
+    const svcPath = join(monoRoot, "packages/security/src/sample.service.ts");
+    const svcDtsPath = join(monoRoot, "packages/security/.bunest/types/bunest.d.ts");
+    vscodeMockState.didChangeDocEmitter.fire({
+      document: createMockTextDocument(
+        svcPath,
+        `function Injectable(): ClassDecorator { return () => {}; }
+@Injectable()
+export class SampleService {
+  readonly ok = true;
+}
+`,
+      ),
+      contentChanges: [{ text: "readonly ok = true;" }],
+    });
+    await Bun.sleep(60);
+
+    expect(index.getSnapshotForFile(svcPath)).toBeDefined();
+    expect(existsSyncPath(svcDtsPath)).toBe(false);
+
+    index.dispose();
+  });
+
   it("supports @BaseEntity<Key>() in live zero-save typegen, Hover, repository autocomplete, and SQL preview", async () => {
     vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": true };
 

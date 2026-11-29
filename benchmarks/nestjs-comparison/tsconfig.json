@@ -4,9 +4,12 @@
     "module": "Preserve",
     "moduleResolution": "bundler",
     "lib": ["ESNext"],
+    "types": ["bun"],
+    "allowImportingTsExtensions": true,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "strict": true,
+    "strictPropertyInitialization": false,
     "skipLibCheck": true,
     "noEmit": true
   },

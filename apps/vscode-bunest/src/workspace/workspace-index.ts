@@ -104,7 +104,12 @@ export function sourceLocationToVscodeRange(loc: SourceLocation): vscode.Range {
 function isConfirmedBunestProject(cwd: string): boolean {
   if (existsSyncPath(join(cwd, "bunest.json"))) return true;
   if (findBunestConfigPath(cwd) !== null) return true;
-  if (existsSyncPath(join(cwd, ".bunest", "types"))) return true;
+  if (
+    existsSyncPath(join(cwd, ".bunest", "types")) &&
+    existsSyncPath(join(cwd, "src"))
+  ) {
+    return true;
+  }
   const pkgPath = join(cwd, "package.json");
   if (existsSyncPath(pkgPath)) {
     try {
@@ -117,6 +122,25 @@ function isConfirmedBunestProject(cwd: string): boolean {
     }
   }
   return false;
+}
+
+function isFrameworkLibraryPackage(cwd: string): boolean {
+  if (
+    existsSyncPath(join(cwd, "bunest.json")) ||
+    findBunestConfigPath(cwd) !== null
+  ) {
+    return false;
+  }
+  const pkgPath = join(cwd, "package.json");
+  if (!existsSyncPath(pkgPath)) return false;
+  try {
+    const parsed = JSON.parse(readTextSync(pkgPath)) as { name?: unknown };
+    return (
+      typeof parsed.name === "string" && parsed.name.startsWith("@bunest/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function isBunestWorkspace(cwd: string): boolean {
@@ -508,7 +532,8 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
       cfgTypegen?.includeGlobalNamespace ??
       cliTypegen.config.includeGlobalNamespace ??
       true;
-    const typegenEnabled = isConfirmedBunest && cliTypegen.enabled;
+    const typegenEnabled =
+      isConfirmedBunest && !isFrameworkLibraryPackage(cwd) && cliTypegen.enabled;
 
     return {
       sourceRoot,

@@ -1347,11 +1347,8 @@ async function main(): Promise<void> {
     "@bunest/core": readPkgVersion(
       join(REPO_ROOT, "packages/core/package.json"),
     ),
-    "@bunest/core": readPkgVersion(
-      join(REPO_ROOT, "packages/common/package.json"),
-    ),
     "@bunest/core/http": readPkgVersion(
-      join(REPO_ROOT, "packages/http/package.json"),
+      join(REPO_ROOT, "packages/core/package.json"),
     ),
     "@bunest/validation": readPkgVersion(
       join(REPO_ROOT, "packages/validation/package.json"),

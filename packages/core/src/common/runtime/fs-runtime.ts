@@ -290,7 +290,17 @@ export async function runSubprocess(
       cwd: options.cwd,
       env: options.env,
       stdio: ["pipe", "pipe", "pipe"],
-    });
+    }) as unknown as {
+      readonly stdin?: {
+        write(data: string | Uint8Array): void;
+        end(): void;
+      } | null;
+      readonly stdout?: { on(event: "data", cb: (chunk: Uint8Array) => void): void } | null;
+      readonly stderr?: { on(event: "data", cb: (chunk: Uint8Array) => void): void } | null;
+      kill(signal?: string): boolean;
+      on(event: "error", cb: (err: Error) => void): void;
+      on(event: "close", cb: (code: number | null) => void): void;
+    };
 
     const stdoutChunks: Uint8Array[] = [];
     const stderrChunks: Uint8Array[] = [];

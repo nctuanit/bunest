@@ -3127,7 +3127,7 @@ export class GraphQLSchemaFactory {
 
         const inputResolvers: SchemaFirstResolversMap | SchemaFirstResolversMap[] =
           options.resolvers
-            ? [discovered, ...toArray(options.resolvers)]
+            ? [discovered, ...toArray<SchemaFirstResolversMap>(options.resolvers)]
             : discovered;
         const effectiveResolvers =
           await options.transformResolvers(inputResolvers);
@@ -3138,11 +3138,11 @@ export class GraphQLSchemaFactory {
           entry.field.subscribe = undefined;
         }
 
-        for (const map of toArray(effectiveResolvers)) {
+        for (const map of toArray<SchemaFirstResolversMap>(effectiveResolvers)) {
           this.applyResolversMap(schema, map);
         }
       } else if (options.resolvers) {
-        for (const map of toArray(options.resolvers)) {
+        for (const map of toArray<SchemaFirstResolversMap>(options.resolvers)) {
           this.applyResolversMap(schema, map);
         }
       }

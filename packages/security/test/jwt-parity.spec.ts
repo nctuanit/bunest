@@ -29,7 +29,7 @@ async function exportPem(
 
 describe("@nestjs/jwt v12 Parity (JwtService, JwtModule, Errors & Dynamic Secrets)", () => {
   it("supports signAsync & verifyAsync with object, string, and Uint8Array/Buffer payloads", async () => {
-    const jwt = new JwtService({ secret: "async-parity-secret-key" });
+    const jwt: JwtService = new JwtService({ secret: "async-parity-secret-key" });
 
     // 1. Plain object payload
     const objToken = await jwt.signAsync(
@@ -65,7 +65,7 @@ describe("@nestjs/jwt v12 Parity (JwtService, JwtModule, Errors & Dynamic Secret
   });
 
   it("supports complete: true on verify/verifyAsync, mutatePayload, clockTimestamp, maxAge, and nonce", async () => {
-    const jwt = new JwtService({ secret: "claims-parity-secret" });
+    const jwt: JwtService = new JwtService({ secret: "claims-parity-secret" });
 
     // mutatePayload: false (default) does not mutate input
     const immutableInput: Record<string, unknown> = { sub: "u1" };
@@ -141,7 +141,7 @@ describe("@nestjs/jwt v12 Parity (JwtService, JwtModule, Errors & Dynamic Secret
   });
 
   it("exports jsonwebtoken-compatible error classes sharing instanceof with Bunest exceptions", async () => {
-    const jwt = new JwtService({ secret: "err-secret" });
+    const jwt: JwtService = new JwtService({ secret: "err-secret" });
     const nowSec = Math.floor(Date.now() / 1000);
 
     const expired = await jwt.signAsync({ sub: "u", exp: nowSec - 30 });
@@ -195,7 +195,7 @@ describe("@nestjs/jwt v12 Parity (JwtService, JwtModule, Errors & Dynamic Secret
     };
     const seenCalls: JwtSecretRequestType[] = [];
 
-    const jwt = new JwtService({
+    const jwt: JwtService = new JwtService({
       secretOrKeyProvider: async (requestType, tokenOrPayload) => {
         seenCalls.push(requestType);
         await Promise.resolve();
