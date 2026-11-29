@@ -7,7 +7,7 @@ import {
   type FactoryDependency,
   type ModuleMetadata,
 } from "@bunest/core";
-import { isString, toArray } from "@bunest/core/common";
+import { isPlainObject, isString, toArray } from "@bunest/core/common";
 import {
   JwtExpiredException,
   JwtInvalidException,
@@ -158,10 +158,6 @@ function inferAlgFromEcCurve(crv: string | undefined): JwksAlgorithm | null {
   }
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Validates and imports a public RSA or EC JWK into a WebCrypto `CryptoKey`
  * suitable for JWT signature verification.
@@ -173,7 +169,7 @@ export async function importPublicJwk(
   jwk: JwksKey,
   alg?: JwksAlgorithm,
 ): Promise<{ key: CryptoKey; algorithm: JwksAlgorithm }> {
-  if (!isPlainRecord(jwk) || typeof jwk.kty !== "string") {
+  if (!isPlainObject(jwk) || typeof jwk.kty !== "string") {
     throw new JwtInvalidException("Malformed JWK: missing kty");
   }
 
@@ -513,7 +509,7 @@ export class JwksClient {
       throw new JwtInvalidException("Malformed JWT encoding or JSON");
     }
 
-    if (!isPlainRecord(header) || !isPlainRecord(payload)) {
+    if (!isPlainObject(header) || !isPlainObject(payload)) {
       throw new JwtInvalidException("Malformed JWT header or payload");
     }
 
@@ -593,7 +589,7 @@ export class JwksClient {
       : undefined;
 
     if (kid !== undefined) {
-      const byKid = keys.filter((k) => isPlainRecord(k) && k.kid === kid);
+      const byKid = keys.filter((k) => isPlainObject(k) && k.kid === kid);
       if (byKid.length === 0) {
         return undefined;
       }
@@ -627,7 +623,7 @@ export class JwksClient {
 
     // No kid in JWT header: reject if JWKS only contains oct keys
     const sigKeys = keys.filter(
-      (k) => isPlainRecord(k) && (k.use === undefined || k.use === "sig"),
+      (k) => isPlainObject(k) && (k.use === undefined || k.use === "sig"),
     );
     if (
       sigKeys.length > 0 &&
@@ -701,13 +697,13 @@ export class JwksClient {
         );
       }
 
-      if (!isPlainRecord(body) || !Array.isArray(body.keys)) {
+      if (!isPlainObject(body) || !Array.isArray(body.keys)) {
         throw new JwtInvalidException(
           `Invalid JWKS payload from ${this.jwksUri}: expected { keys: [...] }`,
         );
       }
 
-      const keys = (body.keys as unknown[]).filter(isPlainRecord) as JwksKey[];
+      const keys = (body.keys as unknown[]).filter(isPlainObject) as JwksKey[];
       const now = this.nowFn();
       this.cache = {
         keys,

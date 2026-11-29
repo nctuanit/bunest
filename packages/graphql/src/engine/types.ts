@@ -24,6 +24,9 @@ import {
   type ObjectTypeDefinitionNode,
   type ObjectTypeExtensionNode,
   type OperationDefinitionNode,
+  type OperationTypeNode,
+  type SchemaDefinitionNode,
+  type SchemaExtensionNode,
   type TypeNode,
   type UnionTypeDefinitionNode,
   type UnionTypeExtensionNode,
@@ -40,7 +43,6 @@ import {
   GraphQLString,
   type Maybe,
 } from "./scalars";
-import type { GraphQLSchema } from "./schema";
 
 export type ThunkReadonlyArray<T> = (() => readonly T[]) | readonly T[];
 export type ThunkObjMap<T> = (() => Record<string, T>) | Record<string, T>;
@@ -86,13 +88,59 @@ export function pathToArray(path: ResponsePath): (string | number)[] {
   return flattened.reverse();
 }
 
+export interface InterfaceImplementations {
+  readonly objects: readonly GraphQLObjectType[];
+  readonly interfaces: readonly GraphQLInterfaceType[];
+}
+
+export interface GraphQLSchemaNormalizedConfig {
+  readonly description: Maybe<string>;
+  readonly query: Maybe<GraphQLObjectType>;
+  readonly mutation: Maybe<GraphQLObjectType>;
+  readonly subscription: Maybe<GraphQLObjectType>;
+  readonly types: readonly GraphQLNamedType[];
+  readonly directives: readonly GraphQLDirective[];
+  readonly assumeValid: boolean;
+  readonly extensions: Readonly<Record<string, unknown>>;
+  readonly astNode: Maybe<SchemaDefinitionNode>;
+  readonly extensionASTNodes: readonly SchemaExtensionNode[];
+}
+
+/** Structural contract implemented by `GraphQLSchema` without importing `./schema`. */
+export interface GraphQLSchemaLike {
+  readonly description: Maybe<string>;
+  extensions: Record<string, unknown>;
+  readonly astNode: Maybe<SchemaDefinitionNode>;
+  readonly extensionASTNodes: readonly SchemaExtensionNode[];
+  readonly [Symbol.toStringTag]: string;
+  getQueryType(): Maybe<GraphQLObjectType>;
+  getMutationType(): Maybe<GraphQLObjectType>;
+  getSubscriptionType(): Maybe<GraphQLObjectType>;
+  getRootType(operation: OperationTypeNode): Maybe<GraphQLObjectType>;
+  getTypeMap(): Record<string, GraphQLNamedType>;
+  getType(name: string): Maybe<GraphQLNamedType>;
+  getPossibleTypes(
+    abstractType: GraphQLAbstractType,
+  ): readonly GraphQLObjectType[];
+  getImplementations(
+    interfaceType: GraphQLInterfaceType,
+  ): InterfaceImplementations;
+  isSubType(
+    abstractType: GraphQLAbstractType,
+    maybeSubType: GraphQLObjectType | GraphQLInterfaceType,
+  ): boolean;
+  getDirectives(): readonly GraphQLDirective[];
+  getDirective(name: string): Maybe<GraphQLDirective>;
+  toConfig(): GraphQLSchemaNormalizedConfig;
+}
+
 export interface GraphQLResolveInfo {
   readonly fieldName: string;
   readonly fieldNodes: readonly FieldNode[];
   readonly returnType: GraphQLOutputType;
   readonly parentType: GraphQLObjectType;
   readonly path: ResponsePath;
-  readonly schema: GraphQLSchema;
+  readonly schema: GraphQLSchemaLike;
   readonly fragments: Record<string, FragmentDefinitionNode>;
   readonly rootValue: unknown;
   readonly operation: OperationDefinitionNode;
@@ -1277,7 +1325,7 @@ export function isEqualType(typeA: GraphQLType, typeB: GraphQLType): boolean {
 }
 
 export function isTypeSubTypeOf(
-  schema: GraphQLSchema,
+  schema: GraphQLSchemaLike,
   maybeSubType: GraphQLType,
   superType: GraphQLType,
 ): boolean {
@@ -1311,7 +1359,7 @@ export function isTypeSubTypeOf(
 }
 
 export function doTypesOverlap(
-  schema: GraphQLSchema,
+  schema: GraphQLSchemaLike,
   typeA: GraphQLCompositeType,
   typeB: GraphQLCompositeType,
 ): boolean {
@@ -1337,7 +1385,7 @@ export function doTypesOverlap(
 // ---------------------------------------------------------------------------
 
 export function typeFromAST(
-  schema: GraphQLSchema,
+  schema: GraphQLSchemaLike,
   typeNode: TypeNode,
 ): GraphQLType | undefined {
   if (typeNode.kind === Kind.LIST_TYPE) {

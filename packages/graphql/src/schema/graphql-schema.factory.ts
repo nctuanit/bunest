@@ -39,12 +39,14 @@ import {
   GraphQLList,
   type GraphQLNamedType,
   GraphQLNonNull,
+  type GraphQLNullableType,
   GraphQLObjectType,
   type GraphQLOutputType,
   type GraphQLResolveInfo,
   GraphQLScalarType,
   GraphQLSchema,
   GraphQLString,
+  type GraphQLType,
   GraphQLUnionType,
   isEnumType,
   isInputObjectType,
@@ -602,12 +604,14 @@ function mergeTwoSchemas(
   const overlayMap = overlaySchema.getTypeMap();
   const resolved = new Map<string, GraphQLNamedType>();
 
-  const remapType = <T>(t: T): T => {
+  const remapType = <T extends GraphQLType>(t: T): T => {
     if (isNonNullType(t)) {
-      return new GraphQLNonNull(remapType(t.ofType) as any) as unknown as T;
+      return new GraphQLNonNull(
+        remapType(t.ofType) as GraphQLNullableType,
+      ) as unknown as T;
     }
     if (isListType(t)) {
-      return new GraphQLList(remapType(t.ofType) as any) as unknown as T;
+      return new GraphQLList(remapType(t.ofType)) as unknown as T;
     }
     if (t && typeof t === "object" && "name" in t) {
       const named = resolved.get((t as unknown as GraphQLNamedType).name);
@@ -3289,11 +3293,17 @@ export class GraphQLSchemaFactory {
       for (const [scalarName, customScalar] of customScalars.entries()) {
         const existing = schema.getType(scalarName);
         if (isScalarType(existing)) {
-          (existing as any).serialize = customScalar.serialize;
-          (existing as any).parseValue = customScalar.parseValue;
-          (existing as any).parseLiteral = customScalar.parseLiteral;
+          const mutableScalar = existing as {
+            serialize: GraphQLScalarType["serialize"];
+            parseValue: GraphQLScalarType["parseValue"];
+            parseLiteral: GraphQLScalarType["parseLiteral"];
+            description: GraphQLScalarType["description"];
+          };
+          mutableScalar.serialize = customScalar.serialize;
+          mutableScalar.parseValue = customScalar.parseValue;
+          mutableScalar.parseLiteral = customScalar.parseLiteral;
           if (customScalar.description !== undefined) {
-            (existing as any).description = customScalar.description;
+            mutableScalar.description = customScalar.description;
           }
         }
       }
@@ -3315,9 +3325,8 @@ export class GraphQLSchemaFactory {
               const leaf = unwrapLeaf(arg.type);
               const customScalar = customScalars.get(leaf.name);
               if (customScalar) {
-                (arg as any).defaultValue = customScalar.parseValue(
-                  arg.defaultValue,
-                );
+                (arg as { defaultValue: unknown }).defaultValue =
+                  customScalar.parseValue(arg.defaultValue);
               }
             }
           }
@@ -3493,8 +3502,9 @@ export class GraphQLSchemaFactory {
             const targetType = schema.getType(typeName);
             if (isObjectType(targetType)) {
               const existingExt =
-                (targetType.extensions as Record<string, any>) ?? {};
-              (targetType as any).extensions = {
+                (targetType.extensions as Record<string, Record<string, Record<string, unknown>>>) ??
+                {};
+              (targetType as { extensions: Record<string, unknown> }).extensions = {
                 ...existingExt,
                 apollo: {
                   ...(existingExt.apollo ?? {}),

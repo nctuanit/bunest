@@ -7,7 +7,7 @@ import {
   type FactoryDependency,
   type ModuleMetadata,
 } from "@bunest/core";
-import { toArray } from "@bunest/core/common";
+import { isPlainObject, toArray } from "@bunest/core/common";
 import { JwtInvalidException } from "../jwt/jwt.errors";
 import type { JwtPayload } from "../jwt/jwt.interface";
 import { timingSafeEqualString } from "../utils/crypto.util";
@@ -146,10 +146,6 @@ export interface OidcTokenExchangeResult<
   readonly claims: T;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function defaultDiscoveryUrl(issuer: string): string {
   return `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
 }
@@ -259,7 +255,7 @@ export class OidcService {
         );
       }
 
-      if (!isPlainRecord(raw)) {
+      if (!isPlainObject(raw)) {
         throw new OAuth2Exception(
           "OIDC discovery document must be a JSON object",
         );

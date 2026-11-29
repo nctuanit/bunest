@@ -1882,6 +1882,291 @@ function buildDerivedWhereAndParams(
   };
 }
 
+interface CompiledDerivedParamBinding {
+  readonly argIndex: number;
+  readonly kind: "serialize" | "containing" | "startsWith" | "endsWith" | "raw";
+  readonly nullSwitchesSql: boolean;
+  readonly colMeta: CompiledColumnMetadata | undefined;
+}
+
+interface CompiledDerivedTemplate {
+  readonly sql: string;
+  readonly bindings: readonly CompiledDerivedParamBinding[];
+  readonly expectedArgs: number;
+}
+
+const EMPTY_DERIVED_PARAMS: unknown[] = [];
+
+function compileFixedDerivedTemplate(
+  parsed: ParsedDerivedQuery,
+  tableRef: string,
+  dialect: OrmDialect,
+  colMaps: ResolvedColumnMaps,
+  selectSql?: string,
+): CompiledDerivedTemplate | undefined {
+  if (parsed.action === "findPage" || parsed.action === "findCursor") {
+    return undefined;
+  }
+
+  const whereParts: string[] = [];
+  const bindings: CompiledDerivedParamBinding[] = [];
+  let argCursor = 0;
+  let paramCounter = 0;
+  const nextPh = () => formatPlaceholder(++paramCounter, dialect);
+
+  for (let i = 0; i < parsed.predicates.length; i++) {
+    const p = parsed.predicates[i]!;
+    if (
+      p.operator === "in" ||
+      p.operator === "notIn" ||
+      p.operator === "custom"
+    ) {
+      return undefined;
+    }
+
+    const prefix = p.combinator ? ` ${p.combinator} ` : "";
+    const quotedCol = quoteIdentifier(p.column, dialect, "column name");
+    const colExpr = p.ignoreCase ? `LOWER(${quotedCol})` : quotedCol;
+    const wrapPh = (ph: string) => (p.ignoreCase ? `LOWER(${ph})` : ph);
+    const colMeta = colMaps.byCol.get(p.column);
+
+    switch (p.operator) {
+      case "isNull":
+        whereParts.push(`${prefix}${quotedCol} IS NULL`);
+        break;
+      case "isNotNull":
+        whereParts.push(`${prefix}${quotedCol} IS NOT NULL`);
+        break;
+      case "isTrue":
+        whereParts.push(
+          `${prefix}${quotedCol} = ${booleanLiteral(dialect, true)}`,
+        );
+        break;
+      case "isFalse":
+        whereParts.push(
+          `${prefix}${quotedCol} = ${booleanLiteral(dialect, false)}`,
+        );
+        break;
+      case "eq":
+        whereParts.push(`${prefix}${colExpr} = ${wrapPh(nextPh())}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: true,
+          colMeta,
+        });
+        break;
+      case "ne":
+        whereParts.push(`${prefix}${colExpr} <> ${wrapPh(nextPh())}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: true,
+          colMeta,
+        });
+        break;
+      case "gt":
+        whereParts.push(`${prefix}${quotedCol} > ${nextPh()}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: false,
+          colMeta,
+        });
+        break;
+      case "gte":
+        whereParts.push(`${prefix}${quotedCol} >= ${nextPh()}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: false,
+          colMeta,
+        });
+        break;
+      case "lt":
+        whereParts.push(`${prefix}${quotedCol} < ${nextPh()}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: false,
+          colMeta,
+        });
+        break;
+      case "lte":
+        whereParts.push(`${prefix}${quotedCol} <= ${nextPh()}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "serialize",
+          nullSwitchesSql: false,
+          colMeta,
+        });
+        break;
+      case "between": {
+        const p1 = nextPh();
+        const p2 = nextPh();
+        whereParts.push(`${prefix}${quotedCol} BETWEEN ${p1} AND ${p2}`);
+        bindings.push(
+          {
+            argIndex: argCursor++,
+            kind: "serialize",
+            nullSwitchesSql: false,
+            colMeta,
+          },
+          {
+            argIndex: argCursor++,
+            kind: "serialize",
+            nullSwitchesSql: false,
+            colMeta,
+          },
+        );
+        break;
+      }
+      case "containing":
+        whereParts.push(
+          `${prefix}${colExpr} LIKE ${wrapPh(nextPh())} ESCAPE '!'`,
+        );
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "containing",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+      case "notContaining":
+        whereParts.push(
+          `${prefix}${colExpr} NOT LIKE ${wrapPh(nextPh())} ESCAPE '!'`,
+        );
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "containing",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+      case "startsWith":
+        whereParts.push(
+          `${prefix}${colExpr} LIKE ${wrapPh(nextPh())} ESCAPE '!'`,
+        );
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "startsWith",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+      case "endsWith":
+        whereParts.push(
+          `${prefix}${colExpr} LIKE ${wrapPh(nextPh())} ESCAPE '!'`,
+        );
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "endsWith",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+      case "like":
+        whereParts.push(`${prefix}${colExpr} LIKE ${wrapPh(nextPh())}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "raw",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+      case "notLike":
+        whereParts.push(`${prefix}${colExpr} NOT LIKE ${wrapPh(nextPh())}`);
+        bindings.push({
+          argIndex: argCursor++,
+          kind: "raw",
+          nullSwitchesSql: false,
+          colMeta: undefined,
+        });
+        break;
+    }
+  }
+
+  const profile = getDialectProfile(dialect);
+  const whereClause =
+    whereParts.length > 0 ? ` WHERE ${whereParts.join("")}` : "";
+  const selectExpr = selectSql ?? "*";
+  const orderClause =
+    parsed.orderBy.length > 0
+      ? ` ORDER BY ${parsed.orderBy.map((o) => `${quoteIdentifier(o.column, dialect, "orderBy column")} ${o.direction}`).join(", ")}`
+      : "";
+  const limitClause = profile.formatLimitOffset(
+    parsed.limit,
+    undefined,
+    parsed.orderBy.length > 0,
+  );
+
+  let sql: string;
+  switch (parsed.action) {
+    case "findOne":
+    case "findAll":
+      sql = `SELECT ${selectExpr} FROM ${tableRef}${whereClause}${orderClause}${limitClause}`;
+      break;
+    case "exists": {
+      const existsLimit = profile.formatLimitOffset(1, undefined, false);
+      sql = `SELECT 1 AS found FROM ${tableRef}${whereClause}${existsLimit}`;
+      break;
+    }
+    case "count":
+      sql = `SELECT COUNT(*) AS count FROM ${tableRef}${whereClause}`;
+      break;
+    case "delete":
+      sql = `DELETE FROM ${tableRef}${whereClause}`;
+      break;
+  }
+
+  return {
+    sql,
+    bindings,
+    expectedArgs: parsed.totalArgs,
+  };
+}
+
+function bindDerivedTemplateParams(
+  template: CompiledDerivedTemplate,
+  args: readonly unknown[],
+  dialect: OrmDialect,
+): unknown[] | undefined {
+  const bindings = template.bindings;
+  const len = bindings.length;
+  if (len === 0) {
+    return EMPTY_DERIVED_PARAMS;
+  }
+  for (let i = 0; i < len; i++) {
+    const b = bindings[i]!;
+    if (b.nullSwitchesSql && args[b.argIndex] === null) {
+      return undefined;
+    }
+  }
+  const params = new Array<unknown>(len);
+  for (let i = 0; i < len; i++) {
+    const b = bindings[i]!;
+    const raw = args[b.argIndex];
+    switch (b.kind) {
+      case "serialize":
+        params[i] = b.colMeta ? toDbValue(b.colMeta, raw, dialect) : raw;
+        break;
+      case "containing":
+        params[i] = `%${escapeLikePattern(String(raw))}%`;
+        break;
+      case "startsWith":
+        params[i] = `${escapeLikePattern(String(raw))}%`;
+        break;
+      case "endsWith":
+        params[i] = `%${escapeLikePattern(String(raw))}`;
+        break;
+      case "raw":
+        params[i] = raw;
+        break;
+    }
+  }
+  return params;
+}
+
 function buildDerivedSqlAndParams(
   parsed: ParsedDerivedQuery,
   tableRef: string,
@@ -2118,6 +2403,13 @@ function interpretScalarRow(row: Record<string, unknown> | null): unknown {
   return row[keys[0]!] ?? null;
 }
 
+interface HydratorColumnDescriptor {
+  readonly propName: string;
+  readonly colMeta: CompiledColumnMetadata | undefined;
+}
+
+const MAX_HYDRATOR_DESCRIPTOR_CACHE = 512;
+
 function createRowHydrator<TEntity>(
   meta: OrmRepositoryMetadata<TEntity>,
   colMaps: ResolvedColumnMaps,
@@ -2141,6 +2433,64 @@ function createRowHydrator<TEntity>(
       ? (meta.entity.prototype as object | null)
       : null;
   const hasSchemaColumns = colMaps.byCol.size > 0;
+  const camelCaseMapping = meta.camelCaseMapping;
+
+  const buildDescriptor = (
+    col: string,
+    compiledMeta?: CompiledEntityMetadata,
+  ): HydratorColumnDescriptor => {
+    const colMeta =
+      compiledMeta?.columnsByColumnName.get(col) ??
+      (hasSchemaColumns ? colMaps.byCol.get(col) : undefined);
+    const explicitProp = reverseColumns.get(col) ?? colMeta?.propertyName;
+    const propName =
+      explicitProp !== undefined
+        ? explicitProp
+        : camelCaseMapping && col.includes("_")
+          ? snakeToCamel(col)
+          : col;
+    return { propName, colMeta };
+  };
+
+  // Precompute known column descriptors once for the base (non-compiledMeta) map
+  const baseDescriptors = new Map<string, HydratorColumnDescriptor>();
+  for (const col of reverseColumns.keys()) {
+    baseDescriptors.set(col, buildDescriptor(col));
+  }
+  if (hasSchemaColumns) {
+    for (const col of colMaps.byCol.keys()) {
+      if (!baseDescriptors.has(col)) {
+        baseDescriptors.set(col, buildDescriptor(col));
+      }
+    }
+  }
+
+  const compiledDescriptorsCache = new WeakMap<
+    CompiledEntityMetadata,
+    Map<string, HydratorColumnDescriptor>
+  >();
+
+  const getDescriptorMap = (
+    compiledMeta?: CompiledEntityMetadata,
+  ): Map<string, HydratorColumnDescriptor> => {
+    if (!compiledMeta) {
+      return baseDescriptors;
+    }
+    let map = compiledDescriptorsCache.get(compiledMeta);
+    if (!map) {
+      map = new Map<string, HydratorColumnDescriptor>();
+      for (const col of compiledMeta.columnsByColumnName.keys()) {
+        map.set(col, buildDescriptor(col, compiledMeta));
+      }
+      for (const col of reverseColumns.keys()) {
+        if (!map.has(col)) {
+          map.set(col, buildDescriptor(col, compiledMeta));
+        }
+      }
+      compiledDescriptorsCache.set(compiledMeta, map);
+    }
+    return map;
+  };
 
   return (row, compiledMeta, host): TEntity => {
     // When the entity uses @Embedded/@Nested columns, delegate to full ORM row hydration
@@ -2154,19 +2504,23 @@ function createRowHydrator<TEntity>(
     const mapped: Record<string, unknown> = entityProto
       ? (Object.create(entityProto) as Record<string, unknown>)
       : {};
-    for (const [col, rawVal] of Object.entries(row)) {
-      const colMeta =
-        compiledMeta?.columnsByColumnName.get(col) ??
-        (hasSchemaColumns ? colMaps.byCol.get(col) : undefined);
-      const val = colMeta ? fromDbValue(colMeta, rawVal) : rawVal;
-      const explicitProp = reverseColumns.get(col) ?? colMeta?.propertyName;
-      if (explicitProp !== undefined) {
-        mapped[explicitProp] = val;
-      } else if (meta.camelCaseMapping && col.includes("_")) {
-        mapped[snakeToCamel(col)] = val;
-      } else {
-        mapped[col] = val;
+    const descMap = getDescriptorMap(compiledMeta);
+
+    for (const col in row) {
+      if (!Object.prototype.hasOwnProperty.call(row, col)) {
+        continue;
       }
+      const rawVal = row[col];
+      let desc = descMap.get(col);
+      if (desc === undefined) {
+        desc = buildDescriptor(col, compiledMeta);
+        if (descMap.size < MAX_HYDRATOR_DESCRIPTOR_CACHE) {
+          descMap.set(col, desc);
+        }
+      }
+      mapped[desc.propName] = desc.colMeta
+        ? fromDbValue(desc.colMeta, rawVal)
+        : rawVal;
     }
     return mapped as TEntity;
   };
@@ -3486,23 +3840,16 @@ export function compileOrmRepository<TRepo extends object>(
         ? compileProjection(projectionFields, meta, dialect)
         : undefined;
 
-      const canUseStaticZeroArg =
-        parsed.totalArgs === 0 &&
-        repoScopes.length === 0 &&
-        !compiledProjection &&
-        parsed.action !== "findPage" &&
-        parsed.action !== "findCursor";
-
-      const staticZeroArgSql = canUseStaticZeroArg
-        ? buildDerivedSqlAndParams(
-            parsed,
-            tableRef,
-            dialect,
-            [],
-            methodName,
-            colMaps,
-          ).sql
-        : undefined;
+      const fixedTemplate =
+        repoScopes.length === 0
+          ? compileFixedDerivedTemplate(
+              parsed,
+              tableRef,
+              dialect,
+              colMaps,
+              compiledProjection?.selectSql,
+            )
+          : undefined;
 
       const executor: OrmMethodExecutor = async (host, args, compiledMeta) => {
         if (parsed.action === "findPage") {
@@ -3571,15 +3918,17 @@ export function compileOrmRepository<TRepo extends object>(
           }
         }
 
-        const useStaticZeroArg =
-          staticZeroArgSql !== undefined &&
-          args.length === 0 &&
-          getActiveScopes(methodName).length === 0;
         let sql: string;
         let params: unknown[];
-        if (useStaticZeroArg) {
-          sql = staticZeroArgSql;
-          params = [];
+        const boundTemplateParams =
+          fixedTemplate !== undefined &&
+          args.length === fixedTemplate.expectedArgs &&
+          getActiveScopes(methodName).length === 0
+            ? bindDerivedTemplateParams(fixedTemplate, args, dialect)
+            : undefined;
+        if (boundTemplateParams !== undefined) {
+          sql = fixedTemplate!.sql;
+          params = boundTemplateParams;
         } else {
           const built = buildDerivedSqlAndParams(
             parsed,

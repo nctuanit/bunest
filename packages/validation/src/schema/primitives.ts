@@ -148,7 +148,11 @@ export class StringSchema extends BaseSchema<string, string> {
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    if (this.steps.length === 0) {
+      return { value: str };
+    }
+
+    let issues: StandardSchemaV1Issue[] | null = null;
     for (let i = 0; i < this.steps.length; i++) {
       const step = this.steps[i]!;
       switch (step.kind) {
@@ -157,7 +161,7 @@ export class StringSchema extends BaseSchema<string, string> {
           break;
         case "min":
           if (str.length < step.value) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 step.message ??
                 `String must contain at least ${step.value} character(s)`,
@@ -166,7 +170,7 @@ export class StringSchema extends BaseSchema<string, string> {
           break;
         case "max":
           if (str.length > step.value) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 step.message ??
                 `String must contain at most ${step.value} character(s)`,
@@ -175,7 +179,7 @@ export class StringSchema extends BaseSchema<string, string> {
           break;
         case "length":
           if (str.length !== step.value) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 step.message ??
                 `String must contain exactly ${step.value} character(s)`,
@@ -184,22 +188,24 @@ export class StringSchema extends BaseSchema<string, string> {
           break;
         case "email":
           if (str.length > 254 || !EMAIL_RE.test(str)) {
-            issues.push({ message: step.message ?? "Invalid email address" });
+            (issues ??= []).push({
+              message: step.message ?? "Invalid email address",
+            });
           }
           break;
         case "url":
           if (!isValidUrlString(str)) {
-            issues.push({ message: step.message ?? "Invalid URL" });
+            (issues ??= []).push({ message: step.message ?? "Invalid URL" });
           }
           break;
         case "uuid":
           if (str.length !== 36 || !UUID_RE.test(str)) {
-            issues.push({ message: step.message ?? "Invalid UUID" });
+            (issues ??= []).push({ message: step.message ?? "Invalid UUID" });
           }
           break;
         case "regex":
           if (!step.pattern.test(str)) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 step.message ??
                 `String does not match pattern ${step.pattern.source}`,
@@ -209,7 +215,7 @@ export class StringSchema extends BaseSchema<string, string> {
       }
     }
 
-    if (issues.length > 0) {
+    if (issues) {
       return { issues };
     }
     return { value: str };
@@ -360,13 +366,17 @@ export class NumberSchema extends BaseSchema<number, number> {
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    if (this.checks.length === 0) {
+      return { value: num };
+    }
+
+    let issues: StandardSchemaV1Issue[] | null = null;
     for (let i = 0; i < this.checks.length; i++) {
       const check = this.checks[i]!;
       switch (check.kind) {
         case "min":
           if (num < check.value) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 check.message ??
                 `Number must be greater than or equal to ${check.value}`,
@@ -375,7 +385,7 @@ export class NumberSchema extends BaseSchema<number, number> {
           break;
         case "max":
           if (num > check.value) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 check.message ??
                 `Number must be less than or equal to ${check.value}`,
@@ -384,33 +394,35 @@ export class NumberSchema extends BaseSchema<number, number> {
           break;
         case "int":
           if (!Number.isInteger(num)) {
-            issues.push({ message: check.message ?? "Expected integer" });
+            (issues ??= []).push({
+              message: check.message ?? "Expected integer",
+            });
           }
           break;
         case "positive":
           if (!(num > 0)) {
-            issues.push({
+            (issues ??= []).push({
               message: check.message ?? "Number must be greater than 0",
             });
           }
           break;
         case "negative":
           if (!(num < 0)) {
-            issues.push({
+            (issues ??= []).push({
               message: check.message ?? "Number must be less than 0",
             });
           }
           break;
         case "finite":
           if (!Number.isFinite(num)) {
-            issues.push({
+            (issues ??= []).push({
               message: check.message ?? "Number must be finite",
             });
           }
           break;
         case "multipleOf":
           if (!isMultipleOfFloat(num, check.value)) {
-            issues.push({
+            (issues ??= []).push({
               message:
                 check.message ?? `Number must be a multiple of ${check.value}`,
             });
@@ -419,7 +431,7 @@ export class NumberSchema extends BaseSchema<number, number> {
       }
     }
 
-    if (issues.length > 0) {
+    if (issues) {
       return { issues };
     }
     return { value: num };
@@ -595,18 +607,22 @@ export class DateSchema extends BaseSchema<Date, Date> {
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    if (this.checks.length === 0) {
+      return { value: date };
+    }
+
+    let issues: StandardSchemaV1Issue[] | null = null;
     const ts = date.getTime();
     for (let i = 0; i < this.checks.length; i++) {
       const check = this.checks[i]!;
       if (check.kind === "min" && ts < check.value.getTime()) {
-        issues.push({
+        (issues ??= []).push({
           message:
             check.message ??
             `Date must be on or after ${check.value.toISOString()}`,
         });
       } else if (check.kind === "max" && ts > check.value.getTime()) {
-        issues.push({
+        (issues ??= []).push({
           message:
             check.message ??
             `Date must be on or before ${check.value.toISOString()}`,
@@ -614,7 +630,7 @@ export class DateSchema extends BaseSchema<Date, Date> {
       }
     }
 
-    if (issues.length > 0) {
+    if (issues) {
       return { issues };
     }
     return { value: date };

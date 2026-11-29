@@ -17,10 +17,17 @@ export const MEMORY_THROTTLER_SWEEP_MS = Symbol.for(
   "bunest:security:memory_throttler_sweep_ms",
 );
 
+const COMPACTION_HEAD_THRESHOLD = 256;
+
 interface BucketEntry {
   hits: number[];
+  head: number;
   blockedUntil: number;
   expiresAt: number;
+  isBlocked: boolean;
+  throttlerName: string;
+  totalHits: number;
+  extraThrottlerHits?: Map<string, number>;
 }
 
 /**
@@ -32,7 +39,7 @@ export class MemoryThrottlerStorage
   implements ThrottlerStorage, OnModuleDestroy, OnApplicationShutdown
 {
   private readonly buckets = new Map<string, BucketEntry>();
-  private readonly _storage = new Map<string, ThrottlerStorageOptions>();
+  private readonly timeOrigin = Date.now() - performance.now();
   private sweepTimer?: ReturnType<typeof setInterval>;
   private destroyed = false;
   protected readonly sweepIntervalMs: number;
@@ -64,8 +71,25 @@ export class MemoryThrottlerStorage
     });
   }
 
+  private now(): number {
+    return this.timeOrigin + performance.now();
+  }
+
   get storage(): Map<string, ThrottlerStorageOptions> {
-    return this._storage;
+    const view = new Map<string, ThrottlerStorageOptions>();
+    for (const [key, bucket] of this.buckets.entries()) {
+      const totalHits =
+        bucket.extraThrottlerHits !== undefined
+          ? new Map(bucket.extraThrottlerHits)
+          : new Map<string, number>([[bucket.throttlerName, bucket.totalHits]]);
+      view.set(key, {
+        totalHits,
+        expiresAt: bucket.expiresAt,
+        isBlocked: bucket.isBlocked,
+        blockExpiresAt: bucket.blockedUntil,
+      });
+    }
+    return view;
   }
 
   increment(
@@ -75,19 +99,31 @@ export class MemoryThrottlerStorage
     blockDuration = 0,
     throttlerName = "default",
   ): ThrottlerStorageRecord {
-    const now = Date.now();
+    const now = this.now();
     const windowMs = Math.max(1, ttl);
     let bucket = this.buckets.get(key);
 
     if (!bucket) {
-      bucket = { hits: [], blockedUntil: 0, expiresAt: now + windowMs };
+      bucket = {
+        hits: [],
+        head: 0,
+        blockedUntil: 0,
+        expiresAt: now + windowMs,
+        isBlocked: false,
+        throttlerName,
+        totalHits: 0,
+      };
       this.buckets.set(key, bucket);
+    }
+
+    if (bucket.head > bucket.hits.length) {
+      bucket.head = 0;
     }
 
     // Check active block window first
     if (bucket.blockedUntil > now) {
-      const totalHits = bucket.hits.length + 1;
-      this.syncStorageEntry(key, throttlerName, bucket, totalHits, true);
+      const totalHits = bucket.hits.length - bucket.head + 1;
+      this.recordBucketStats(bucket, throttlerName, totalHits, true);
       return {
         totalHits,
         timeToExpire: Math.ceil(Math.max(1, bucket.expiresAt - now) / 1000),
@@ -103,27 +139,48 @@ export class MemoryThrottlerStorage
     if (bucket.blockedUntil > 0 && bucket.blockedUntil <= now) {
       bucket.blockedUntil = 0;
       bucket.hits.length = 0;
+      bucket.head = 0;
     }
 
     // Prune timestamps outside the sliding window [now - windowMs, now]
     const cutoff = now - windowMs;
-    if (bucket.hits.length > 0) {
-      let firstValid = 0;
-      while (
-        firstValid < bucket.hits.length &&
-        (bucket.hits[firstValid] ?? 0) <= cutoff
-      ) {
-        firstValid++;
-      }
-      if (firstValid > 0) {
-        bucket.hits.splice(0, firstValid);
+    const hits = bucket.hits;
+    const len = hits.length;
+    let head = bucket.head;
+    if (head < len && (hits[head] ?? 0) <= cutoff) {
+      if ((hits[len - 1] ?? 0) <= cutoff) {
+        hits.length = 0;
+        head = 0;
+        bucket.head = 0;
+      } else {
+        let low = head + 1;
+        let high = len - 1;
+        while (low < high) {
+          const mid = (low + high) >>> 1;
+          if ((hits[mid] ?? 0) <= cutoff) {
+            low = mid + 1;
+          } else {
+            high = mid;
+          }
+        }
+        head = low;
+        if (head >= COMPACTION_HEAD_THRESHOLD && head * 2 >= len) {
+          bucket.hits = hits.slice(head);
+          head = 0;
+        }
+        bucket.head = head;
       }
     }
 
+    const activeHits = bucket.hits.length - bucket.head;
+
     // If already at or over limit, do NOT pollute sliding window with rejected hit timestamps
-    if (bucket.hits.length >= limit) {
-      const oldestHit = bucket.hits[0] ?? now;
-      const timeToExpireMs = Math.max(1, oldestHit + windowMs - now);
+    if (activeHits >= limit) {
+      const oldestHit = bucket.hits[bucket.head] ?? now;
+      const timeToExpireMs = Math.min(
+        windowMs,
+        Math.max(1, oldestHit + windowMs - now),
+      );
       const timeToExpire = Math.ceil(timeToExpireMs / 1000);
       let timeToBlockExpire = timeToExpire;
 
@@ -133,8 +190,8 @@ export class MemoryThrottlerStorage
         timeToBlockExpire = Math.ceil(blockDuration / 1000);
       }
 
-      const totalHits = bucket.hits.length + 1;
-      this.syncStorageEntry(key, throttlerName, bucket, totalHits, true);
+      const totalHits = activeHits + 1;
+      this.recordBucketStats(bucket, throttlerName, totalHits, true);
       return {
         totalHits,
         timeToExpire,
@@ -144,12 +201,16 @@ export class MemoryThrottlerStorage
     }
 
     bucket.hits.push(now);
-    const totalHits = bucket.hits.length;
-    const oldestHit = bucket.hits[0] ?? now;
-    const timeToExpire = Math.ceil(Math.max(1, oldestHit + windowMs - now) / 1000);
+    const totalHits = bucket.hits.length - bucket.head;
+    const oldestHit = bucket.hits[bucket.head] ?? now;
+    const timeToExpireMs = Math.min(
+      windowMs,
+      Math.max(1, oldestHit + windowMs - now),
+    );
+    const timeToExpire = Math.ceil(timeToExpireMs / 1000);
     bucket.expiresAt = Math.max(now + windowMs, bucket.blockedUntil);
 
-    this.syncStorageEntry(key, throttlerName, bucket, totalHits, false);
+    this.recordBucketStats(bucket, throttlerName, totalHits, false);
     return {
       totalHits,
       timeToExpire,
@@ -160,19 +221,16 @@ export class MemoryThrottlerStorage
 
   reset(key: string): void {
     this.buckets.delete(key);
-    this._storage.delete(key);
   }
 
   clear(): void {
     this.buckets.clear();
-    this._storage.clear();
   }
 
-  sweepExpired(now = Date.now()): void {
+  sweepExpired(now = this.now()): void {
     for (const [key, bucket] of this.buckets.entries()) {
       if (bucket.expiresAt <= now && bucket.blockedUntil <= now) {
         this.buckets.delete(key);
-        this._storage.delete(key);
       }
     }
   }
@@ -184,34 +242,32 @@ export class MemoryThrottlerStorage
       this.sweepTimer = undefined;
     }
     this.buckets.clear();
-    this._storage.clear();
   }
 
   onApplicationShutdown(): void {
     this.onModuleDestroy();
   }
 
-  private syncStorageEntry(
-    key: string,
-    throttlerName: string,
+  private recordBucketStats(
     bucket: BucketEntry,
+    throttlerName: string,
     totalHits: number,
     isBlocked: boolean,
   ): void {
-    let entry = this._storage.get(key);
-    if (!entry) {
-      entry = {
-        totalHits: new Map<string, number>(),
-        expiresAt: bucket.expiresAt,
-        isBlocked,
-        blockExpiresAt: bucket.blockedUntil,
-      };
-      this._storage.set(key, entry);
+    bucket.isBlocked = isBlocked;
+    if (bucket.extraThrottlerHits !== undefined) {
+      bucket.extraThrottlerHits.set(throttlerName, totalHits);
+      return;
     }
-    entry.totalHits.set(throttlerName, totalHits);
-    entry.expiresAt = bucket.expiresAt;
-    entry.isBlocked = isBlocked;
-    entry.blockExpiresAt = bucket.blockedUntil;
+    if (bucket.throttlerName === throttlerName || bucket.throttlerName === "") {
+      bucket.throttlerName = throttlerName;
+      bucket.totalHits = totalHits;
+      return;
+    }
+    bucket.extraThrottlerHits = new Map<string, number>([
+      [bucket.throttlerName, bucket.totalHits],
+      [throttlerName, totalHits],
+    ]);
   }
 }
 

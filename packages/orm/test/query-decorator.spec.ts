@@ -34,55 +34,21 @@ import {
   type OrmQueryResult,
   type OrmQueryReturnMode,
 } from "../src/index";
+import { createRecordingDriver as createBaseRecordingDriver } from "./_helpers";
 
-function createRecordingDriver(dialect: OrmDialect): {
-  driver: OrmDriverLike;
-  calls: Array<{
-    method: "query" | "execute";
-    sql: string;
-    params: readonly unknown[];
-  }>;
-} {
-  const calls: Array<{
-    method: "query" | "execute";
-    sql: string;
-    params: readonly unknown[];
-  }> = [];
-
-  const driver: OrmDriverLike = {
-    dialect,
-    isConnected: true,
-    connect: async () => {},
-    close: async () => {},
-    isInTransaction: () => false,
-    transaction: async (run) => run(driver),
-    query: async <T = Record<string, unknown>>(
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult<T>> => {
-      calls.push({ method: "query", sql, params });
-      return {
-        rows: [
-          {
-            id: 1,
-            title: "Recorded",
-            completed: 1,
-            priority_score: 5,
-          } as T,
-        ],
-        affectedRows: 1,
-      };
-    },
-    execute: async (
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult> => {
-      calls.push({ method: "execute", sql, params });
-      return { rows: [], affectedRows: 3, lastInsertRowid: 9 };
-    },
-  };
-
-  return { driver, calls };
+function createRecordingDriver(dialect: OrmDialect) {
+  return createBaseRecordingDriver(dialect, {
+    defaultRows: [
+      {
+        id: 1,
+        title: "Recorded",
+        completed: 1,
+        priority_score: 5,
+      },
+    ],
+    executeAffectedRows: 3,
+    executeLastInsertRowid: 9,
+  });
 }
 
 @Entity("todos")

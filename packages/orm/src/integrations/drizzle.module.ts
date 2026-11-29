@@ -16,30 +16,20 @@ import {
   type Provider,
   type Type,
 } from "@bunest/core";
-import {
-  emitOrmTransactionDiagnostic,
-  hasOrmTransactionSubscribers,
-} from "../diagnostics";
-import {
-  DEFAULT_ORM_DATA_SOURCE,
-  getOrmTransactionalAspectToken,
-} from "../di/tokens";
-import {
-  assertTransactionPropagation,
-  completeTransactionHookCommit,
-  completeTransactionHookRollback,
-  createTransactionHookCollector,
-  executeWithTransactionRetries,
-  exitTransactionHookScope,
-  isRetryableTransactionError,
-  runInTransactionHookScope,
-  validateIsolationLevel,
-  validateTransactionPropagation,
-} from "../transaction-hooks";
+import { validateIsolationLevel } from "../transaction-hooks";
 import type {
   OrmIsolationLevel,
   OrmTransactionPropagation,
 } from "../types";
+import {
+  appendOptionalOrmTransactionalBinding,
+  buildExternalAsyncOptionsProviders,
+  executeExternalTransaction,
+  externalTokenKey,
+  resolveExternalAspectToken,
+  resolveExternalClientToken,
+  resolveExternalHostToken,
+} from "./external-tx.util";
 
 export type DrizzleIsolationLevel =
   | "read uncommitted"
@@ -132,24 +122,16 @@ export const DEFAULT_DRIZZLE_TOKEN = "default";
 const DRIZZLE_DEFAULT_DB_SYMBOL = Symbol.for("bunest:orm:drizzle:db:default");
 const DRIZZLE_SHUTDOWN_OPTIONS = Symbol.for("bunest:orm:drizzle:shutdown_opts");
 
-function tokenKey(token?: string | symbol): string {
-  if (token === undefined || token === DEFAULT_DRIZZLE_TOKEN) {
-    return DEFAULT_DRIZZLE_TOKEN;
-  }
-  return typeof token === "symbol" ? (token.description ?? String(token)) : token;
-}
-
 /**
  * Resolves the DI injection token for a Drizzle database instance.
  */
 export function getDrizzleToken(token?: string | symbol): InjectionToken {
-  if (token === undefined || token === DEFAULT_DRIZZLE_TOKEN) {
-    return DRIZZLE_DEFAULT_DB_SYMBOL;
-  }
-  if (typeof token === "symbol") {
-    return token;
-  }
-  return `bunest:orm:drizzle:db:${token}`;
+  return resolveExternalClientToken(
+    "bunest:orm:drizzle:db",
+    DEFAULT_DRIZZLE_TOKEN,
+    DRIZZLE_DEFAULT_DB_SYMBOL,
+    token,
+  );
 }
 
 /**
@@ -158,10 +140,12 @@ export function getDrizzleToken(token?: string | symbol): InjectionToken {
 export function getDrizzleTransactionHostToken(
   token?: string | symbol,
 ): InjectionToken {
-  if (token === undefined || token === DEFAULT_DRIZZLE_TOKEN) {
-    return DrizzleTransactionHost;
-  }
-  return `bunest:orm:drizzle:tx_host:${tokenKey(token)}`;
+  return resolveExternalHostToken(
+    "bunest:orm:drizzle:tx_host",
+    DEFAULT_DRIZZLE_TOKEN,
+    DrizzleTransactionHost,
+    token,
+  );
 }
 
 /**
@@ -170,7 +154,11 @@ export function getDrizzleTransactionHostToken(
 export function getDrizzleTransactionalAspectToken(
   token?: string | symbol,
 ): string {
-  return `bunest:orm:drizzle:tx_aspect:${tokenKey(token)}`;
+  return resolveExternalAspectToken(
+    "bunest:orm:drizzle:tx_aspect",
+    DEFAULT_DRIZZLE_TOKEN,
+    token,
+  );
 }
 
 /**
@@ -228,7 +216,7 @@ export class DrizzleTransactionHost<
     readonly db: TDb,
     token?: string | symbol,
   ) {
-    this.label = `drizzle:${tokenKey(token)}`;
+    this.label = `drizzle:${externalTokenKey(DEFAULT_DRIZZLE_TOKEN, token)}`;
   }
 
   /**
@@ -256,158 +244,35 @@ export class DrizzleTransactionHost<
     fn: (tx: TDb) => Promise<T> | T,
     options: DrizzleTransactionOptions = {},
   ): Promise<T> {
-    const propagation = validateTransactionPropagation(
-      options.propagation ?? "REQUIRED",
-    );
     const isolationLevel =
       options.isolationLevel !== undefined
         ? validateIsolationLevel(
             options.isolationLevel.toUpperCase() as OrmIsolationLevel,
           )
         : undefined;
-    const dataSource = options.dataSource ?? this.label;
-    const parentTx = this.txStorage.getStore();
-
-    assertTransactionPropagation(propagation, parentTx !== undefined);
-
-    if (propagation === "NEVER") {
-      return await exitTransactionHookScope(() =>
-        this.txStorage.exit(() => fn(this.db)),
-      );
-    }
-
-    // Nested transaction inside active Drizzle transaction (`REQUIRED` / `MANDATORY`)
-    if (
-      parentTx &&
-      (propagation === "REQUIRED" || propagation === "MANDATORY")
-    ) {
-      const collector = createTransactionHookCollector(true);
-      const trackTx = hasOrmTransactionSubscribers();
-      const start = trackTx ? performance.now() : 0;
-
-      if (trackTx) {
-        emitOrmTransactionDiagnostic({
-          phase: "begin",
-          ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-          propagation,
-          dataSource,
-        });
-      }
-
-      let result!: T;
-      try {
-        if (typeof parentTx.transaction === "function") {
-          result = await parentTx.transaction(async (nestedTx: TDb) =>
-            this.txStorage.run(nestedTx, () =>
-              runInTransactionHookScope(collector, () => fn(nestedTx)),
-            ),
-          );
-        } else {
-          result = await this.txStorage.run(parentTx, () =>
-            runInTransactionHookScope(collector, () => fn(parentTx)),
-          );
-        }
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "rollback",
-            ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-            propagation,
-            durationMs: performance.now() - start,
-            error,
-            dataSource,
-          });
-        }
-        await this.txStorage.exit(() =>
-          completeTransactionHookRollback(collector),
-        );
-        throw err;
-      }
-
-      if (trackTx) {
-        emitOrmTransactionDiagnostic({
-          phase: "commit",
-          ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-          propagation,
-          durationMs: performance.now() - start,
-          dataSource,
-        });
-      }
-      await completeTransactionHookCommit(collector);
-      return result;
-    }
-
-    // Top-level OR `REQUIRES_NEW` independent transaction on root `this.db`
     const drizzleConfig = toDrizzleTxConfig(
       isolationLevel,
       options.readOnly,
       options.deferrable,
     );
 
-    return await executeWithTransactionRetries(
-      options.retries,
-      options.retryDelayMs,
-      async (_attempt, isFinalAttempt) => {
-        const collector = createTransactionHookCollector(false);
-        const trackTx = hasOrmTransactionSubscribers();
-        const start = trackTx ? performance.now() : 0;
-
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "begin",
-            ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-            propagation,
-            dataSource,
-          });
-        }
-
-        let result!: T;
-        try {
-          result = await this.db.transaction(
-            async (tx: TDb) =>
-              this.txStorage.run(tx, () =>
-                runInTransactionHookScope(collector, () => fn(tx)),
-              ),
-            drizzleConfig,
-          );
-        } catch (err) {
-          const error = err instanceof Error ? err : new Error(String(err));
-          if (trackTx) {
-            emitOrmTransactionDiagnostic({
-              phase: "rollback",
-              ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-              propagation,
-              durationMs: performance.now() - start,
-              error,
-              dataSource,
-            });
-          }
-          const willRetry =
-            !isFinalAttempt && isRetryableTransactionError(err);
-          if (!willRetry) {
-            await this.txStorage.exit(() =>
-              completeTransactionHookRollback(collector),
-            );
-          }
-          throw err;
-        }
-
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "commit",
-            ...(isolationLevel !== undefined ? { isolationLevel } : {}),
-            propagation,
-            durationMs: performance.now() - start,
-            dataSource,
-          });
-        }
-        await this.txStorage.exit(() =>
-          completeTransactionHookCommit(collector),
-        );
-        return result;
-      },
-    );
+    return executeExternalTransaction<TDb, T>({
+      txStorage: this.txStorage,
+      label: this.label,
+      propagation: options.propagation,
+      isolationLevel,
+      dataSource: options.dataSource,
+      retries: options.retries,
+      retryDelayMs: options.retryDelayMs,
+      fn,
+      runNever: () => fn(this.db),
+      runNested: (parentTx, runBody) =>
+        typeof parentTx.transaction === "function"
+          ? parentTx.transaction(async (nestedTx: TDb) => runBody(nestedTx))
+          : Promise.resolve(runBody(parentTx)),
+      runTopLevel: (runBody) =>
+        this.db.transaction(async (tx: TDb) => runBody(tx), drizzleConfig),
+    });
   }
 }
 
@@ -522,18 +387,13 @@ export class DrizzleModule implements OnApplicationShutdown {
     ];
     const exportsList: ModuleExport[] = [dbProvider, hostProvider, aspectProvider];
 
-    if (options.bindTransactional) {
-      const dsName =
-        typeof options.token === "string"
-          ? options.token
-          : DEFAULT_ORM_DATA_SOURCE;
-      const ormAspectToken = getOrmTransactionalAspectToken(dsName);
-      providers.push({
-        provide: ormAspectToken,
-        useExisting: aspectToken,
-      });
-      exportsList.push(ormAspectToken);
-    }
+    appendOptionalOrmTransactionalBinding(
+      providers,
+      exportsList,
+      options.token,
+      aspectToken,
+      options.bindTransactional,
+    );
 
     return {
       module: DrizzleModule,
@@ -551,55 +411,23 @@ export class DrizzleModule implements OnApplicationShutdown {
     const aspectToken = getDrizzleTransactionalAspectToken(options.token);
     const rawOptionsToken = Symbol("bunest:orm:drizzle:async_options");
 
-    const asyncProviders: Provider[] = [];
-    if (options.useFactory) {
-      asyncProviders.push({
-        provide: rawOptionsToken,
-        useFactory: async (...args: unknown[]) => {
-          const resolved = await (
-            options.useFactory as (
-              ...a: unknown[]
-            ) =>
-              | Promise<DrizzleModuleOptions<TDb> | TDb>
-              | DrizzleModuleOptions<TDb>
-              | TDb
-          )(...args);
-          return isDrizzleOptionsEnvelope(resolved)
-            ? resolved
-            : ({ db: resolved } satisfies DrizzleModuleOptions<TDb>);
-        },
-        inject: options.inject ?? [],
-      });
-    } else if (options.useClass) {
-      asyncProviders.push(
-        { provide: options.useClass, useClass: options.useClass },
-        {
-          provide: rawOptionsToken,
-          useFactory: async (factory: DrizzleOptionsFactory<TDb>) => {
-            const resolved = await factory.createDrizzleOptions();
-            return isDrizzleOptionsEnvelope(resolved)
-              ? resolved
-              : ({ db: resolved } satisfies DrizzleModuleOptions<TDb>);
-          },
-          inject: [options.useClass],
-        },
-      );
-    } else if (options.useExisting) {
-      asyncProviders.push({
-        provide: rawOptionsToken,
-        useFactory: async (factory: DrizzleOptionsFactory<TDb>) => {
-          const resolved = await factory.createDrizzleOptions();
-          return isDrizzleOptionsEnvelope(resolved)
-            ? resolved
-            : ({ db: resolved } satisfies DrizzleModuleOptions<TDb>);
-        },
-        inject: [options.useExisting],
-      });
-    } else {
-      throw new Error(
-        'DrizzleModule.forRootAsync() requires one of "useFactory", "useClass", or "useExisting".',
-      );
-    }
+    const asyncProviders = buildExternalAsyncOptionsProviders<
+      DrizzleModuleOptions<TDb>,
+      TDb,
+      DrizzleOptionsFactory<TDb>
+    >({
+      moduleName: "DrizzleModule",
+      rawOptionsToken,
+      useFactory: options.useFactory,
+      inject: options.inject,
+      useClass: options.useClass,
+      useExisting: options.useExisting,
+      invokeFactory: (factory) => factory.createDrizzleOptions(),
+      normalize: (resolved) =>
+        isDrizzleOptionsEnvelope(resolved)
+          ? resolved
+          : ({ db: resolved } satisfies DrizzleModuleOptions<TDb>),
+    });
 
     const dbProvider: Provider = {
       provide: dbToken,
@@ -638,18 +466,13 @@ export class DrizzleModule implements OnApplicationShutdown {
     ];
     const exportsList: ModuleExport[] = [dbProvider, hostProvider, aspectProvider];
 
-    if (options.bindTransactional) {
-      const dsName =
-        typeof options.token === "string"
-          ? options.token
-          : DEFAULT_ORM_DATA_SOURCE;
-      const ormAspectToken = getOrmTransactionalAspectToken(dsName);
-      providers.push({
-        provide: ormAspectToken,
-        useExisting: aspectToken,
-      });
-      exportsList.push(ormAspectToken);
-    }
+    appendOptionalOrmTransactionalBinding(
+      providers,
+      exportsList,
+      options.token,
+      aspectToken,
+      options.bindTransactional,
+    );
 
     return {
       module: DrizzleModule,

@@ -19,13 +19,22 @@ import {
   type GraphQLInterfaceType,
   type GraphQLNamedType,
   type GraphQLObjectType,
+  type GraphQLSchemaLike,
+  type GraphQLSchemaNormalizedConfig,
   type GraphQLType,
+  type InterfaceImplementations,
   isInputObjectType,
   isInterfaceType,
   isObjectType,
   isUnionType,
   specifiedDirectives,
 } from "./types";
+
+export type {
+  GraphQLSchemaLike,
+  GraphQLSchemaNormalizedConfig,
+  InterfaceImplementations,
+};
 
 export interface GraphQLSchemaConfig {
   readonly description?: Maybe<string>;
@@ -38,24 +47,6 @@ export interface GraphQLSchemaConfig {
   readonly extensions?: Maybe<Readonly<Record<string, unknown>>>;
   readonly astNode?: Maybe<SchemaDefinitionNode>;
   readonly extensionASTNodes?: Maybe<readonly SchemaExtensionNode[]>;
-}
-
-export interface GraphQLSchemaNormalizedConfig {
-  readonly description: Maybe<string>;
-  readonly query: Maybe<GraphQLObjectType>;
-  readonly mutation: Maybe<GraphQLObjectType>;
-  readonly subscription: Maybe<GraphQLObjectType>;
-  readonly types: readonly GraphQLNamedType[];
-  readonly directives: readonly GraphQLDirective[];
-  readonly assumeValid: boolean;
-  readonly extensions: Readonly<Record<string, unknown>>;
-  readonly astNode: Maybe<SchemaDefinitionNode>;
-  readonly extensionASTNodes: readonly SchemaExtensionNode[];
-}
-
-export interface InterfaceImplementations {
-  readonly objects: readonly GraphQLObjectType[];
-  readonly interfaces: readonly GraphQLInterfaceType[];
 }
 
 function collectReferencedTypes(
@@ -89,7 +80,7 @@ function collectReferencedTypes(
   }
 }
 
-export class GraphQLSchema {
+export class GraphQLSchema implements GraphQLSchemaLike {
   readonly description: Maybe<string>;
   extensions: Record<string, unknown>;
   readonly astNode: Maybe<SchemaDefinitionNode>;

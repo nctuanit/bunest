@@ -1,17 +1,9 @@
-import type { DevtoolsApplicationGraph } from "./devtools.service";
+import type {
+  DevtoolsApplicationGraph,
+  DevtoolsDependencyCycle,
+} from "./devtools-graph.interface";
 
-export interface DevtoolsDependencyCycle {
-  readonly kind: "module" | "provider";
-  /** Prefixed graph node IDs forming the closed cycle (e.g. `["mod:A", "mod:B", "mod:A"]`). */
-  readonly nodes: readonly string[];
-  /** Human-readable node names forming the closed cycle (e.g. `["ModA", "ModB", "ModA"]`). */
-  readonly labels: readonly string[];
-  /** Directed edges participating in this cycle. */
-  readonly edges: ReadonlyArray<{
-    readonly from: string;
-    readonly to: string;
-  }>;
-}
+export type { DevtoolsDependencyCycle };
 
 const MAX_DETECTED_CYCLES = 50;
 

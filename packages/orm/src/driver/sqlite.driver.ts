@@ -133,53 +133,117 @@ export class SqliteOrmDriver implements OrmDriver {
     db.run(enabled ? "PRAGMA foreign_keys = ON;" : "PRAGMA foreign_keys = OFF;");
   }
 
-  private isReadReturningSql(sql: string): boolean {
-    let stripped = "";
-    let i = 0;
+  private static readonly EMPTY_PARAMS: unknown[] = [];
+  private static readonly MAX_SQL_CLASSIFY_CACHE = 512;
+  private readonly readReturningCache = new Map<string, boolean>();
+
+  private classifyReadReturningSql(sql: string): boolean {
     const len = sql.length;
+    let i = 0;
     while (i < len) {
-      const ch = sql[i]!;
-      if (ch === "'" || ch === '"' || ch === "`") {
-        const quote = ch;
-        stripped += " ";
+      const code = sql.charCodeAt(i);
+      if (code === 32 || code === 9 || code === 10 || code === 13) {
         i++;
-        while (i < len) {
-          if (sql[i] === quote) {
-            if (i + 1 < len && sql[i + 1] === quote) {
-              i += 2;
+      } else {
+        break;
+      }
+    }
+    if (i < len) {
+      const first = sql[i]!;
+      const hasLeadingComment =
+        (first === "-" && i + 1 < len && sql[i + 1] === "-") ||
+        (first === "/" && i + 1 < len && sql[i + 1] === "*");
+      if (!hasLeadingComment) {
+        let end = i;
+        while (end < len) {
+          const c = sql.charCodeAt(end);
+          if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+            end++;
+          } else {
+            break;
+          }
+        }
+        const word = sql.slice(i, end).toUpperCase();
+        if (
+          word === "SELECT" ||
+          word === "PRAGMA" ||
+          word === "WITH" ||
+          word === "EXPLAIN" ||
+          word === "VALUES"
+        ) {
+          return true;
+        }
+        if (
+          word.length > 0 &&
+          !sql.includes("RETURNING") &&
+          !sql.includes("returning") &&
+          !/returning/i.test(sql)
+        ) {
+          return false;
+        }
+      }
+    }
+
+    const parts: string[] = [];
+    let segmentStart = 0;
+    let cursor = 0;
+    while (cursor < len) {
+      const ch = sql[cursor]!;
+      if (ch === "'" || ch === '"' || ch === "`") {
+        if (cursor > segmentStart) {
+          parts.push(sql.slice(segmentStart, cursor));
+        }
+        parts.push(" ");
+        const quote = ch;
+        cursor++;
+        while (cursor < len) {
+          if (sql[cursor] === quote) {
+            if (cursor + 1 < len && sql[cursor + 1] === quote) {
+              cursor += 2;
               continue;
             }
-            i++;
+            cursor++;
             break;
           }
-          i++;
+          cursor++;
         }
+        segmentStart = cursor;
         continue;
       }
-      if (ch === "-" && i + 1 < len && sql[i + 1] === "-") {
-        stripped += " ";
-        i += 2;
-        while (i < len && sql[i] !== "\n") {
-          i++;
+      if (ch === "-" && cursor + 1 < len && sql[cursor + 1] === "-") {
+        if (cursor > segmentStart) {
+          parts.push(sql.slice(segmentStart, cursor));
         }
+        parts.push(" ");
+        cursor += 2;
+        while (cursor < len && sql[cursor] !== "\n") {
+          cursor++;
+        }
+        segmentStart = cursor;
         continue;
       }
-      if (ch === "/" && i + 1 < len && sql[i + 1] === "*") {
-        stripped += " ";
-        i += 2;
-        while (i < len) {
-          if (sql[i] === "*" && i + 1 < len && sql[i + 1] === "/") {
-            i += 2;
+      if (ch === "/" && cursor + 1 < len && sql[cursor + 1] === "*") {
+        if (cursor > segmentStart) {
+          parts.push(sql.slice(segmentStart, cursor));
+        }
+        parts.push(" ");
+        cursor += 2;
+        while (cursor < len) {
+          if (sql[cursor] === "*" && cursor + 1 < len && sql[cursor + 1] === "/") {
+            cursor += 2;
             break;
           }
-          i++;
+          cursor++;
         }
+        segmentStart = cursor;
         continue;
       }
-      stripped += ch;
-      i++;
+      cursor++;
     }
-    const upper = stripped.trimStart().toUpperCase();
+    if (segmentStart < len) {
+      parts.push(sql.slice(segmentStart));
+    }
+    const upper = parts.join("").trimStart().toUpperCase();
     return (
       upper.startsWith("SELECT") ||
       upper.startsWith("PRAGMA") ||
@@ -190,13 +254,49 @@ export class SqliteOrmDriver implements OrmDriver {
     );
   }
 
+  private isReadReturningSql(sql: string): boolean {
+    const cached = this.readReturningCache.get(sql);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const result = this.classifyReadReturningSql(sql);
+    if (this.readReturningCache.size >= SqliteOrmDriver.MAX_SQL_CLASSIFY_CACHE) {
+      const oldestKey = this.readReturningCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.readReturningCache.delete(oldestKey);
+      }
+    }
+    this.readReturningCache.set(sql, result);
+    return result;
+  }
+
   private normalizeSqliteParams(params: readonly unknown[]): unknown[] {
-    return params.map((p) => {
-      if (p === undefined) return null;
-      if (typeof p === "boolean") return p ? 1 : 0;
-      if (p instanceof Date) return p.toISOString();
-      return p;
-    });
+    const len = params.length;
+    if (len === 0) {
+      return SqliteOrmDriver.EMPTY_PARAMS;
+    }
+    let out: unknown[] | undefined;
+    for (let i = 0; i < len; i++) {
+      const p = params[i];
+      let normalized = p;
+      if (p === undefined) {
+        normalized = null;
+      } else if (typeof p === "boolean") {
+        normalized = p ? 1 : 0;
+      } else if (p instanceof Date) {
+        normalized = p.toISOString();
+      }
+      if (out !== undefined) {
+        out[i] = normalized;
+      } else if (normalized !== p) {
+        out = new Array(len);
+        for (let j = 0; j < i; j++) {
+          out[j] = params[j];
+        }
+        out[i] = normalized;
+      }
+    }
+    return out ?? (params as unknown[]);
   }
 
   async query<T = Record<string, unknown>>(

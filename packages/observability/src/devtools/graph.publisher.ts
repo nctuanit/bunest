@@ -45,7 +45,10 @@ export interface GraphPublisherResponse {
 
 /**
  * Serializes and publishes a Bunest application's `SerializedGraph` snapshot
- * to a NestJS Devtools-compatible endpoint using native `fetch()` and `node:zlib`.
+ * to a NestJS Devtools-compatible endpoint using native `fetch()` and `Bun.deflateSync()`.
+ *
+ * Note: Uses `console.log`/`console.error` directly to preserve `@nestjs/devtools-integration`
+ * `GraphPublisher` CLI output contract (verified by conformance tests).
  */
 export class GraphPublisher {
   private readonly serializedGraph: SerializedGraph;

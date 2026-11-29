@@ -133,10 +133,40 @@ export function serializeEntity<T = Record<string, unknown>>(
   return serializeValue(entity, new Set<object>(), strategy, 0, maxDepth) as T;
 }
 
+const SAFE_TO_JSON_FNS: Record<
+  CircularJsonStrategy,
+  (this: object) => unknown
+> = {
+  omit: function toJSON(this: object) {
+    return serializeEntity(this, { circularStrategy: "omit" });
+  },
+  id: function toJSON(this: object) {
+    return serializeEntity(this, { circularStrategy: "id" });
+  },
+  ref: function toJSON(this: object) {
+    return serializeEntity(this, { circularStrategy: "ref" });
+  },
+};
+
+function isSafeToJsonFn(value: unknown): boolean {
+  return (
+    value === SAFE_TO_JSON_FNS.omit ||
+    value === SAFE_TO_JSON_FNS.id ||
+    value === SAFE_TO_JSON_FNS.ref
+  );
+}
+
+const protoSafeToJsonStrategy = new WeakMap<object, CircularJsonStrategy>();
+const protoHasUserToJson = new WeakSet<object>();
+
 /**
  * Attaches non-enumerable entity metadata and a cycle-safe `toJSON()` method to
  * a hydrated entity instance so native `JSON.stringify(entity)` and HTTP `Response.json(entity)`
  * work out-of-the-box on bidirectional / cyclic entity graphs without mutating own enumerable keys.
+ *
+ * Installs `ORM_ENTITY_META` and `toJSON` once per entity prototype (rather than 3×
+ * `Object.defineProperty` + closure per hydrated row) so JSC hidden-class / Structure sharing
+ * is preserved across hydrated instances.
  */
 export function attachSafeToJson(
   instance: object,
@@ -144,6 +174,118 @@ export function attachSafeToJson(
   enableSafeToJson: boolean,
   strategy: CircularJsonStrategy,
 ): void {
+  const proto = Object.getPrototypeOf(instance) as object | null;
+  if (proto !== null && proto !== Object.prototype) {
+    const protoRec = proto as Record<PropertyKey, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(proto, ORM_ENTITY_META)) {
+      Object.defineProperty(proto, ORM_ENTITY_META, {
+        value: meta,
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+    } else if (protoRec[ORM_ENTITY_META] !== meta) {
+      Object.defineProperty(instance, ORM_ENTITY_META, {
+        value: meta,
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+    }
+
+    if (!enableSafeToJson) {
+      const hasOwnToJson = Object.prototype.hasOwnProperty.call(
+        instance,
+        "toJSON",
+      );
+      if (hasOwnToJson) {
+        if (isSafeToJsonFn((instance as { toJSON?: unknown }).toJSON)) {
+          Object.defineProperty(instance, "toJSON", {
+            value: undefined,
+            enumerable: false,
+            writable: true,
+            configurable: true,
+          });
+        }
+      } else if (isSafeToJsonFn((proto as { toJSON?: unknown }).toJSON)) {
+        Object.defineProperty(instance, "toJSON", {
+          value: undefined,
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return;
+    }
+
+    const installed = protoSafeToJsonStrategy.get(proto);
+    if (installed === strategy) {
+      if (!Object.prototype.hasOwnProperty.call(instance, "toJSON")) {
+        return;
+      }
+      const instToJson = (instance as { toJSON?: unknown }).toJSON;
+      if (instToJson === undefined || isSafeToJsonFn(instToJson)) {
+        Object.defineProperty(instance, "toJSON", {
+          value: SAFE_TO_JSON_FNS[strategy],
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return;
+    }
+
+    if (installed === undefined) {
+      if (protoHasUserToJson.has(proto)) {
+        return;
+      }
+      const existingProtoToJson = (proto as { toJSON?: unknown }).toJSON;
+      if (
+        typeof existingProtoToJson === "function" &&
+        !isSafeToJsonFn(existingProtoToJson)
+      ) {
+        // Respect user-defined custom `toJSON()` methods on prototype chain
+        protoHasUserToJson.add(proto);
+        return;
+      }
+      Object.defineProperty(proto, "toJSON", {
+        value: SAFE_TO_JSON_FNS[strategy],
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+      protoSafeToJsonStrategy.set(proto, strategy);
+      if (Object.prototype.hasOwnProperty.call(instance, "toJSON")) {
+        const instToJson = (instance as { toJSON?: unknown }).toJSON;
+        if (instToJson === undefined || isSafeToJsonFn(instToJson)) {
+          Object.defineProperty(instance, "toJSON", {
+            value: SAFE_TO_JSON_FNS[strategy],
+            enumerable: false,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
+      return;
+    }
+
+    // Fallback when a second DataSource attaches a different circularJsonStrategy to the same class
+    if (Object.prototype.hasOwnProperty.call(instance, "toJSON")) {
+      const instToJson = (instance as { toJSON?: unknown }).toJSON;
+      if (typeof instToJson === "function" && !isSafeToJsonFn(instToJson)) {
+        return;
+      }
+    }
+    Object.defineProperty(instance, "toJSON", {
+      value: SAFE_TO_JSON_FNS[strategy],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    return;
+  }
+
+  // Plain object (`Object.prototype` or `null` prototype): never mutate `Object.prototype`
   Object.defineProperty(instance, ORM_ENTITY_META, {
     value: meta,
     enumerable: false,
@@ -151,29 +293,30 @@ export function attachSafeToJson(
     configurable: true,
   });
 
-  if (!enableSafeToJson) return;
-  if (
-    typeof (instance as { toJSON?: unknown }).toJSON === "function" &&
-    !(instance as Record<PropertyKey, unknown>)[SAFE_TO_JSON_MARKER]
-  ) {
+  if (!enableSafeToJson) {
+    if (
+      Object.prototype.hasOwnProperty.call(instance, "toJSON") &&
+      isSafeToJsonFn((instance as { toJSON?: unknown }).toJSON)
+    ) {
+      Object.defineProperty(instance, "toJSON", {
+        value: undefined,
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return;
+  }
+  const existing = (instance as { toJSON?: unknown }).toJSON;
+  if (typeof existing === "function" && !isSafeToJsonFn(existing)) {
     // Respect user-defined custom `toJSON()` methods
     return;
   }
 
-  Object.defineProperty(instance, SAFE_TO_JSON_MARKER, {
-    value: true,
-    enumerable: false,
-    configurable: true,
-  });
-
   Object.defineProperty(instance, "toJSON", {
-    value: function toJSON(this: object) {
-      return serializeEntity(this, { circularStrategy: strategy });
-    },
+    value: SAFE_TO_JSON_FNS[strategy],
     enumerable: false,
     writable: true,
     configurable: true,
   });
 }
-
-const SAFE_TO_JSON_MARKER = Symbol.for("bunest:orm:safe_to_json");

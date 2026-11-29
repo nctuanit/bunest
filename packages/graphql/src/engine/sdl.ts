@@ -10,6 +10,7 @@ import {
   type ConstDirectiveNode,
   type DirectiveDefinitionNode,
   type DirectiveLocationEnum,
+  type DirectiveNode,
   type DocumentNode,
   type EnumTypeDefinitionNode,
   type EnumTypeExtensionNode,
@@ -820,7 +821,12 @@ const FEDERATION_V2_DIRECTIVE_SDL = [
 ];
 
 function printAstDirectives(
-  astNode: { readonly directives?: readonly { readonly kind: typeof Kind.DIRECTIVE; readonly name: { readonly value: string } }[] } | null | undefined,
+  astNode:
+    | {
+        readonly directives?: readonly (ConstDirectiveNode | DirectiveNode)[];
+      }
+    | null
+    | undefined,
   usedFederationDirectives?: Set<string>,
 ): string {
   const dirs = astNode?.directives;
@@ -834,7 +840,7 @@ function printAstDirectives(
     ) {
       usedFederationDirectives.add(`@${dir.name.value}`);
     }
-    printed.push(print(dir as any));
+    printed.push(print(dir));
   }
   return printed.length > 0 ? ` ${printed.join(" ")}` : "";
 }

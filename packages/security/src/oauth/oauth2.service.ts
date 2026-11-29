@@ -9,7 +9,12 @@ import {
   type FactoryDependency,
   type ModuleMetadata,
 } from "@bunest/core";
-import { definedOnly, isFiniteNumber, isString } from "@bunest/core/common";
+import {
+  definedOnly,
+  isFiniteNumber,
+  isPlainObject,
+  isString,
+} from "@bunest/core/common";
 import type { FetchLike } from "./jwks.client";
 import {
   computePkceChallenge,
@@ -119,10 +124,6 @@ export class OAuth2Exception extends HttpException {
     this.oauthError = options?.oauthError;
     this.oauthErrorDescription = options?.oauthErrorDescription;
   }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -336,7 +337,7 @@ export class OAuth2Service {
       );
     }
 
-    if (!isPlainRecord(data)) {
+    if (!isPlainObject(data)) {
       throw new OAuth2Exception(
         "OAuth2 UserInfo payload must be a JSON object",
       );
@@ -382,7 +383,7 @@ export class OAuth2Service {
         raw = Object.fromEntries(new URLSearchParams(text).entries());
       } else {
         const parsed: unknown = await response.json();
-        if (!isPlainRecord(parsed)) {
+        if (!isPlainObject(parsed)) {
           throw new Error("Expected JSON object");
         }
         raw = parsed;

@@ -39,6 +39,7 @@ export interface CompiledTransformClassPlan {
   readonly hasAnyDecorators: boolean;
   readonly hasGroupsOrVersion: boolean;
   readonly isTrivialPlainToClass: boolean;
+  readonly isFastPlainToClass: boolean;
 }
 
 const PLAN_CACHE_SYMBOL = Symbol.for("bunest:class-transformer:plan_cache");
@@ -245,14 +246,16 @@ export function getCompiledTransformPlan(
     typeByProperty.size > 0 ||
     allTransformsByProperty.size > 0;
 
-  const isTrivialPlainToClass =
+  const isFastPlainToClass =
     strategy !== "excludeAll" &&
     exposeByAlias.size === 0 &&
     p2c.exposedSourceKeys.length === 0 &&
     p2c.excludedKeySet.size === 0 &&
-    p2c.transformByProperty.size === 0 &&
     typeByProperty.size === 0 &&
     !hasGroupsOrVersion;
+
+  const isTrivialPlainToClass =
+    isFastPlainToClass && p2c.transformByProperty.size === 0;
 
   const plan: CompiledTransformClassPlan = {
     target,
@@ -268,6 +271,7 @@ export function getCompiledTransformPlan(
     hasAnyDecorators,
     hasGroupsOrVersion,
     isTrivialPlainToClass,
+    isFastPlainToClass,
   };
 
   cache.set(target, plan);

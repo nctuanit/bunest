@@ -7,7 +7,6 @@
 import { DirectiveLocation } from "./ast";
 import { print } from "./printer";
 import { GraphQLBoolean, GraphQLString } from "./scalars";
-import type { GraphQLSchema } from "./schema";
 import {
   astFromValue,
   type GraphQLArgument,
@@ -20,6 +19,7 @@ import {
   type GraphQLNamedType,
   GraphQLNonNull,
   GraphQLObjectType,
+  type GraphQLSchemaLike,
   type GraphQLType,
   isAbstractType,
   isEnumType,
@@ -378,7 +378,8 @@ export const __Type: GraphQLObjectType<GraphQLType> = new GraphQLObjectType({
   }),
 });
 
-export const __Schema: GraphQLObjectType<GraphQLSchema> = new GraphQLObjectType({
+export const __Schema: GraphQLObjectType<GraphQLSchemaLike> =
+  new GraphQLObjectType({
   name: "__Schema",
   description:
     "A GraphQL Schema defines the capabilities of a GraphQL server. It exposes all available types and directives on the server, as well as the entry points for query, mutation, and subscription operations.",

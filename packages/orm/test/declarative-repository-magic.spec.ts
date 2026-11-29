@@ -47,57 +47,23 @@ import {
   type Page,
   type Pageable,
 } from "../src/index";
+import { createRecordingDriver as createBaseRecordingDriver } from "./_helpers";
 
 function createRecordingDriver(
   dialect: OrmDialect,
-  rowsProvider?: (sql: string, params: readonly unknown[]) => Record<string, unknown>[],
-): {
-  driver: OrmDriverLike;
-  calls: Array<{ method: "query" | "execute"; sql: string; params: readonly unknown[] }>;
-} {
-  const calls: Array<{
-    method: "query" | "execute";
-    sql: string;
-    params: readonly unknown[];
-  }> = [];
-
-  const driver: OrmDriverLike = {
-    dialect,
-    isConnected: true,
-    connect: async () => {},
-    close: async () => {},
-    isInTransaction: () => false,
-    transaction: async (run) => run(driver),
-    query: async <T = Record<string, unknown>>(
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult<T>> => {
-      calls.push({ method: "query", sql, params });
-      if (rowsProvider) {
-        const rows = rowsProvider(sql, params) as T[];
-        return { rows, affectedRows: rows.length };
-      }
-      if (/^SELECT COUNT/i.test(sql)) {
-        return { rows: [{ count: 5 } as T], affectedRows: 1 };
-      }
-      if (/^SELECT 1 AS found/i.test(sql)) {
-        return { rows: [{ found: 1 } as T], affectedRows: 1 };
-      }
-      return {
-        rows: [{ id: 1, email_addr: "ada@bunest.dev", full_name: "Ada" } as T],
-        affectedRows: 1,
-      };
-    },
-    execute: async (
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult> => {
-      calls.push({ method: "execute", sql, params });
-      return { rows: [], affectedRows: 1, lastInsertRowid: 1 };
-    },
-  };
-
-  return { driver, calls };
+  rowsProvider?: (
+    sql: string,
+    params: readonly unknown[],
+  ) => Record<string, unknown>[],
+) {
+  return createBaseRecordingDriver(dialect, {
+    ...(rowsProvider ? { rowsProvider } : {}),
+    countValue: 5,
+    foundValue: 1,
+    defaultRows: [{ id: 1, email_addr: "ada@bunest.dev", full_name: "Ada" }],
+    executeAffectedRows: 1,
+    executeLastInsertRowid: 1,
+  });
 }
 
 describe("@bunest/orm — Declarative Repository Magic Extensions", () => {

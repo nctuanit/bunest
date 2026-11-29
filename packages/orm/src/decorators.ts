@@ -418,40 +418,6 @@ function createPropertyRelationDecorator<T>(
   };
 }
 
-function createClassRelationDecorator<T>(
-  kind: RelationKind,
-  propertyName: string,
-  target: EntityTarget<T>,
-  options: OrmRelationOptions = {},
-): ClassDecorator {
-  return (ctor: Function) => {
-    const cls = ctor as ObjectType;
-    OrmMetadataStorage.addRelation(cls, {
-      propertyName,
-      kind,
-      target,
-      ...(options.inverseSide !== undefined
-        ? { inverseSide: options.inverseSide }
-        : {}),
-      options,
-    });
-    if (options.joinColumn) {
-      OrmMetadataStorage.setJoinColumn(
-        cls,
-        propertyName,
-        options.joinColumn === true ? {} : options.joinColumn,
-      );
-    }
-    if (options.joinTable) {
-      OrmMetadataStorage.setJoinTable(
-        cls,
-        propertyName,
-        options.joinTable === true ? {} : options.joinTable,
-      );
-    }
-  };
-}
-
 // ============================================================================
 // Entity & Embeddable Class Decorators
 // ============================================================================

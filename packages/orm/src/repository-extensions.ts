@@ -33,13 +33,9 @@ const ORM_CUSTOM_QUERY_OPERATORS_VERSION_SYMBOL = Symbol.for(
 export const ORM_REPOSITORY_SCOPES_METADATA = Symbol.for(
   "bunest:orm:repository_scopes",
 );
-export const ORM_IGNORE_SCOPE_METADATA = Symbol.for(
-  "bunest:orm:ignore_scope",
-);
 export const ORM_SOFT_DELETE_CONFIG_METADATA = Symbol.for(
   "bunest:orm:soft_delete_config",
 );
-export const ORM_PROJECTION_METADATA = Symbol.for("bunest:orm:projection");
 export const ORM_REPOSITORY_FRAGMENTS_METADATA = Symbol.for(
   "bunest:orm:repository_fragments",
 );

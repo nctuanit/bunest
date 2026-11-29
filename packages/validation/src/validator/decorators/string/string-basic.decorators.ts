@@ -33,7 +33,31 @@ const HALF_WIDTH_RE =
 const MULTIBYTE_RE = /[^\x00-\x7F]/;
 const SURROGATE_PAIR_RE = /[\uD800-\uDBFF][\uDC00-\uDFFF]/;
 
-const utf8Encoder = new TextEncoder();
+function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  const len = str.length;
+  for (let i = 0; i < len; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < len) {
+        const next = str.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i++;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
 
 export function contains(value: unknown, seed: string): boolean {
   return typeof value === "string" && value.includes(seed);
@@ -463,7 +487,7 @@ export function isByteLength(
   max?: number,
 ): boolean {
   if (typeof value !== "string") return false;
-  const len = utf8Encoder.encode(value).byteLength;
+  const len = utf8ByteLength(value);
   return len >= min && (max === undefined || len <= max);
 }
 

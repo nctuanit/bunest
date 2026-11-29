@@ -6,17 +6,15 @@ import {
   isFiniteNumber,
   trimSuffix,
 } from "@bunest/core/common";
-import {
-  detectGraphCycles,
-  type DevtoolsDependencyCycle,
-} from "./cycle-detector";
+import { detectGraphCycles } from "./cycle-detector";
 import type {
   DevtoolsApplicationGraph,
   DevtoolsControllerNode,
+  DevtoolsDependencyCycle,
   DevtoolsModuleNode,
   DevtoolsProviderNode,
   DevtoolsRouteNode,
-} from "./devtools.service";
+} from "./devtools-graph.interface";
 
 export interface DevtoolsViewerOptions {
   readonly basePath?: string;

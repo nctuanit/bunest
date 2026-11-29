@@ -1,4 +1,4 @@
-import { isObject } from "@bunest/core/common";
+import { isPlainObject } from "@bunest/core/common";
 import {
   BaseSchema,
   OptionalSchema,
@@ -26,23 +26,6 @@ const UNKNOWN_KEYS_ADDITIONAL_PROPS: Readonly<
   strict: { additionalProperties: false },
   passthrough: { additionalProperties: true },
 };
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (!isObject(value)) {
-    return false;
-  }
-  if (
-    value instanceof Date ||
-    value instanceof RegExp ||
-    value instanceof Map ||
-    value instanceof Set ||
-    value instanceof Uint8Array ||
-    value instanceof ArrayBuffer
-  ) {
-    return false;
-  }
-  return true;
-}
 
 type ArrayCheck =
   | { readonly kind: "min"; readonly value: number; readonly message?: string }
@@ -100,24 +83,26 @@ export class ArraySchema<
     });
   }
 
-  private _validateLength(arr: readonly unknown[]): StandardSchemaV1Issue[] {
-    const issues: StandardSchemaV1Issue[] = [];
+  private _validateLength(
+    arr: readonly unknown[],
+  ): StandardSchemaV1Issue[] | null {
+    let issues: StandardSchemaV1Issue[] | null = null;
     for (let i = 0; i < this.checks.length; i++) {
       const check = this.checks[i]!;
       if (check.kind === "min" && arr.length < check.value) {
-        issues.push({
+        (issues ??= []).push({
           message:
             check.message ??
             `Array must contain at least ${check.value} element(s)`,
         });
       } else if (check.kind === "max" && arr.length > check.value) {
-        issues.push({
+        (issues ??= []).push({
           message:
             check.message ??
             `Array must contain at most ${check.value} element(s)`,
         });
       } else if (check.kind === "length" && arr.length !== check.value) {
-        issues.push({
+        (issues ??= []).push({
           message:
             check.message ??
             `Array must contain exactly ${check.value} element(s)`,
@@ -139,7 +124,8 @@ export class ArraySchema<
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = this._validateLength(value);
+    let issues: StandardSchemaV1Issue[] | null =
+      this.checks.length > 0 ? this._validateLength(value) : null;
     const out: unknown[] = new Array(value.length);
     let asyncEntries: Array<{
       index: number;
@@ -152,7 +138,7 @@ export class ArraySchema<
         asyncEntries ??= [];
         asyncEntries.push({ index: i, promise: res });
       } else if (res.issues) {
-        issues.push(...prependIssuePath(res.issues, i));
+        (issues ??= []).push(...prependIssuePath(res.issues, i));
       } else {
         out[i] = res.value;
       }
@@ -169,16 +155,16 @@ export class ArraySchema<
       ).then((settled) => {
         for (const item of settled) {
           if (item.res.issues) {
-            issues.push(...prependIssuePath(item.res.issues, item.index));
+            (issues ??= []).push(...prependIssuePath(item.res.issues, item.index));
           } else {
             out[item.index] = item.res.value;
           }
         }
-        return issues.length > 0 ? { issues } : { value: out as TOutput };
+        return issues ? { issues } : { value: out as TOutput };
       });
     }
 
-    return issues.length > 0 ? { issues } : { value: out as TOutput };
+    return issues ? { issues } : { value: out as TOutput };
   }
 
   _toJsonSchema(ctx: JsonSchemaContext): Record<string, unknown> {
@@ -276,13 +262,13 @@ export class TupleSchema<
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    let issues: StandardSchemaV1Issue[] | null = null;
     if (value.length < this.items.length) {
-      issues.push({
+      (issues ??= []).push({
         message: `Tuple must contain at least ${this.items.length} element(s), received ${value.length}`,
       });
     } else if (!this.restSchema && value.length > this.items.length) {
-      issues.push({
+      (issues ??= []).push({
         message: `Tuple must contain at most ${this.items.length} element(s), received ${value.length}`,
       });
     }
@@ -300,7 +286,7 @@ export class TupleSchema<
         asyncEntries ??= [];
         asyncEntries.push({ index: i, promise: res });
       } else if (res.issues) {
-        issues.push(...prependIssuePath(res.issues, i));
+        (issues ??= []).push(...prependIssuePath(res.issues, i));
       } else {
         out[i] = res.value;
       }
@@ -313,7 +299,7 @@ export class TupleSchema<
           asyncEntries ??= [];
           asyncEntries.push({ index: i, promise: res });
         } else if (res.issues) {
-          issues.push(...prependIssuePath(res.issues, i));
+          (issues ??= []).push(...prependIssuePath(res.issues, i));
         } else {
           out[i] = res.value;
         }
@@ -331,20 +317,18 @@ export class TupleSchema<
       ).then((settled) => {
         for (const item of settled) {
           if (item.res.issues) {
-            issues.push(...prependIssuePath(item.res.issues, item.index));
+            (issues ??= []).push(...prependIssuePath(item.res.issues, item.index));
           } else {
             out[item.index] = item.res.value;
           }
         }
-        return issues.length > 0
+        return issues
           ? { issues }
           : { value: out as TupleOutput<TItems, TRest> };
       });
     }
 
-    return issues.length > 0
-      ? { issues }
-      : { value: out as TupleOutput<TItems, TRest> };
+    return issues ? { issues } : { value: out as TupleOutput<TItems, TRest> };
   }
 
   _toJsonSchema(ctx: JsonSchemaContext): Record<string, unknown> {
@@ -419,13 +403,13 @@ export class RecordSchema<
     | Promise<
         StandardSchemaV1Result<Record<InferOutput<TKey>, InferOutput<TValue>>>
       > {
-    if (!isPlainRecord(value)) {
+    if (!isPlainObject(value)) {
       return {
         issues: [{ message: `Expected object, received ${describeType(value)}` }],
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    let issues: StandardSchemaV1Issue[] | null = null;
     const out: Record<string, unknown> = {};
     const keys = Object.keys(value);
     let asyncEntries: Array<{
@@ -439,7 +423,7 @@ export class RecordSchema<
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i]!;
       if (FORBIDDEN_KEYS.has(k)) {
-        issues.push({ message: `Forbidden property key "${k}"`, path: [k] });
+        (issues ??= []).push({ message: `Forbidden property key "${k}"`, path: [k] });
         continue;
       }
 
@@ -450,7 +434,7 @@ export class RecordSchema<
         if (isPromiseLike(kRes)) {
           keyPromise = kRes;
         } else if (kRes.issues) {
-          issues.push(...prependIssuePath(kRes.issues, k));
+          (issues ??= []).push(...prependIssuePath(kRes.issues, k));
           continue;
         } else {
           outKey = kRes.value;
@@ -468,10 +452,10 @@ export class RecordSchema<
           syncVal: !isPromiseLike(vRes) && !vRes.issues ? vRes.value : undefined,
         });
         if (!isPromiseLike(vRes) && vRes.issues) {
-          issues.push(...prependIssuePath(vRes.issues, k));
+          (issues ??= []).push(...prependIssuePath(vRes.issues, k));
         }
       } else if (vRes.issues) {
-        issues.push(...prependIssuePath(vRes.issues, k));
+        (issues ??= []).push(...prependIssuePath(vRes.issues, k));
       } else {
         out[outKey] = vRes.value;
       }
@@ -485,7 +469,7 @@ export class RecordSchema<
           if (entry.keyPromise) {
             const kRes = await entry.keyPromise;
             if (kRes.issues) {
-              issues.push(...prependIssuePath(kRes.issues, entry.key));
+              (issues ??= []).push(...prependIssuePath(kRes.issues, entry.key));
               keyFailed = true;
             } else {
               finalKey = kRes.value;
@@ -494,7 +478,7 @@ export class RecordSchema<
           if (entry.valPromise) {
             const vRes = await entry.valPromise;
             if (vRes.issues) {
-              issues.push(...prependIssuePath(vRes.issues, entry.key));
+              (issues ??= []).push(...prependIssuePath(vRes.issues, entry.key));
             } else if (!keyFailed) {
               out[finalKey] = vRes.value;
             }
@@ -503,13 +487,13 @@ export class RecordSchema<
           }
         }),
       ).then(() =>
-        issues.length > 0
+        issues
           ? { issues }
           : { value: out as Record<InferOutput<TKey>, InferOutput<TValue>> },
       );
     }
 
-    return issues.length > 0
+    return issues
       ? { issues }
       : { value: out as Record<InferOutput<TKey>, InferOutput<TValue>> };
   }
@@ -681,13 +665,13 @@ export class ObjectSchema<TShape extends ObjectShape> extends BaseSchema<
   ):
     | StandardSchemaV1Result<ObjectShapeOutput<TShape>>
     | Promise<StandardSchemaV1Result<ObjectShapeOutput<TShape>>> {
-    if (!isPlainRecord(value)) {
+    if (!isPlainObject(value)) {
       return {
         issues: [{ message: `Expected object, received ${describeType(value)}` }],
       };
     }
 
-    const issues: StandardSchemaV1Issue[] = [];
+    let issues: StandardSchemaV1Issue[] | null = null;
     const out: Record<string, unknown> = {};
     let asyncEntries: Array<{
       key: string;
@@ -706,7 +690,7 @@ export class ObjectSchema<TShape extends ObjectShape> extends BaseSchema<
         asyncEntries ??= [];
         asyncEntries.push({ key, promise: res });
       } else if (res.issues) {
-        issues.push(...prependIssuePath(res.issues, key));
+        (issues ??= []).push(...prependIssuePath(res.issues, key));
       } else if (res.value !== undefined || hasKey) {
         if (res.value !== undefined) {
           out[key] = res.value;
@@ -723,14 +707,14 @@ export class ObjectSchema<TShape extends ObjectShape> extends BaseSchema<
           continue;
         }
         if (FORBIDDEN_KEYS.has(key)) {
-          issues.push({
+          (issues ??= []).push({
             message: `Forbidden property key "${key}"`,
             path: [key],
           });
           continue;
         }
         if (this.unknownKeys === "strict") {
-          issues.push({
+          (issues ??= []).push({
             message: `Unrecognized key "${key}"`,
             path: [key],
           });
@@ -751,20 +735,18 @@ export class ObjectSchema<TShape extends ObjectShape> extends BaseSchema<
       ).then((settled) => {
         for (const item of settled) {
           if (item.res.issues) {
-            issues.push(...prependIssuePath(item.res.issues, item.key));
+            (issues ??= []).push(...prependIssuePath(item.res.issues, item.key));
           } else if (item.res.value !== undefined) {
             out[item.key] = item.res.value;
           }
         }
-        return issues.length > 0
+        return issues
           ? { issues }
           : { value: out as ObjectShapeOutput<TShape> };
       });
     }
 
-    return issues.length > 0
-      ? { issues }
-      : { value: out as ObjectShapeOutput<TShape> };
+    return issues ? { issues } : { value: out as ObjectShapeOutput<TShape> };
   }
 
   _toJsonSchema(ctx: JsonSchemaContext): Record<string, unknown> {
@@ -930,7 +912,7 @@ export class DiscriminatedUnionSchema<
   ):
     | StandardSchemaV1Result<InferOutput<TOptions[number]>>
     | Promise<StandardSchemaV1Result<InferOutput<TOptions[number]>>> {
-    if (!isPlainRecord(value)) {
+    if (!isPlainObject(value)) {
       return {
         issues: [{ message: `Expected object, received ${describeType(value)}` }],
       };

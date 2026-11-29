@@ -197,6 +197,35 @@ export class ValidationExecutor {
     return err;
   }
 
+  private pushPropertyError(
+    object: object,
+    value: unknown,
+    propertyName: string,
+    validationErrors: ValidationError[],
+  ): ValidationError {
+    const err = this.createPropertyError(object, value, propertyName);
+    validationErrors.push(err);
+    return err;
+  }
+
+  private ensureAsyncPropertyError(
+    object: object,
+    value: unknown,
+    propertyName: string,
+    validationErrors: ValidationError[],
+  ): ValidationError {
+    for (let i = validationErrors.length - 1; i >= 0; i--) {
+      const existing = validationErrors[i]!;
+      if (
+        existing.property === propertyName &&
+        (!this.includeTarget || existing.target === object)
+      ) {
+        return existing;
+      }
+    }
+    return this.pushPropertyError(object, value, propertyName, validationErrors);
+  }
+
   private runWhitelist(
     object: object,
     allowedProperties: ReadonlySet<string>,
@@ -231,22 +260,17 @@ export class ValidationExecutor {
       if (!conditions[i]!(object, value)) return;
     }
 
+    const propertyName = propPlan.propertyName;
     let error: ValidationError | undefined;
-    const ensureError = (): ValidationError => {
-      if (!error) {
-        error = this.createPropertyError(object, value, propPlan.propertyName);
-        validationErrors.push(error);
-      }
-      return error;
-    };
 
     if (propPlan.definedRules.length > 0) {
-      this.runRules(
+      error = this.runRules(
         object,
         value,
+        propertyName,
         propPlan.definedRules,
-        ensureError,
-        () => error,
+        validationErrors,
+        error,
       );
     }
 
@@ -258,12 +282,13 @@ export class ValidationExecutor {
     }
 
     if (propPlan.customRules.length > 0) {
-      this.runRules(
+      error = this.runRules(
         object,
         value,
+        propertyName,
         propPlan.customRules,
-        ensureError,
-        () => error,
+        validationErrors,
+        error,
       );
     }
 
@@ -271,9 +296,10 @@ export class ValidationExecutor {
       this.runNested(
         object,
         value,
+        propertyName,
         propPlan.nestedMetadatas,
-        ensureError,
-        () => error,
+        validationErrors,
+        error,
       );
     }
   }
@@ -281,21 +307,21 @@ export class ValidationExecutor {
   private runRules(
     object: object,
     value: unknown,
+    propertyName: string,
     rules: readonly CompiledRule[],
-    ensureError: () => ValidationError,
-    getError: () => ValidationError | undefined,
-  ): void {
+    validationErrors: ValidationError[],
+    error: ValidationError | undefined,
+  ): ValidationError | undefined {
     for (let i = 0; i < rules.length; i++) {
       const rule = rules[i]!;
       if (rule.isAsync && this.ignoreAsyncValidations) continue;
 
-      const currentErr = getError();
       if (
         this.stopAtFirstError &&
-        currentErr?.constraints &&
-        Object.keys(currentErr.constraints).length > 0
+        error?.constraints &&
+        Object.keys(error.constraints).length > 0
       ) {
-        return;
+        return error;
       }
 
       const isCollection =
@@ -304,7 +330,13 @@ export class ValidationExecutor {
 
       if (rule.fastValidate && !isCollection) {
         if (rule.fastValidate(value)) continue;
-        this.recordFailure(ensureError(), object, value, rule);
+        error ??= this.pushPropertyError(
+          object,
+          value,
+          propertyName,
+          validationErrors,
+        );
+        this.recordFailure(error, object, value, rule);
         continue;
       }
 
@@ -320,7 +352,13 @@ export class ValidationExecutor {
           }
         }
         if (allValid) continue;
-        this.recordFailure(ensureError(), object, value, rule);
+        error ??= this.pushPropertyError(
+          object,
+          value,
+          propertyName,
+          validationErrors,
+        );
+        this.recordFailure(error, object, value, rule);
         continue;
       }
 
@@ -339,12 +377,24 @@ export class ValidationExecutor {
           if (this.ignoreAsyncValidations) continue;
           const promise = Promise.resolve(result).then((isValid) => {
             if (!isValid) {
-              this.recordFailure(ensureError(), object, value, rule);
+              const targetErr = this.ensureAsyncPropertyError(
+                object,
+                value,
+                propertyName,
+                validationErrors,
+              );
+              this.recordFailure(targetErr, object, value, rule);
             }
           });
           this.awaitingPromises.push(promise);
         } else if (!result) {
-          this.recordFailure(ensureError(), object, value, rule);
+          error ??= this.pushPropertyError(
+            object,
+            value,
+            propertyName,
+            validationErrors,
+          );
+          this.recordFailure(error, object, value, rule);
         }
       } else {
         const items = convertToArray(value);
@@ -364,23 +414,37 @@ export class ValidationExecutor {
             results.map((r) => (isPromiseLike(r) ? r : Promise.resolve(r))),
           ).then((resolved) => {
             if (!resolved.every(Boolean)) {
-              this.recordFailure(ensureError(), object, value, rule);
+              const targetErr = this.ensureAsyncPropertyError(
+                object,
+                value,
+                propertyName,
+                validationErrors,
+              );
+              this.recordFailure(targetErr, object, value, rule);
             }
           });
           this.awaitingPromises.push(promise);
         } else if (!results.every(Boolean)) {
-          this.recordFailure(ensureError(), object, value, rule);
+          error ??= this.pushPropertyError(
+            object,
+            value,
+            propertyName,
+            validationErrors,
+          );
+          this.recordFailure(error, object, value, rule);
         }
       }
     }
+    return error;
   }
 
   private runNested(
-    _object: object,
+    object: object,
     value: unknown,
+    propertyName: string,
     nestedMetadatas: readonly ValidationMetadata[],
-    ensureError: () => ValidationError,
-    getError: () => ValidationError | undefined,
+    validationErrors: ValidationError[],
+    error: ValidationError | undefined,
   ): void {
     if (value === undefined) return;
 
@@ -393,11 +457,10 @@ export class ValidationExecutor {
         continue;
       }
 
-      const currentErr = getError();
       if (
         this.stopAtFirstError &&
-        currentErr?.constraints &&
-        Object.keys(currentErr.constraints).length > 0
+        error?.constraints &&
+        Object.keys(error.constraints).length > 0
       ) {
         return;
       }
@@ -431,9 +494,14 @@ export class ValidationExecutor {
           }
         }
         if (childrenCollector.length > 0) {
-          const err = ensureError();
-          err.children ??= [];
-          err.children.push(...childrenCollector);
+          error ??= this.pushPropertyError(
+            object,
+            value,
+            propertyName,
+            validationErrors,
+          );
+          error.children ??= [];
+          error.children.push(...childrenCollector);
         }
       } else if (
         typeof value === "object" &&
@@ -447,24 +515,34 @@ export class ValidationExecutor {
         const childrenCollector: ValidationError[] = [];
         this.execute(value, targetSchema, childrenCollector);
         if (childrenCollector.length > 0) {
-          const err = ensureError();
-          err.children ??= [];
-          err.children.push(...childrenCollector);
+          error ??= this.pushPropertyError(
+            object,
+            value,
+            propertyName,
+            validationErrors,
+          );
+          error.children ??= [];
+          error.children.push(...childrenCollector);
         }
       } else {
-        const err = ensureError();
+        error ??= this.pushPropertyError(
+          object,
+          value,
+          propertyName,
+          validationErrors,
+        );
         const [type, message] = this.renderErrorMessage(
           metadata.target,
           value,
           metadata,
           undefined,
         );
-        err.constraints ??= {};
-        err.constraints[type] = message;
+        error.constraints ??= {};
+        error.constraints[type] = message;
         if (metadata.context) {
-          err.contexts ??= {};
-          err.contexts[type] = Object.assign(
-            err.contexts[type] ?? {},
+          error.contexts ??= {};
+          error.contexts[type] = Object.assign(
+            error.contexts[type] ?? {},
             metadata.context,
           );
         }
@@ -482,13 +560,6 @@ export class ValidationExecutor {
     if (subValue === undefined) return;
 
     let itemErr: ValidationError | undefined;
-    const ensureItemErr = (): ValidationError => {
-      if (!itemErr) {
-        itemErr = this.createPropertyError(collection, subValue, indexKey);
-        parentChildren.push(itemErr);
-      }
-      return itemErr;
-    };
 
     for (let i = 0; i < nestedMetadatas.length; i++) {
       const metadata = nestedMetadatas[i]!;
@@ -510,9 +581,14 @@ export class ValidationExecutor {
           );
         }
         if (subChildren.length > 0) {
-          const err = ensureItemErr();
-          err.children ??= [];
-          err.children.push(...subChildren);
+          itemErr ??= this.pushPropertyError(
+            collection,
+            subValue,
+            indexKey,
+            parentChildren,
+          );
+          itemErr.children ??= [];
+          itemErr.children.push(...subChildren);
         }
       } else if (
         typeof subValue === "object" &&
@@ -526,24 +602,34 @@ export class ValidationExecutor {
         const subChildren: ValidationError[] = [];
         this.execute(subValue, targetSchema, subChildren);
         if (subChildren.length > 0) {
-          const err = ensureItemErr();
-          err.children ??= [];
-          err.children.push(...subChildren);
+          itemErr ??= this.pushPropertyError(
+            collection,
+            subValue,
+            indexKey,
+            parentChildren,
+          );
+          itemErr.children ??= [];
+          itemErr.children.push(...subChildren);
         }
       } else {
-        const err = ensureItemErr();
+        itemErr ??= this.pushPropertyError(
+          collection,
+          subValue,
+          indexKey,
+          parentChildren,
+        );
         const [type, message] = this.renderErrorMessage(
           metadata.target,
           subValue,
           metadata,
           undefined,
         );
-        err.constraints ??= {};
-        err.constraints[type] = message;
+        itemErr.constraints ??= {};
+        itemErr.constraints[type] = message;
         if (metadata.context) {
-          err.contexts ??= {};
-          err.contexts[type] = Object.assign(
-            err.contexts[type] ?? {},
+          itemErr.contexts ??= {};
+          itemErr.contexts[type] = Object.assign(
+            itemErr.contexts[type] ?? {},
             metadata.context,
           );
         }

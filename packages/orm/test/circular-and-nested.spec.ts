@@ -13,12 +13,14 @@ import {
   OneToMany,
   OneToOne,
   PrimaryGeneratedColumn,
+  attachSafeToJson,
   createOrmCircularSafePlugin,
   defineEmbeddable,
   defineEntity,
   generateSchemaPlan,
   serializeEntity,
   transformCircularMetadataSource,
+  type CompiledEntityMetadata,
 } from "../src/index";
 import {
   AuthorContact,
@@ -807,5 +809,76 @@ describe("@bunest/orm — Circular & Nested Classes (Zero Class Errors)", () => 
     } finally {
       await removePath(dir, { recursive: true, force: true });
     }
+  });
+
+  it("8. attachSafeToJson preserves subclass custom toJSON(), honors enableSafeToJson:false on subclasses, and keeps own custom toJSON() across strategies", () => {
+    class BaseModel {
+      id = 1;
+      name = "alice";
+      self?: BaseModel;
+    }
+
+    class CustomJsonChild extends BaseModel {
+      toJSON() {
+        return { custom: this.name };
+      }
+    }
+
+    class PlainChild extends BaseModel {}
+
+    const baseMeta = {
+      name: "BaseModel",
+      primaryColumn: { propertyName: "id" },
+    } as unknown as CompiledEntityMetadata;
+    const childMeta = {
+      name: "CustomJsonChild",
+      primaryColumn: { propertyName: "id" },
+    } as unknown as CompiledEntityMetadata;
+    const plainChildMeta = {
+      name: "PlainChild",
+      primaryColumn: { propertyName: "id" },
+    } as unknown as CompiledEntityMetadata;
+
+    // 1. Hydrate BaseModel first (installs prototype safe toJSON on BaseModel.prototype)
+    const base = new BaseModel();
+    base.self = base;
+    attachSafeToJson(base, baseMeta, true, "omit");
+    expect(Object.prototype.hasOwnProperty.call(base, "toJSON")).toBe(false);
+    expect(JSON.parse(JSON.stringify(base))).toEqual({ id: 1, name: "alice" });
+
+    // 2. Subclass with its own custom toJSON() must NOT be clobbered
+    const customChild = new CustomJsonChild();
+    attachSafeToJson(customChild, childMeta, true, "omit");
+    expect(JSON.parse(JSON.stringify(customChild))).toEqual({
+      custom: "alice",
+    });
+
+    // 3. Subclass hydrated with enableSafeToJson: false after BaseModel was hydrated must NOT inherit BaseModel's safe toJSON()
+    const unsafeChild = new PlainChild();
+    unsafeChild.self = unsafeChild;
+    attachSafeToJson(unsafeChild, plainChildMeta, false, "omit");
+    expect((unsafeChild as { toJSON?: unknown }).toJSON).toBeUndefined();
+    expect(() => JSON.stringify(unsafeChild)).toThrow();
+
+    // 4. Multi-strategy fallback must preserve an instance's own custom toJSON()
+    const ownCustom = new BaseModel();
+    Object.defineProperty(ownCustom, "toJSON", {
+      value: () => ({ own: true }),
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    attachSafeToJson(ownCustom, baseMeta, true, "ref");
+    expect(JSON.parse(JSON.stringify(ownCustom))).toEqual({ own: true });
+
+    // 5. Multi-strategy fallback on normal instance still applies requested strategy
+    const refBase = new BaseModel();
+    refBase.self = refBase;
+    attachSafeToJson(refBase, baseMeta, true, "ref");
+    expect(JSON.parse(JSON.stringify(refBase))).toEqual({
+      id: 1,
+      name: "alice",
+      self: { $ref: "BaseModel#1" },
+    });
   });
 });

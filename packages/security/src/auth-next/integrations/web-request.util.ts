@@ -1,5 +1,5 @@
 import type { ExecutionContext } from "@bunest/core";
-import { getRequestHeaders, requestOf } from "../utils/auth-state.util";
+import { getRequestHeaders } from "../utils/auth-state.util";
 import { bearerToken } from "../utils/bearer.util";
 
 /**
@@ -115,11 +115,4 @@ export function extractHttpRequest(
   }
   const req = context.switchToHttp().getRequest();
   return req instanceof Request ? req : undefined;
-}
-
-/**
- * Returns normalized request metadata (`headers`, `method`, `url`, `ip`) across transports.
- */
-export function extractTransportRequest(context: ExecutionContext) {
-  return requestOf(context);
 }

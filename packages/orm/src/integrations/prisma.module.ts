@@ -18,30 +18,20 @@ import {
   type Provider,
   type Type,
 } from "@bunest/core";
-import {
-  emitOrmTransactionDiagnostic,
-  hasOrmTransactionSubscribers,
-} from "../diagnostics";
-import {
-  DEFAULT_ORM_DATA_SOURCE,
-  getOrmTransactionalAspectToken,
-} from "../di/tokens";
-import {
-  assertTransactionPropagation,
-  completeTransactionHookCommit,
-  completeTransactionHookRollback,
-  createTransactionHookCollector,
-  executeWithTransactionRetries,
-  exitTransactionHookScope,
-  isRetryableTransactionError,
-  runInTransactionHookScope,
-  validateIsolationLevel,
-  validateTransactionPropagation,
-} from "../transaction-hooks";
+import { validateIsolationLevel } from "../transaction-hooks";
 import type {
   OrmIsolationLevel,
   OrmTransactionPropagation,
 } from "../types";
+import {
+  appendOptionalOrmTransactionalBinding,
+  buildExternalAsyncOptionsProviders,
+  executeExternalTransaction,
+  externalTokenKey,
+  resolveExternalAspectToken,
+  resolveExternalClientToken,
+  resolveExternalHostToken,
+} from "./external-tx.util";
 
 export type PrismaIsolationLevel =
   | "ReadUncommitted"
@@ -147,24 +137,16 @@ const PRISMA_DEFAULT_CLIENT_SYMBOL = Symbol.for(
 );
 const PRISMA_LIFECYCLE_OPTIONS = Symbol.for("bunest:orm:prisma:lifecycle_opts");
 
-function tokenKey(token?: string | symbol): string {
-  if (token === undefined || token === DEFAULT_PRISMA_TOKEN) {
-    return DEFAULT_PRISMA_TOKEN;
-  }
-  return typeof token === "symbol" ? (token.description ?? String(token)) : token;
-}
-
 /**
  * Resolves the DI injection token for a PrismaClient instance.
  */
 export function getPrismaToken(token?: string | symbol): InjectionToken {
-  if (token === undefined || token === DEFAULT_PRISMA_TOKEN) {
-    return PRISMA_DEFAULT_CLIENT_SYMBOL;
-  }
-  if (typeof token === "symbol") {
-    return token;
-  }
-  return `bunest:orm:prisma:client:${token}`;
+  return resolveExternalClientToken(
+    "bunest:orm:prisma:client",
+    DEFAULT_PRISMA_TOKEN,
+    PRISMA_DEFAULT_CLIENT_SYMBOL,
+    token,
+  );
 }
 
 /**
@@ -173,10 +155,12 @@ export function getPrismaToken(token?: string | symbol): InjectionToken {
 export function getPrismaTransactionHostToken(
   token?: string | symbol,
 ): InjectionToken {
-  if (token === undefined || token === DEFAULT_PRISMA_TOKEN) {
-    return PrismaTransactionHost;
-  }
-  return `bunest:orm:prisma:tx_host:${tokenKey(token)}`;
+  return resolveExternalHostToken(
+    "bunest:orm:prisma:tx_host",
+    DEFAULT_PRISMA_TOKEN,
+    PrismaTransactionHost,
+    token,
+  );
 }
 
 /**
@@ -185,7 +169,11 @@ export function getPrismaTransactionHostToken(
 export function getPrismaTransactionalAspectToken(
   token?: string | symbol,
 ): string {
-  return `bunest:orm:prisma:tx_aspect:${tokenKey(token)}`;
+  return resolveExternalAspectToken(
+    "bunest:orm:prisma:tx_aspect",
+    DEFAULT_PRISMA_TOKEN,
+    token,
+  );
 }
 
 /**
@@ -252,7 +240,7 @@ export class PrismaTransactionHost<
     readonly client: TClient,
     token?: string | symbol,
   ) {
-    this.label = `prisma:${tokenKey(token)}`;
+    this.label = `prisma:${externalTokenKey(DEFAULT_PRISMA_TOKEN, token)}`;
   }
 
   /**
@@ -288,81 +276,8 @@ export class PrismaTransactionHost<
     fn: (tx: TTx) => Promise<T> | T,
     options: PrismaTransactionOptions = {},
   ): Promise<T> {
-    const propagation = validateTransactionPropagation(
-      options.propagation ?? "REQUIRED",
-    );
     const { orm: ormIsolation, prisma: prismaIsolation } =
       normalizePrismaIsolation(options.isolationLevel);
-    const dataSource = options.dataSource ?? this.label;
-    const parentTx = this.txStorage.getStore();
-
-    assertTransactionPropagation(propagation, parentTx !== undefined);
-
-    if (propagation === "NEVER") {
-      return await exitTransactionHookScope(() =>
-        this.txStorage.exit(() => fn(this.client as unknown as TTx)),
-      );
-    }
-
-    // Nested interactive transaction participation (`REQUIRED` / `MANDATORY`):
-    // Prisma's interactive `tx` does not expose nested `$transaction`, so reuse `parentTx`
-    // while scoping lifecycle hooks so commit hooks fire only after the outermost commit.
-    if (
-      parentTx !== undefined &&
-      (propagation === "REQUIRED" || propagation === "MANDATORY")
-    ) {
-      const collector = createTransactionHookCollector(true);
-      const trackTx = hasOrmTransactionSubscribers();
-      const start = trackTx ? performance.now() : 0;
-
-      if (trackTx) {
-        emitOrmTransactionDiagnostic({
-          phase: "begin",
-          ...(ormIsolation !== undefined ? { isolationLevel: ormIsolation } : {}),
-          propagation,
-          dataSource,
-        });
-      }
-
-      let result!: T;
-      try {
-        result = await this.txStorage.run(parentTx, () =>
-          runInTransactionHookScope(collector, () => fn(parentTx)),
-        );
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "rollback",
-            ...(ormIsolation !== undefined
-              ? { isolationLevel: ormIsolation }
-              : {}),
-            propagation,
-            durationMs: performance.now() - start,
-            error,
-            dataSource,
-          });
-        }
-        await this.txStorage.exit(() =>
-          completeTransactionHookRollback(collector),
-        );
-        throw err;
-      }
-
-      if (trackTx) {
-        emitOrmTransactionDiagnostic({
-          phase: "commit",
-          ...(ormIsolation !== undefined ? { isolationLevel: ormIsolation } : {}),
-          propagation,
-          durationMs: performance.now() - start,
-          dataSource,
-        });
-      }
-      await completeTransactionHookCommit(collector);
-      return result;
-    }
-
-    // Top-level OR `REQUIRES_NEW` independent interactive `$transaction` on root `this.client`
     const definedOpts = definedOnly({
       isolationLevel: prismaIsolation,
       maxWait: options.maxWait,
@@ -371,75 +286,22 @@ export class PrismaTransactionHost<
     const prismaOpts: PrismaInteractiveTransactionOptions | undefined =
       Object.keys(definedOpts).length > 0 ? definedOpts : undefined;
 
-    return await executeWithTransactionRetries(
-      options.retries,
-      options.retryDelayMs,
-      async (_attempt, isFinalAttempt) => {
-        const collector = createTransactionHookCollector(false);
-        const trackTx = hasOrmTransactionSubscribers();
-        const start = trackTx ? performance.now() : 0;
-
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "begin",
-            ...(ormIsolation !== undefined
-              ? { isolationLevel: ormIsolation }
-              : {}),
-            propagation,
-            dataSource,
-          });
-        }
-
-        let result!: T;
-        try {
-          result = await this.client.$transaction(
-            async (tx: TTx) =>
-              this.txStorage.run(tx, () =>
-                runInTransactionHookScope(collector, () => fn(tx)),
-              ),
-            prismaOpts,
-          );
-        } catch (err) {
-          const error = err instanceof Error ? err : new Error(String(err));
-          if (trackTx) {
-            emitOrmTransactionDiagnostic({
-              phase: "rollback",
-              ...(ormIsolation !== undefined
-                ? { isolationLevel: ormIsolation }
-                : {}),
-              propagation,
-              durationMs: performance.now() - start,
-              error,
-              dataSource,
-            });
-          }
-          const willRetry =
-            !isFinalAttempt && isRetryableTransactionError(err);
-          if (!willRetry) {
-            await this.txStorage.exit(() =>
-              completeTransactionHookRollback(collector),
-            );
-          }
-          throw err;
-        }
-
-        if (trackTx) {
-          emitOrmTransactionDiagnostic({
-            phase: "commit",
-            ...(ormIsolation !== undefined
-              ? { isolationLevel: ormIsolation }
-              : {}),
-            propagation,
-            durationMs: performance.now() - start,
-            dataSource,
-          });
-        }
-        await this.txStorage.exit(() =>
-          completeTransactionHookCommit(collector),
-        );
-        return result;
-      },
-    );
+    return executeExternalTransaction<TTx, T>({
+      txStorage: this.txStorage,
+      label: this.label,
+      propagation: options.propagation,
+      isolationLevel: ormIsolation,
+      dataSource: options.dataSource,
+      retries: options.retries,
+      retryDelayMs: options.retryDelayMs,
+      fn,
+      runNever: () => fn(this.client as unknown as TTx),
+      // Prisma's interactive `tx` does not expose nested `$transaction`, so reuse `parentTx`
+      // while scoping lifecycle hooks so commit hooks fire only after the outermost commit.
+      runNested: (parentTx, runBody) => Promise.resolve(runBody(parentTx)),
+      runTopLevel: (runBody) =>
+        this.client.$transaction(async (tx: TTx) => runBody(tx), prismaOpts),
+    });
   }
 }
 
@@ -567,18 +429,13 @@ export class PrismaModule implements OnModuleInit, OnApplicationShutdown {
       aspectProvider,
     ];
 
-    if (options.bindTransactional) {
-      const dsName =
-        typeof options.token === "string"
-          ? options.token
-          : DEFAULT_ORM_DATA_SOURCE;
-      const ormAspectToken = getOrmTransactionalAspectToken(dsName);
-      providers.push({
-        provide: ormAspectToken,
-        useExisting: aspectToken,
-      });
-      exportsList.push(ormAspectToken);
-    }
+    appendOptionalOrmTransactionalBinding(
+      providers,
+      exportsList,
+      options.token,
+      aspectToken,
+      options.bindTransactional,
+    );
 
     return {
       module: PrismaModule,
@@ -596,55 +453,23 @@ export class PrismaModule implements OnModuleInit, OnApplicationShutdown {
     const aspectToken = getPrismaTransactionalAspectToken(options.token);
     const rawOptionsToken = Symbol("bunest:orm:prisma:async_options");
 
-    const asyncProviders: Provider[] = [];
-    if (options.useFactory) {
-      asyncProviders.push({
-        provide: rawOptionsToken,
-        useFactory: async (...args: unknown[]) => {
-          const resolved = await (
-            options.useFactory as (
-              ...a: unknown[]
-            ) =>
-              | Promise<PrismaModuleOptions<TClient> | TClient>
-              | PrismaModuleOptions<TClient>
-              | TClient
-          )(...args);
-          return isPrismaOptionsEnvelope(resolved)
-            ? resolved
-            : ({ client: resolved } satisfies PrismaModuleOptions<TClient>);
-        },
-        inject: options.inject ?? [],
-      });
-    } else if (options.useClass) {
-      asyncProviders.push(
-        { provide: options.useClass, useClass: options.useClass },
-        {
-          provide: rawOptionsToken,
-          useFactory: async (factory: PrismaOptionsFactory<TClient>) => {
-            const resolved = await factory.createPrismaOptions();
-            return isPrismaOptionsEnvelope(resolved)
-              ? resolved
-              : ({ client: resolved } satisfies PrismaModuleOptions<TClient>);
-          },
-          inject: [options.useClass],
-        },
-      );
-    } else if (options.useExisting) {
-      asyncProviders.push({
-        provide: rawOptionsToken,
-        useFactory: async (factory: PrismaOptionsFactory<TClient>) => {
-          const resolved = await factory.createPrismaOptions();
-          return isPrismaOptionsEnvelope(resolved)
-            ? resolved
-            : ({ client: resolved } satisfies PrismaModuleOptions<TClient>);
-        },
-        inject: [options.useExisting],
-      });
-    } else {
-      throw new Error(
-        'PrismaModule.forRootAsync() requires one of "useFactory", "useClass", or "useExisting".',
-      );
-    }
+    const asyncProviders = buildExternalAsyncOptionsProviders<
+      PrismaModuleOptions<TClient>,
+      TClient,
+      PrismaOptionsFactory<TClient>
+    >({
+      moduleName: "PrismaModule",
+      rawOptionsToken,
+      useFactory: options.useFactory,
+      inject: options.inject,
+      useClass: options.useClass,
+      useExisting: options.useExisting,
+      invokeFactory: (factory) => factory.createPrismaOptions(),
+      normalize: (resolved) =>
+        isPrismaOptionsEnvelope(resolved)
+          ? resolved
+          : ({ client: resolved } satisfies PrismaModuleOptions<TClient>),
+    });
 
     const clientProvider: Provider = {
       provide: clientToken,
@@ -691,18 +516,13 @@ export class PrismaModule implements OnModuleInit, OnApplicationShutdown {
       aspectProvider,
     ];
 
-    if (options.bindTransactional) {
-      const dsName =
-        typeof options.token === "string"
-          ? options.token
-          : DEFAULT_ORM_DATA_SOURCE;
-      const ormAspectToken = getOrmTransactionalAspectToken(dsName);
-      providers.push({
-        provide: ormAspectToken,
-        useExisting: aspectToken,
-      });
-      exportsList.push(ormAspectToken);
-    }
+    appendOptionalOrmTransactionalBinding(
+      providers,
+      exportsList,
+      options.token,
+      aspectToken,
+      options.bindTransactional,
+    );
 
     return {
       module: PrismaModule,

@@ -1,29 +1,10 @@
 import type { JwksClient } from "../jwt/jwks.client";
-import type { JwsKey } from "../jwt/jws.util";
+import type { JwsKeyInput, JwsKeyObjectLike } from "../jwt/jws.util";
 import type { Duration } from "./duration.interface";
 import type { JwksClientOptions } from "./jwks-client-options.interface";
 import type { ClaimRules, JwsAlgorithm } from "./jwt.interface";
 
-export type { JwksClientOptions };
-
-/** Structural key-object contract (compatible with Node `KeyObject` without importing `node:crypto`). */
-export interface JwsKeyObjectLike {
-  readonly type: string;
-  readonly asymmetricKeyType?: string;
-  readonly asymmetricKeyDetails?: {
-    readonly modulusLength?: number;
-    readonly namedCurve?: string;
-  };
-  readonly symmetricKeySize?: number;
-  export(options?: never): unknown;
-}
-
-export type JwsKeyInput =
-  | JwsKey
-  | CryptoKey
-  | JwsKeyObjectLike
-  | string
-  | Uint8Array;
+export type { JwksClientOptions, JwsKeyInput, JwsKeyObjectLike };
 
 export interface JwtVerifierOptions extends ClaimRules {
   key?: JwsKeyInput;

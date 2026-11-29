@@ -6,10 +6,6 @@ import type {
   JwsAlgorithm,
   JwtClaims,
 } from "../interfaces/jwt.interface";
-import type {
-  JwsKeyInput,
-  JwsKeyObjectLike,
-} from "../interfaces/jwt-options.interface";
 import { timingSafeEqualBytes } from "../utils/crypto.util";
 import { toMs } from "../utils/duration.util";
 
@@ -50,6 +46,25 @@ export interface AsymmetricKeyDetails {
   readonly modulusLength?: number;
   readonly namedCurve?: string;
 }
+
+/** Structural key-object contract (compatible with Node `KeyObject` without importing `node:crypto`). */
+export interface JwsKeyObjectLike {
+  readonly type: string;
+  readonly asymmetricKeyType?: string;
+  readonly asymmetricKeyDetails?: {
+    readonly modulusLength?: number;
+    readonly namedCurve?: string;
+  };
+  readonly symmetricKeySize?: number;
+  export(options?: never): unknown;
+}
+
+export type JwsKeyInput =
+  | JwsKey
+  | CryptoKey
+  | JwsKeyObjectLike
+  | string
+  | Uint8Array;
 
 /**
  * WebCrypto-backed normalized key representation replacing `node:crypto`'s `KeyObject`.
@@ -791,47 +806,6 @@ export function validateClaims(claims: JwtClaims, rules: ClaimRules): void {
   }
 }
 
-/** Converts an ASN.1 DER ECDSA signature (`SEQUENCE { r, s }`) to IEEE P1363 raw `r || s`. */
-export function ecdsaDerToP1363(
-  der: Uint8Array,
-  coordBytes: number,
-): Uint8Array {
-  const seq = readDerTlv(der, 0, der.length);
-  if (seq.tag !== 0x30 || seq.next !== der.length) {
-    throw new Error("Invalid DER ECDSA signature");
-  }
-  const rTlv = readDerTlv(der, seq.start, seq.end);
-  const sTlv = readDerTlv(der, rTlv.next, seq.end);
-  if (rTlv.tag !== 0x02 || sTlv.tag !== 0x02 || sTlv.next !== seq.end) {
-    throw new Error("Invalid DER ECDSA integers");
-  }
-  const out = new Uint8Array(coordBytes * 2);
-  writeUnsignedIntPadded(der.subarray(rTlv.start, rTlv.end), out, 0, coordBytes);
-  writeUnsignedIntPadded(
-    der.subarray(sTlv.start, sTlv.end),
-    out,
-    coordBytes,
-    coordBytes,
-  );
-  return out;
-}
-
-/** Converts an IEEE P1363 raw `r || s` ECDSA signature to ASN.1 DER (`SEQUENCE { r, s }`). */
-export function ecdsaP1363ToDer(
-  sig: Uint8Array,
-  coordBytes: number,
-): Uint8Array {
-  if (sig.byteLength !== coordBytes * 2) {
-    throw new Error("Invalid IEEE P1363 signature length");
-  }
-  const r = wrapDer(0x02, toDerPositiveInteger(sig.subarray(0, coordBytes)));
-  const s = wrapDer(0x02, toDerPositiveInteger(sig.subarray(coordBytes)));
-  const body = new Uint8Array(r.length + s.length);
-  body.set(r, 0);
-  body.set(s, r.length);
-  return wrapDer(0x30, body);
-}
-
 // ---------------------------------------------------------------- helpers
 
 function isCryptoKey(value: unknown): value is CryptoKey {
@@ -1528,38 +1502,6 @@ function isJwk(text: string): boolean {
   } catch {
     return false;
   }
-}
-
-function writeUnsignedIntPadded(
-  src: Uint8Array,
-  dst: Uint8Array,
-  dstOffset: number,
-  size: number,
-): void {
-  let start = 0;
-  while (start < src.length && src[start] === 0x00) {
-    start++;
-  }
-  const len = src.length - start;
-  if (len > size) {
-    throw new Error("DER integer too large for curve size");
-  }
-  dst.set(src.subarray(start), dstOffset + (size - len));
-}
-
-function toDerPositiveInteger(bytes: Uint8Array): Uint8Array {
-  let start = 0;
-  while (start < bytes.length - 1 && bytes[start] === 0x00) {
-    start++;
-  }
-  const trimmed = bytes.subarray(start);
-  if ((trimmed[0]! & 0x80) !== 0) {
-    const out = new Uint8Array(trimmed.length + 1);
-    out[0] = 0x00;
-    out.set(trimmed, 1);
-    return out;
-  }
-  return trimmed;
 }
 
 function encode(value: object): string {

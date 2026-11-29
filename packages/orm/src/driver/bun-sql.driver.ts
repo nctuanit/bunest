@@ -336,16 +336,38 @@ export class BunSqlOrmDriver implements OrmDriver {
     return active as SQL;
   }
 
+  private static readonly EMPTY_PARAMS: unknown[] = [];
+
   private normalizeParams(params: readonly unknown[]): unknown[] {
-    if (this.dialect === "sqlite") {
-      return params.map((p) => {
-        if (p === undefined) return null;
-        if (typeof p === "boolean") return p ? 1 : 0;
-        if (p instanceof Date) return p.toISOString();
-        return p;
-      });
+    const len = params.length;
+    if (len === 0) {
+      return BunSqlOrmDriver.EMPTY_PARAMS;
     }
-    return params.map((p) => (p === undefined ? null : p));
+    const isSqlite = this.dialect === "sqlite";
+    let out: unknown[] | undefined;
+    for (let i = 0; i < len; i++) {
+      const p = params[i];
+      let normalized = p;
+      if (p === undefined) {
+        normalized = null;
+      } else if (isSqlite) {
+        if (typeof p === "boolean") {
+          normalized = p ? 1 : 0;
+        } else if (p instanceof Date) {
+          normalized = p.toISOString();
+        }
+      }
+      if (out !== undefined) {
+        out[i] = normalized;
+      } else if (normalized !== p) {
+        out = new Array(len);
+        for (let j = 0; j < i; j++) {
+          out[j] = params[j];
+        }
+        out[i] = normalized;
+      }
+    }
+    return out ?? (params as unknown[]);
   }
 
   async query<T = Record<string, unknown>>(
@@ -363,7 +385,7 @@ export class BunSqlOrmDriver implements OrmDriver {
         bound.length > 0
           ? await active.unsafe<T[]>(sql, bound)
           : await active.unsafe<T[]>(sql);
-      const rows = Array.isArray(result) ? ([...result] as T[]) : [];
+      const rows = Array.isArray(result) ? (result as T[]) : [];
       let affectedRows = rows.length;
       if (typeof result.affectedRows === "number") {
         affectedRows = result.affectedRows;

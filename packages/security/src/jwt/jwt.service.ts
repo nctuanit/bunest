@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from "@bunest/core";
-import { isString, toArray } from "@bunest/core/common";
+import { isPlainObject, isString, toArray } from "@bunest/core/common";
 import {
   base64UrlDecode,
   base64UrlDecodeUtf8,
@@ -60,15 +60,6 @@ function getHashName(alg: JwtAlgorithm): "SHA-256" | "SHA-384" | "SHA-512" {
     case "HS512":
       return "SHA-512";
   }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !(value instanceof Uint8Array)
-  );
 }
 
 function isCryptoKey(value: unknown): value is CryptoKey {
@@ -205,7 +196,7 @@ export class JwtService {
 
     const isStringPayload = typeof payload === "string";
     const isBinaryPayload = payload instanceof Uint8Array;
-    const isObjectPayload = isPlainRecord(payload);
+    const isObjectPayload = isPlainObject(payload);
 
     if (!isStringPayload && !isBinaryPayload && !isObjectPayload) {
       throw new JwtInvalidException(
@@ -375,7 +366,7 @@ export class JwtService {
       throw new JwtInvalidException("Malformed JWT encoding or JSON");
     }
 
-    if (!isPlainRecord(header)) {
+    if (!isPlainObject(header)) {
       throw new JwtInvalidException("Malformed JWT header or payload");
     }
 
@@ -383,7 +374,7 @@ export class JwtService {
     let payloadIsObject = false;
     try {
       const json = JSON.parse(payloadStr);
-      if (isPlainRecord(json)) {
+      if (isPlainObject(json)) {
         parsedPayload = json;
         payloadIsObject = true;
       } else {
@@ -507,7 +498,7 @@ export class JwtService {
     ];
     try {
       const header = JSON.parse(base64UrlDecodeUtf8(encodedHeader));
-      if (!isPlainRecord(header)) {
+      if (!isPlainObject(header)) {
         return null;
       }
       const rawPayload = base64UrlDecodeUtf8(encodedPayload);

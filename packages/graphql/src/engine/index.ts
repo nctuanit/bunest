@@ -187,6 +187,7 @@ export {
   GraphQLOneOfDirective,
   type GraphQLOutputType,
   type GraphQLResolveInfo,
+  type GraphQLSchemaLike,
   GraphQLSkipDirective,
   GraphQLSpecifiedByDirective,
   type GraphQLType,

@@ -72,51 +72,17 @@ import {
   retryOnDeadlock,
 } from "@bunest/orm/mysql";
 import { sqlExecutorContract } from "@bunest/orm/testing";
+import { createRecordingDriver as createBaseRecordingDriver } from "./_helpers";
 
-function createRecordingDriver(dialect: OrmDialect): {
-  driver: OrmDriverLike;
-  calls: Array<{ method: "query" | "execute"; sql: string; params: readonly unknown[] }>;
-} {
-  const calls: Array<{
-    method: "query" | "execute";
-    sql: string;
-    params: readonly unknown[];
-  }> = [];
-
-  const driver: OrmDriverLike = {
-    dialect,
-    isConnected: true,
-    connect: async () => {},
-    close: async () => {},
-    isInTransaction: () => false,
-    transaction: async (run) => run(driver),
-    query: async <T = Record<string, unknown>>(
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult<T>> => {
-      calls.push({ method: "query", sql, params });
-      if (/^SELECT COUNT/i.test(sql)) {
-        return { rows: [{ count: 3 } as T], affectedRows: 1 };
-      }
-      if (/^SELECT 1 AS found/i.test(sql)) {
-        return { rows: [{ found: 1 } as T], affectedRows: 1 };
-      }
-      return {
-        rows: [{ id: 7, email: "x@test.dev", full_name: "X" } as T],
-        affectedRows: 1,
-        lastInsertRowid: 7,
-      };
-    },
-    execute: async (
-      sql: string,
-      params: readonly unknown[] = [],
-    ): Promise<OrmQueryResult> => {
-      calls.push({ method: "execute", sql, params });
-      return { rows: [], affectedRows: 2, lastInsertRowid: 7 };
-    },
-  };
-
-  return { driver, calls };
+function createRecordingDriver(dialect: OrmDialect) {
+  return createBaseRecordingDriver(dialect, {
+    countValue: 3,
+    foundValue: 1,
+    defaultRows: [{ id: 7, email: "x@test.dev", full_name: "X" }],
+    defaultLastInsertRowid: 7,
+    executeAffectedRows: 2,
+    executeLastInsertRowid: 7,
+  });
 }
 
 describe("@bunest/orm — Declarative Compiled-Once Repository Engine", () => {

@@ -118,24 +118,64 @@ export function tryFastPlainToInstance(
   }
 
   const plan = getCompiledTransformPlan(targetType, storage);
-  if (!plan.isTrivialPlainToClass) {
+  if (!plan.isFastPlainToClass) {
     return { matched: false };
   }
 
   const exposeUnsetFields = options?.exposeUnsetFields ?? true;
   const record = plain as Record<string, unknown>;
-  const instance = instantiateClass(targetType);
   const keys = Object.keys(record);
   const skipSet = plan.readOnlyOrMethodProps;
+  const p2cTransforms =
+    plan.directions[TransformationType.PLAIN_TO_CLASS].transformByProperty;
 
+  if (p2cTransforms.size === 0) {
+    const instance = instantiateClass(targetType);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (isDangerousKey(key) || skipSet.has(key)) continue;
+      const val = record[key];
+      if (val === undefined && !exposeUnsetFields) continue;
+      if (typeof val === "object" && val !== null) {
+        return { matched: false };
+      }
+      instance[key] = val;
+    }
+    return { matched: true, result: instance };
+  }
+
+  // Ensure no nested object triggers a fallback after invoking a property transform.
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]!;
     if (isDangerousKey(key) || skipSet.has(key)) continue;
     const val = record[key];
-    if (val === undefined && !exposeUnsetFields) continue;
     if (typeof val === "object" && val !== null) {
       return { matched: false };
     }
+  }
+
+  const instance = instantiateClass(targetType);
+  const mergedOptions = options
+    ? { ...DEFAULT_TRANSFORM_OPTIONS, ...options }
+    : DEFAULT_TRANSFORM_OPTIONS;
+
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    if (isDangerousKey(key) || skipSet.has(key)) continue;
+    let val = record[key];
+    const transforms = p2cTransforms.get(key);
+    if (transforms) {
+      for (let t = 0; t < transforms.length; t++) {
+        val = transforms[t]!.transformFn({
+          value: val,
+          key,
+          obj: record,
+          type: TransformationType.PLAIN_TO_CLASS,
+          options: mergedOptions,
+        });
+      }
+    }
+    if (val === undefined && !exposeUnsetFields) continue;
     instance[key] = val;
   }
 
@@ -202,114 +242,43 @@ export class TransformExecutor {
       const disc = isDescriptor ? targetType.discriminator : undefined;
 
       const isInputArray = Array.isArray(value);
-      const iterEntries: Array<[number, unknown]> = [];
       if (isInputArray) {
         if (!isSetOut) {
           (newCollection as unknown[]).length = value.length;
         }
-        for (const key of Object.keys(value)) {
-          const k = Number(key);
-          if (Number.isInteger(k) && k >= 0 && String(k) === key) {
-            iterEntries.push([k, value[k]]);
-          }
+        for (let idx = 0; idx < value.length; idx++) {
+          if (!(idx in value)) continue;
+          this.transformCollectionItem(
+            source,
+            isSourceArr,
+            idx,
+            value[idx],
+            targetType,
+            isDescriptor,
+            disc,
+            level,
+            newCollection,
+            isSetOut,
+            true,
+          );
         }
       } else {
-        let i = 0;
+        let idx = 0;
         for (const subValue of value) {
-          iterEntries.push([i++, subValue]);
+          this.transformCollectionItem(
+            source,
+            isSourceArr,
+            idx++,
+            subValue,
+            targetType,
+            isDescriptor,
+            disc,
+            level,
+            newCollection,
+            isSetOut,
+            false,
+          );
         }
-      }
-
-      for (const [idx, subValue] of iterEntries) {
-        const subSource = isSourceArr
-          ? (source[idx] as Record<string, unknown> | unknown[] | undefined)
-          : undefined;
-
-        if (
-          this.options.enableCircularCheck &&
-          typeof subValue === "object" &&
-          subValue !== null &&
-          this.isCircular(subValue)
-        ) {
-          if (this.transformationType === TransformationType.CLASS_TO_CLASS) {
-            if (isSetOut) newCollection.add(subValue);
-            else if (isInputArray) newCollection[idx] = subValue;
-            else newCollection.push(subValue);
-          }
-          continue;
-        }
-
-        let realTargetType: Function | undefined;
-        let skipDiscKey: string | undefined;
-        let injectDiscEntry: [string, string] | undefined;
-
-        if (disc && isDescriptor) {
-          if (
-            this.transformationType === TransformationType.PLAIN_TO_CLASS &&
-            typeof subValue === "object" &&
-            subValue !== null
-          ) {
-            const discVal = (subValue as Record<string, unknown>)[disc.property];
-            const matchedSub = disc.subTypes.find((st) => st.name === discVal);
-            if (matchedSub) {
-              realTargetType = matchedSub.value;
-            } else if (targetType.fallbackTypeFunction) {
-              realTargetType = targetType.fallbackTypeFunction({
-                newObject: newCollection as unknown as Record<string, unknown>,
-                object: subValue as Record<string, unknown>,
-                property: undefined,
-              });
-            }
-            if (!targetType.keepDiscriminatorProperty) {
-              skipDiscKey = disc.property;
-            }
-          } else if (
-            this.transformationType === TransformationType.CLASS_TO_CLASS &&
-            typeof subValue === "object" &&
-            subValue !== null
-          ) {
-            realTargetType = (subValue as { constructor?: Function })
-              .constructor;
-          } else if (
-            this.transformationType === TransformationType.CLASS_TO_PLAIN &&
-            typeof subValue === "object" &&
-            subValue !== null
-          ) {
-            const subCtor = (subValue as { constructor?: Function })
-              .constructor;
-            const matchedSub = disc.subTypes.find((st) => st.value === subCtor);
-            if (matchedSub) {
-              injectDiscEntry = [disc.property, matchedSub.name];
-            }
-          }
-        } else if (typeof targetType === "function") {
-          realTargetType = targetType;
-        } else if (isDescriptor) {
-          realTargetType = targetType.ctor;
-        }
-
-        const transformedItem = this.transform(
-          subSource,
-          subValue,
-          realTargetType,
-          undefined,
-          subValue instanceof Map,
-          level + 1,
-          skipDiscKey,
-        );
-
-        if (
-          injectDiscEntry &&
-          typeof transformedItem === "object" &&
-          transformedItem !== null
-        ) {
-          (transformedItem as Record<string, unknown>)[injectDiscEntry[0]] =
-            injectDiscEntry[1];
-        }
-
-        if (isSetOut) newCollection.add(transformedItem);
-        else if (isInputArray) newCollection[idx] = transformedItem;
-        else newCollection.push(transformedItem);
       }
       return newCollection;
     }
@@ -706,6 +675,112 @@ export class TransformExecutor {
     }
 
     return value;
+  }
+
+  private transformCollectionItem(
+    source: Record<string, unknown> | unknown[] | undefined,
+    isSourceArr: boolean,
+    idx: number,
+    subValue: unknown,
+    targetType: Function | ResolvedTypeDescriptor | undefined,
+    isDescriptor: boolean,
+    disc: Discriminator | undefined,
+    level: number,
+    newCollection: unknown[] | Set<unknown>,
+    isSetOut: boolean,
+    isInputArray: boolean,
+  ): void {
+    const subSource = isSourceArr
+      ? ((source as unknown[])[idx] as
+          | Record<string, unknown>
+          | unknown[]
+          | undefined)
+      : undefined;
+
+    if (
+      this.options.enableCircularCheck &&
+      typeof subValue === "object" &&
+      subValue !== null &&
+      this.isCircular(subValue)
+    ) {
+      if (this.transformationType === TransformationType.CLASS_TO_CLASS) {
+        if (isSetOut) (newCollection as Set<unknown>).add(subValue);
+        else if (isInputArray) (newCollection as unknown[])[idx] = subValue;
+        else (newCollection as unknown[]).push(subValue);
+      }
+      return;
+    }
+
+    let realTargetType: Function | undefined;
+    let skipDiscKey: string | undefined;
+    let injectDiscEntry: [string, string] | undefined;
+
+    if (disc && isDescriptor) {
+      const desc = targetType as ResolvedTypeDescriptor;
+      if (
+        this.transformationType === TransformationType.PLAIN_TO_CLASS &&
+        typeof subValue === "object" &&
+        subValue !== null
+      ) {
+        const discVal = (subValue as Record<string, unknown>)[disc.property];
+        const matchedSub = disc.subTypes.find((st) => st.name === discVal);
+        if (matchedSub) {
+          realTargetType = matchedSub.value;
+        } else if (desc.fallbackTypeFunction) {
+          realTargetType = desc.fallbackTypeFunction({
+            newObject: newCollection as unknown as Record<string, unknown>,
+            object: subValue as Record<string, unknown>,
+            property: undefined,
+          });
+        }
+        if (!desc.keepDiscriminatorProperty) {
+          skipDiscKey = disc.property;
+        }
+      } else if (
+        this.transformationType === TransformationType.CLASS_TO_CLASS &&
+        typeof subValue === "object" &&
+        subValue !== null
+      ) {
+        realTargetType = (subValue as { constructor?: Function }).constructor;
+      } else if (
+        this.transformationType === TransformationType.CLASS_TO_PLAIN &&
+        typeof subValue === "object" &&
+        subValue !== null
+      ) {
+        const subCtor = (subValue as { constructor?: Function }).constructor;
+        const matchedSub = disc.subTypes.find((st) => st.value === subCtor);
+        if (matchedSub) {
+          injectDiscEntry = [disc.property, matchedSub.name];
+        }
+      }
+    } else if (typeof targetType === "function") {
+      realTargetType = targetType;
+    } else if (isDescriptor) {
+      realTargetType = (targetType as ResolvedTypeDescriptor).ctor;
+    }
+
+    const transformedItem = this.transform(
+      subSource,
+      subValue,
+      realTargetType,
+      undefined,
+      subValue instanceof Map,
+      level + 1,
+      skipDiscKey,
+    );
+
+    if (
+      injectDiscEntry &&
+      typeof transformedItem === "object" &&
+      transformedItem !== null
+    ) {
+      (transformedItem as Record<string, unknown>)[injectDiscEntry[0]] =
+        injectDiscEntry[1];
+    }
+
+    if (isSetOut) (newCollection as Set<unknown>).add(transformedItem);
+    else if (isInputArray) (newCollection as unknown[])[idx] = transformedItem;
+    else (newCollection as unknown[]).push(transformedItem);
   }
 
   private applyTransforms(
