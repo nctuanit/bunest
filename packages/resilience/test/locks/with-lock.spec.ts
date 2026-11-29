@@ -16,8 +16,7 @@ import {
   LocksStorage,
   WithLock,
 } from "../../src/locks";
-
-const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+import { delay } from "../_helpers";
 
 describe("@bunest/locks @WithLock Method Aspect Decorator", () => {
   test("serializes same dynamic key with waitTimeout, rejects immediately without waitTimeout, runs distinct keys in parallel, exposes LocksContext, and releases on throw", async () => {

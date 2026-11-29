@@ -34,12 +34,3 @@ export function toToolError(error: unknown, toolName: string): AiToolError {
       : INTERNAL_ERROR_MESSAGE;
   return new AiToolError(message, toolName, { cause: error });
 }
-
-/** Whether `error` is an abort: the caller's signal, or a request cancelled with it. */
-export function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "AbortError" ||
-      (error as { code?: string }).code === "ABORT_ERR")
-  );
-}

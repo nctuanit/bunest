@@ -36,13 +36,6 @@ export function getDiskToken(name: string): string {
   return `${DISK_TOKEN_PREFIX}${name}`;
 }
 
-/** The disk name in a token from `getDiskToken()`, else `undefined`. */
-export function diskNameOf(token: string): string | undefined {
-  return typeof token === "string" && token.startsWith(DISK_TOKEN_PREFIX)
-    ? token.slice(DISK_TOKEN_PREFIX.length)
-    : undefined;
-}
-
 export function requestDiskName(name: string): void {
   requestedDiskNames.add(name);
 }

@@ -24,8 +24,7 @@ import {
   type ResilienceModuleOptions,
   type ResilienceOptionsFactory,
 } from "../src/index";
-
-const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+import { delay } from "./_helpers";
 
 describe("@bunest/resilience module & HTTP integration", () => {
   it("applies @Retry, @Timeout, @Signal, @Fallback, @CircuitBreaker, @Bulkhead, and @Resilience presets over HTTP", async () => {

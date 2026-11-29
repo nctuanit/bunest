@@ -61,9 +61,6 @@
   "dependencies": {
     "@bunest/core": "workspace:*"
   },
-  "devDependencies": {
-    "@bunest/testing": "workspace:*"
-  },
   "homepage": "https://nctuanit.github.io/bunest/",
   "bugs": {
     "url": "https://github.com/nctuanit/bunest/issues"

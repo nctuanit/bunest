@@ -14,7 +14,6 @@ import {
   fromTypeOrm as fromMySqlTypeOrm,
   MySqlOutboxStore,
   OutboxSchemaError as MySqlOutboxSchemaError,
-  type SqlExecutor as MySqlSqlExecutor,
 } from "../../src/outbox/mysql/index";
 import {
   fromDrizzle as fromPgDrizzle,
@@ -24,193 +23,95 @@ import {
   fromTypeOrm as fromPgTypeOrm,
   OutboxSchemaError as PgOutboxSchemaError,
   PostgresOutboxStore,
-  type SqlExecutor as PgSqlExecutor,
 } from "../../src/outbox/postgres/index";
 import { outboxSchemas } from "../../src/outbox/sql/outbox-schemas";
+import {
+  createMockMySqlExecutor as createBaseMockMySqlExecutor,
+  createMockPgExecutor as createBaseMockPgExecutor,
+} from "../_helpers";
 
 function createMockPgExecutor() {
-  const calls: Array<{ sql: string; params?: readonly unknown[] }> = [];
-  let migrated = false;
-
-  const handleQuery = async (sql: string, params?: readonly unknown[]) => {
-    calls.push({ sql, params });
-    if (sql.includes("default_transaction_isolation")) {
-      return [{ isolation: "read committed" }];
-    }
-    if (sql.includes("pg_catalog.pg_class")) {
-      return [{ exists: migrated ? "true" : "false" }];
-    }
-    if (sql.includes("pg_catalog.pg_namespace")) {
-      return [{ exists: migrated ? "true" : "false" }];
-    }
-    if (sql.includes("SELECT coalesce(max(version), 0)")) {
-      return [{ version: migrated ? "1" : "0" }];
-    }
-    if (sql.includes("INSERT INTO") && sql.includes(".migrations")) {
-      migrated = true;
-      return [];
-    }
-    if (sql.includes("SELECT count(*)::text AS n FROM inserted")) {
-      return [{ n: "1" }];
-    }
-    if (sql.includes("WITH moved AS") && sql.includes(".dead_letters")) {
-      return [{ id: "m-1" }];
-    }
-    if (sql.includes("DELETE FROM") && sql.includes(".messages")) {
-      return [{ id: "m-1" }];
-    }
-    if (sql.includes("UPDATE") && sql.includes("history = history ||")) {
-      return [{ id: "m-1" }];
-    }
-    if (sql.includes("SET lease_owner = NULL, lease_until = NULL")) {
-      return [{ id: "m-1" }];
-    }
-    if (sql.includes("AS oldest_due_at")) {
-      return [
-        {
-          pending: "2",
-          ready: "1",
-          leased: "1",
-          dead_letters: "0",
-          oldest_due_at: "1000",
-        },
-      ];
-    }
-    if (sql.includes("WITH purged AS")) {
-      return [{ n: "2" }];
-    }
-    if (sql.includes("WITH pruned AS")) {
-      return [{ n: "3" }];
-    }
-    if (
-      sql.includes("SELECT EXISTS (SELECT 1 FROM") &&
-      sql.includes(".inbox")
-    ) {
-      return [{ found: "true" }];
-    }
-    if (sql.includes("ON CONFLICT (consumer, message_id) DO NOTHING")) {
-      return [{ consumer: "c1" }];
-    }
-    if (sql.includes("SELECT count(*)::text AS n FROM inserted")) {
-      return [{ n: "1" }];
-    }
-    return [];
-  };
-
-  const txObj = {
-    query: handleQuery,
-    execute: async (sql: string, params?: readonly unknown[]) => {
-      await handleQuery(sql, params);
-      return { affectedRows: 1 };
-    },
-  };
-
-  const executor: PgSqlExecutor<"postgres"> = {
-    dialect: "postgres",
-    query: handleQuery as PgSqlExecutor<"postgres">["query"],
-    execute: txObj.execute,
-    transaction: async (work) => work(txObj as never),
-    wrapTransaction: (tx: unknown) => {
-      if (tx === "NOT_A_TX") {
-        const err = new TypeError("expected a transaction handle");
-        (err as unknown as Record<string, unknown>).code =
-          "ERR_SQL_NOT_A_TRANSACTION";
-        throw err;
+  return createBaseMockPgExecutor({
+    version: 0,
+    latestVersion: PostgresOutboxStore.schemaVersion,
+    handler: (sql) => {
+      if (sql.includes("SELECT count(*)::text AS n FROM inserted")) {
+        return [{ n: "1" }];
       }
-      return txObj as never;
+      if (sql.includes("WITH moved AS") && sql.includes(".dead_letters")) {
+        return [{ id: "m-1" }];
+      }
+      if (sql.includes("DELETE FROM") && sql.includes(".messages")) {
+        return [{ id: "m-1" }];
+      }
+      if (sql.includes("UPDATE") && sql.includes("history = history ||")) {
+        return [{ id: "m-1" }];
+      }
+      if (sql.includes("SET lease_owner = NULL, lease_until = NULL")) {
+        return [{ id: "m-1" }];
+      }
+      if (sql.includes("AS oldest_due_at")) {
+        return [
+          {
+            pending: "2",
+            ready: "1",
+            leased: "1",
+            dead_letters: "0",
+            oldest_due_at: "1000",
+          },
+        ];
+      }
+      if (sql.includes("WITH purged AS")) {
+        return [{ n: "2" }];
+      }
+      if (sql.includes("WITH pruned AS")) {
+        return [{ n: "3" }];
+      }
+      if (
+        sql.includes("SELECT EXISTS (SELECT 1 FROM") &&
+        sql.includes(".inbox")
+      ) {
+        return [{ found: "true" }];
+      }
+      if (sql.includes("ON CONFLICT (consumer, message_id) DO NOTHING")) {
+        return [{ consumer: "c1" }];
+      }
+      return [];
     },
-  };
-
-  return { executor, calls, setMigrated: (v: boolean) => (migrated = v) };
+  });
 }
 
 function createMockMySqlExecutor() {
-  const calls: Array<{ sql: string; params?: readonly unknown[] }> = [];
-  let migrated = false;
-
-  const handleQuery = async (sql: string, params?: readonly unknown[]) => {
-    calls.push({ sql, params });
-    if (sql.includes("SELECT VERSION()")) {
-      return [{ version: "8.4.0" }];
-    }
-    if (sql.includes("@@session.sql_mode")) {
-      return [
-        {
-          sql_mode: "STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION",
-          current_database: "app_db",
-        },
-      ];
-    }
-    if (sql.includes("information_schema.TABLES")) {
-      return [{ found: migrated ? "1" : "0" }];
-    }
-    if (sql.includes("MAX(version)")) {
-      return [{ version: migrated ? "1" : "0" }];
-    }
-    if (sql.includes("GET_LOCK")) {
-      return [{ taken: "1", holder: null }];
-    }
-    if (sql.includes("@@session.lock_wait_timeout")) {
-      return [{ wait: "50" }];
-    }
-    if (sql.includes("SELECT CAST(started AS CHAR)")) {
-      return [{ started: "0", applied: "0" }];
-    }
-    if (sql.includes("SET applied_at = UNIX_TIMESTAMP()")) {
-      migrated = true;
-      return [];
-    }
-    if (sql.includes("FROM `nest_outbox_locks` WHERE id IN")) {
-      // Return all queried lock IDs as already present so ensureLockRows is fast!
-      return (params ?? []).map((id) => ({ id }));
-    }
-    if (sql.includes("AS oldest_due_at")) {
-      return [
-        {
-          pending: "3",
-          ready: "2",
-          leased: "1",
-          dead_letters: "1",
-          oldest_due_at: "2000",
-        },
-      ];
-    }
-    if (sql.includes("AS found FROM") && sql.includes("inbox")) {
-      return [{ found: "1" }];
-    }
-    if (sql.includes("FOR UPDATE") && sql.includes("messages")) {
-      return [{ seq: "1" }];
-    }
-    return [];
-  };
-
-  const handleExecute = async (sql: string, params?: readonly unknown[]) => {
-    calls.push({ sql, params });
-    return { affectedRows: 1 };
-  };
-
-  const txObj = {
-    query: handleQuery,
-    execute: handleExecute,
-  };
-
-  const executor: MySqlSqlExecutor = {
-    dialect: "mysql",
-    query: handleQuery as MySqlSqlExecutor["query"],
-    execute: handleExecute,
-    transaction: async (work) => work(txObj as never),
-    wrapTransaction: (tx: unknown) => {
-      if (tx === "NOT_A_TX") {
-        const err = new TypeError("expected a transaction handle");
-        (err as unknown as Record<string, unknown>).code =
-          "ERR_SQL_NOT_A_TRANSACTION";
-        throw err;
+  return createBaseMockMySqlExecutor({
+    version: 0,
+    latestVersion: MySqlOutboxStore.schemaVersion,
+    sqlMode: "STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION",
+    database: "app_db",
+    queryHandler: (sql, params) => {
+      if (sql.includes("FROM `nest_outbox_locks` WHERE id IN")) {
+        // Return all queried lock IDs as already present so ensureLockRows is fast!
+        return params.map((id) => ({ id }));
       }
-      return txObj as never;
+      if (sql.includes("AS oldest_due_at")) {
+        return [
+          {
+            pending: "3",
+            ready: "2",
+            leased: "1",
+            dead_letters: "1",
+            oldest_due_at: "2000",
+          },
+        ];
+      }
+      if (sql.includes("AS found FROM") && sql.includes("inbox")) {
+        return [{ found: "1" }];
+      }
+      if (sql.includes("FOR UPDATE") && sql.includes("messages")) {
+        return [{ seq: "1" }];
+      }
+      return [];
     },
-  };
-
-  return { executor, calls, setMigrated: (v: boolean) => (migrated = v) };
+  });
 }
 
 const sampleMessage: OutboxMessage = {

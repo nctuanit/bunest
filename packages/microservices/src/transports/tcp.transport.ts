@@ -1,6 +1,6 @@
 import type { Socket, TCPSocketListener } from "bun";
 import { ClientProxy } from "../client-proxy";
-import { TcpContext } from "../ctx-host";
+import { TcpContext, type TcpContextArgs } from "../ctx-host";
 import { TcpStatus } from "../enums";
 import { RpcException, RpcTimeoutException } from "../exceptions";
 import { FrameDecoder, encodeFrame } from "../framing";
@@ -716,13 +716,13 @@ export class TcpServer extends MicroserviceTransportServer {
     const packetMeta = decoded.metadata
       ? toPacketMetadata(Object.entries(decoded.metadata))
       : undefined;
-    const tcpArgs: [unknown, string] | [unknown, string, unknown] =
+    const tcpArgs: TcpContextArgs =
       packetMeta !== undefined
         ? [socket, decoded.pattern, packetMeta]
         : [socket, decoded.pattern];
     const ctx =
       decoded.metadata !== undefined
-        ? new TcpContext(tcpArgs as any, decoded.metadata)
+        ? new TcpContext(tcpArgs, decoded.metadata)
         : new TcpContext([socket, decoded.pattern], {
             remoteAddress: socket.remoteAddress,
           });

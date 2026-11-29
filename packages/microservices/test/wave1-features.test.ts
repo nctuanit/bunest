@@ -46,8 +46,12 @@ describe("ClientProxy requestTimeout & maxPendingRequests (PR #18591)", () => {
   it("rejects with RpcTimeoutException using requestTimeout and cleans up pendingRequestCount", async () => {
     const broker = new InMemoryBroker();
     const server = new InMemoryServer({ channel: "timeout-test", broker });
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((r) => {
+      releaseSlow = r;
+    });
     server.addMessageHandler("slow.op", async () => {
-      await Bun.sleep(200);
+      await slowGate;
       return "too-late";
     });
     await server.listen();
@@ -58,13 +62,16 @@ describe("ClientProxy requestTimeout & maxPendingRequests (PR #18591)", () => {
       requestTimeout: 30,
     });
 
-    await expect(client.send("slow.op", {})).rejects.toBeInstanceOf(
-      RpcTimeoutException,
-    );
-    expect(client.pendingRequestCount).toBe(0);
-
-    await client.close();
-    await server.close();
+    try {
+      await expect(client.send("slow.op", {})).rejects.toBeInstanceOf(
+        RpcTimeoutException,
+      );
+      expect(client.pendingRequestCount).toBe(0);
+    } finally {
+      releaseSlow();
+      await client.close();
+      await server.close();
+    }
   });
 
   it("enforces maxPendingRequests cap and recovers once in-flight requests settle", async () => {
@@ -122,8 +129,12 @@ describe("ClientProxy requestTimeout & maxPendingRequests (PR #18591)", () => {
 
   it("clears timers and rejects in-flight requests cleanly on close() over live TCP", async () => {
     const server = new TcpServer({ port: 0 });
+    let releaseHang!: () => void;
+    const hangGate = new Promise<void>((r) => {
+      releaseHang = r;
+    });
     server.addMessageHandler("hang", async () => {
-      await Bun.sleep(5000);
+      await hangGate;
       return "never";
     });
     await server.listen();
@@ -136,19 +147,22 @@ describe("ClientProxy requestTimeout & maxPendingRequests (PR #18591)", () => {
     });
     await client.connect();
 
-    const pending = client.send("hang", {});
-    expect(client.pendingRequestCount).toBe(1);
+    try {
+      const pending = client.send("hang", {});
+      expect(client.pendingRequestCount).toBe(1);
 
-    // Second request immediately rejected by cap
-    await expect(client.send("hang", {})).rejects.toThrow(
-      /Max pending requests limit \(1\) reached/,
-    );
+      // Second request immediately rejected by cap
+      await expect(client.send("hang", {})).rejects.toThrow(
+        /Max pending requests limit \(1\) reached/,
+      );
 
-    await client.close();
-    await expect(pending).rejects.toThrow(/closed/i);
-    expect(client.pendingRequestCount).toBe(0);
-
-    await server.close();
+      await client.close();
+      await expect(pending).rejects.toThrow(/closed/i);
+      expect(client.pendingRequestCount).toBe(0);
+    } finally {
+      releaseHang();
+      await server.close();
+    }
   });
 });
 
@@ -247,22 +261,34 @@ describe("Graceful Shutdown for RabbitMQ, MQTT, Redis, and NATS servers", () => 
       gracefulShutdown: true,
       gracePeriod: 35,
     });
+    let releaseHang!: () => void;
+    const hangGate = new Promise<void>((r) => {
+      releaseHang = r;
+    });
     server.addEventHandler("job.hang", async () => {
-      await Bun.sleep(5000);
+      await hangGate;
     });
     await server.listen();
 
-    void deliveredHandler!({
-      content: JSON.stringify({ type: "event", pattern: "job.hang", data: {} }),
-    });
-    await Bun.sleep(5);
+    try {
+      void deliveredHandler!({
+        content: JSON.stringify({
+          type: "event",
+          pattern: "job.hang",
+          data: {},
+        }),
+      });
+      await Bun.sleep(5);
 
-    const start = Date.now();
-    await server.close();
-    const elapsed = Date.now() - start;
+      const start = Date.now();
+      await server.close();
+      const elapsed = Date.now() - start;
 
-    expect(closedChannel).toBe(true);
-    expect(elapsed).toBeLessThan(500);
+      expect(closedChannel).toBe(true);
+      expect(elapsed).toBeLessThan(500);
+    } finally {
+      releaseHang();
+    }
   });
 
   it("MqttServer: unsubscribes, waits for in-flight handler, then closes client", async () => {

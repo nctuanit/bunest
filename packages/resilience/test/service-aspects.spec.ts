@@ -23,8 +23,7 @@ import {
   Retry,
   Timeout,
 } from "../src";
-
-const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+import { delay } from "./_helpers";
 
 describe("@bunest/resilience Service-Level Method Aspect Integration", () => {
   test("executes @Retry, @Timeout, @CircuitBreaker, @Bulkhead, @Fallback, and @Resilience directly on @Injectable() services", async () => {

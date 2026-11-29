@@ -1,3 +1,8 @@
+import {
+  normalizeRedisTtlMs,
+  RedisLuaExecutor,
+  type RedisLuaClientLike,
+} from "../../shared/redis-lua.client";
 import type {
   LockAcquireResult,
   LockStore,
@@ -60,22 +65,7 @@ return 0
  * Structural Redis client contract compatible with Bun's native `Bun.RedisClient`,
  * `ioredis`, wrappers, and Lua-evaluating test doubles with zero external deps.
  */
-export interface RedisLockClientLike {
-  eval?(
-    script: string,
-    numKeys: number,
-    ...args: Array<string | number>
-  ): Promise<unknown>;
-  evalsha?(
-    sha1: string,
-    numKeys: number,
-    ...args: Array<string | number>
-  ): Promise<unknown>;
-  scriptLoad?(script: string): Promise<string>;
-  send?(command: string, args: string[]): Promise<unknown>;
-  close?(): Promise<void> | void;
-  quit?(): Promise<unknown>;
-}
+export interface RedisLockClientLike extends RedisLuaClientLike {}
 
 export interface RedisLockStoreOptions {
   /**
@@ -86,24 +76,8 @@ export interface RedisLockStoreOptions {
   readonly prefix?: string;
 }
 
+const STORE_NAME = "RedisLockStore";
 const DEFAULT_PREFIX = "bunest:locks";
-
-function isBunRedisClient(client: unknown): client is Bun.RedisClient {
-  return (
-    typeof Bun !== "undefined" &&
-    typeof Bun.RedisClient === "function" &&
-    client instanceof Bun.RedisClient
-  );
-}
-
-function normalizeTtlMs(ttl: number, method: string): number {
-  if (!Number.isFinite(ttl) || ttl <= 0) {
-    throw new RangeError(
-      `RedisLockStore.${method}(): ttl must be a positive finite number of milliseconds, got ${String(ttl)}`,
-    );
-  }
-  return Math.max(1, Math.trunc(ttl));
-}
 
 /**
  * Production distributed `LockStore` backed by Redis (`Bun.RedisClient` or any
@@ -115,42 +89,16 @@ function normalizeTtlMs(ttl: number, method: string): number {
  */
 export class RedisLockStore implements LockStore {
   private readonly prefix: string;
-  private readonly nativeRedis?: Bun.RedisClient;
-  private readonly client?: RedisLockClientLike;
-  private readonly ownsClient: boolean;
-  private readonly scriptShas = new Map<string, string>();
-  private closed = false;
+  private readonly lua: RedisLuaExecutor;
 
   constructor(
     redis: Bun.RedisClient | RedisLockClientLike | string,
     options: RedisLockStoreOptions = {},
   ) {
-    if (typeof redis === "string") {
-      if (redis.length === 0) {
-        throw new TypeError(
-          "RedisLockStore: Redis connection URL must be a non-empty string.",
-        );
-      }
-      this.nativeRedis = new Bun.RedisClient(redis);
-      this.ownsClient = true;
-    } else if (isBunRedisClient(redis)) {
-      this.nativeRedis = redis;
-      this.ownsClient = false;
-    } else if (
-      redis !== null &&
-      typeof redis === "object" &&
-      (typeof redis.eval === "function" ||
-        typeof redis.send === "function" ||
-        (typeof redis.evalsha === "function" &&
-          typeof redis.scriptLoad === "function"))
-    ) {
-      this.client = redis;
-      this.ownsClient = false;
-    } else {
-      throw new TypeError(
-        'RedisLockStore: expected a Redis URL string, Bun.RedisClient, or RedisLockClientLike supporting eval(), evalsha()+scriptLoad(), or send("EVAL", ...).',
-      );
-    }
+    this.lua = new RedisLuaExecutor(redis, {
+      storeName: STORE_NAME,
+      clientTypeName: "RedisLockClientLike",
+    });
     this.prefix = options.prefix ?? DEFAULT_PREFIX;
   }
 
@@ -169,8 +117,8 @@ export class RedisLockStore implements LockStore {
     owner: string,
     ttl: number,
   ): Promise<LockAcquireResult> {
-    const ttlMs = normalizeTtlMs(ttl, "acquire");
-    const result = await this.runLua(
+    const ttlMs = normalizeRedisTtlMs(STORE_NAME, ttl, "acquire");
+    const result = await this.lua.runLua(
       LUA_REDIS_LOCK_ACQUIRE,
       [this.lockKey(key), this.fenceKey(key)],
       [owner, String(ttlMs)],
@@ -183,8 +131,8 @@ export class RedisLockStore implements LockStore {
   }
 
   async renew(key: string, owner: string, ttl: number): Promise<boolean> {
-    const ttlMs = normalizeTtlMs(ttl, "renew");
-    const result = await this.runLua(
+    const ttlMs = normalizeRedisTtlMs(STORE_NAME, ttl, "renew");
+    const result = await this.lua.runLua(
       LUA_REDIS_LOCK_RENEW,
       [this.lockKey(key)],
       [owner, String(ttlMs)],
@@ -193,7 +141,7 @@ export class RedisLockStore implements LockStore {
   }
 
   async release(key: string, owner: string): Promise<boolean> {
-    const result = await this.runLua(
+    const result = await this.lua.runLua(
       LUA_REDIS_LOCK_RELEASE,
       [this.lockKey(key)],
       [owner],
@@ -205,14 +153,8 @@ export class RedisLockStore implements LockStore {
    * Closes the underlying `Bun.RedisClient` if this store created it from a URL
    * string. No-op for externally provided clients or repeated calls.
    */
-  async close(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
-    this.closed = true;
-    if (this.ownsClient && this.nativeRedis) {
-      this.nativeRedis.close();
-    }
+  close(): Promise<void> {
+    return this.lua.close();
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -227,64 +169,5 @@ export class RedisLockStore implements LockStore {
     return this.prefix.length > 0
       ? `${this.prefix}:fence:${key}`
       : `fence:${key}`;
-  }
-
-  private async runLua(
-    script: string,
-    keys: readonly string[],
-    args: ReadonlyArray<string | number>,
-  ): Promise<unknown> {
-    if (this.nativeRedis) {
-      return await this.nativeRedis.send("EVAL", [
-        script,
-        String(keys.length),
-        ...keys,
-        ...args.map(String),
-      ]);
-    }
-
-    const client = this.client!;
-    if (
-      typeof client.evalsha === "function" &&
-      typeof client.scriptLoad === "function"
-    ) {
-      let sha = this.scriptShas.get(script);
-      if (!sha) {
-        sha = await client.scriptLoad(script);
-        this.scriptShas.set(script, sha);
-      }
-      try {
-        return await client.evalsha(sha, keys.length, ...keys, ...args);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("NOSCRIPT")) {
-          throw err;
-        }
-        this.scriptShas.delete(script);
-        if (typeof client.eval === "function") {
-          return await client.eval(script, keys.length, ...keys, ...args);
-        }
-        const reloaded = await client.scriptLoad(script);
-        this.scriptShas.set(script, reloaded);
-        return await client.evalsha(reloaded, keys.length, ...keys, ...args);
-      }
-    }
-
-    if (typeof client.eval === "function") {
-      return await client.eval(script, keys.length, ...keys, ...args);
-    }
-
-    if (typeof client.send === "function") {
-      return await client.send("EVAL", [
-        script,
-        String(keys.length),
-        ...keys,
-        ...args.map(String),
-      ]);
-    }
-
-    throw new TypeError(
-      'RedisLockStore: client does not support eval(), evalsha()+scriptLoad(), or send("EVAL", ...).',
-    );
   }
 }

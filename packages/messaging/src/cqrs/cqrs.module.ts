@@ -40,26 +40,6 @@ import {
 } from "./tokens";
 import { UnhandledExceptionBus } from "./unhandled-exception-bus";
 
-function collectMergedClassArray<T>(key: symbol, target: Function): T[] {
-  const chain: Function[] = [];
-  let cursor: Function | null = target;
-  while (cursor && cursor !== Function.prototype && cursor !== Object) {
-    chain.push(cursor);
-    const parent = Object.getPrototypeOf(cursor);
-    cursor = typeof parent === "function" ? parent : null;
-  }
-  chain.reverse();
-
-  const merged: T[] = [];
-  for (const ctor of chain) {
-    const own = MetadataRegistry.getOwn<readonly T[]>(key, ctor);
-    if (own) {
-      merged.push(...own);
-    }
-  }
-  return merged;
-}
-
 function resolveDiscoveryService(
   discoveryService: DiscoveryService | undefined,
   moduleRef: ModuleRef | undefined,
@@ -184,7 +164,7 @@ export class CqrsExplorer implements OnApplicationBootstrap, OnModuleDestroy {
         eventWrappers.push(wrapper as InstanceWrapper<IEventHandler>);
       }
 
-      const sagaMetas = collectMergedClassArray<SagaMethodMetadata>(
+      const sagaMetas = MetadataRegistry.getMergedClassArray<SagaMethodMetadata>(
         SAGA_METADATA,
         ctor,
       );

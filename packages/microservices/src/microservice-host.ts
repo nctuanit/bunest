@@ -65,29 +65,6 @@ import {
   RPC_PARAM_METADATA,
 } from "./tokens";
 
-function collectMergedClassArray<T>(
-  key: symbol | string,
-  target: Function,
-): T[] {
-  const chain: Function[] = [];
-  let cursor: Function | null = target;
-  while (cursor && cursor !== Function.prototype && cursor !== Object) {
-    chain.push(cursor);
-    const parent = Object.getPrototypeOf(cursor);
-    cursor = typeof parent === "function" ? parent : null;
-  }
-  chain.reverse();
-
-  const merged: T[] = [];
-  for (const ctor of chain) {
-    const own = MetadataRegistry.getOwn<readonly T[]>(key, ctor);
-    if (own) {
-      merged.push(...own);
-    }
-  }
-  return merged;
-}
-
 interface DiscoveredRpcTarget {
   readonly ctor: Type<unknown>;
   readonly instance?: object;
@@ -231,7 +208,7 @@ export class MicroserviceHost
     @Optional()
     private readonly discoveryService?: DiscoveryService,
     @Optional()
-    private readonly metadataScanner?: MetadataScanner,
+    _metadataScanner?: MetadataScanner,
     @Optional()
     private readonly clsService?: ClsService,
   ) {
@@ -565,7 +542,7 @@ export class MicroserviceHost
 
     // Bind `@Client(...)` property decorators on static instances
     if (instance) {
-      const clientKeys = collectMergedClassArray<string | symbol>(
+      const clientKeys = MetadataRegistry.getMergedClassArray<string | symbol>(
         CLIENT_METADATA,
         ctor,
       );
@@ -592,15 +569,17 @@ export class MicroserviceHost
       return;
     }
 
-    const messageMetas = collectMergedClassArray<PatternHandlerMetadata>(
-      MESSAGE_PATTERN_METADATA,
-      ctor,
-    );
-    const eventMetas = collectMergedClassArray<PatternHandlerMetadata>(
-      EVENT_PATTERN_METADATA,
-      ctor,
-    );
-    const grpcMetas = collectMergedClassArray<GrpcMethodMetadata>(
+    const messageMetas =
+      MetadataRegistry.getMergedClassArray<PatternHandlerMetadata>(
+        MESSAGE_PATTERN_METADATA,
+        ctor,
+      );
+    const eventMetas =
+      MetadataRegistry.getMergedClassArray<PatternHandlerMetadata>(
+        EVENT_PATTERN_METADATA,
+        ctor,
+      );
+    const grpcMetas = MetadataRegistry.getMergedClassArray<GrpcMethodMetadata>(
       GRPC_METHOD_METADATA,
       ctor,
     );

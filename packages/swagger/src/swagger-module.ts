@@ -680,6 +680,54 @@ function formatVersionSegment(version: string): string {
   return ensurePrefix(version, "v");
 }
 
+function resolveIncludedRouteHandler(
+  route: RouteDefinition | undefined,
+  onlyIncludeDecoratedEndpoints = false,
+): { controller: Type<unknown>; handlerFn: Function } | undefined {
+  if (!route) return undefined;
+  const controller = route.controller as Type<unknown>;
+
+  // Check @ApiExcludeController()
+  if (
+    MetadataRegistry.get<boolean>(
+      SWAGGER_METADATA_KEYS.API_EXCLUDE_CONTROLLER,
+      controller,
+    ) === true
+  ) {
+    return undefined;
+  }
+
+  const handlerFn = (controller.prototype as Record<string | symbol, unknown>)[
+    route.handlerKey
+  ];
+  if (typeof handlerFn !== "function") {
+    return undefined;
+  }
+
+  // Check `onlyIncludeDecoratedEndpoints` + `@ApiIncludeEndpoint()`
+  if (onlyIncludeDecoratedEndpoints) {
+    const includeFlag = MetadataRegistry.get<boolean>(
+      SWAGGER_METADATA_KEYS.API_INCLUDE_ENDPOINT,
+      handlerFn,
+    );
+    if (includeFlag !== true) {
+      return undefined;
+    }
+  }
+
+  // Check @ApiExcludeEndpoint()
+  if (
+    MetadataRegistry.get<boolean>(
+      SWAGGER_METADATA_KEYS.API_EXCLUDE_ENDPOINT,
+      handlerFn,
+    ) === true
+  ) {
+    return undefined;
+  }
+
+  return { controller, handlerFn };
+}
+
 function isVersionedDocuments(
   input: unknown,
 ): input is SwaggerVersionedDocuments {
@@ -1063,47 +1111,12 @@ export class SwaggerModule {
 
     for (let i = 0; i < routes.length; i++) {
       const route = routes[i];
-      if (!route) continue;
-
-      const controller = route.controller as Type<unknown>;
-
-      // Check @ApiExcludeController()
-      if (
-        MetadataRegistry.get<boolean>(
-          SWAGGER_METADATA_KEYS.API_EXCLUDE_CONTROLLER,
-          controller,
-        ) === true
-      ) {
-        continue;
-      }
-
-      const handlerFn = (
-        controller.prototype as Record<string | symbol, unknown>
-      )[route.handlerKey];
-      if (typeof handlerFn !== "function") {
-        continue;
-      }
-
-      // Check `onlyIncludeDecoratedEndpoints` + `@ApiIncludeEndpoint()`
-      if (options.onlyIncludeDecoratedEndpoints) {
-        const includeFlag = MetadataRegistry.get<boolean>(
-          SWAGGER_METADATA_KEYS.API_INCLUDE_ENDPOINT,
-          handlerFn,
-        );
-        if (includeFlag !== true) {
-          continue;
-        }
-      }
-
-      // Check @ApiExcludeEndpoint()
-      if (
-        MetadataRegistry.get<boolean>(
-          SWAGGER_METADATA_KEYS.API_EXCLUDE_ENDPOINT,
-          handlerFn,
-        ) === true
-      ) {
-        continue;
-      }
+      const included = resolveIncludedRouteHandler(
+        route,
+        options.onlyIncludeDecoratedEndpoints === true,
+      );
+      if (!route || !included) continue;
+      const { controller, handlerFn } = included;
 
       const scannedVersions = (
         route as RouteDefinition & {
@@ -1675,31 +1688,9 @@ export class SwaggerModule {
 
     const routes = resolveRoutesForDocument(bunApp, {});
     for (const route of routes) {
-      if (!route) continue;
-      const controller = route.controller as Type<unknown>;
-      if (
-        MetadataRegistry.get<boolean>(
-          SWAGGER_METADATA_KEYS.API_EXCLUDE_CONTROLLER,
-          controller,
-        ) === true
-      ) {
-        continue;
-      }
-
-      const handlerFn = (
-        controller.prototype as Record<string | symbol, unknown>
-      )[route.handlerKey];
-      if (typeof handlerFn !== "function") {
-        continue;
-      }
-      if (
-        MetadataRegistry.get<boolean>(
-          SWAGGER_METADATA_KEYS.API_EXCLUDE_ENDPOINT,
-          handlerFn,
-        ) === true
-      ) {
-        continue;
-      }
+      const included = resolveIncludedRouteHandler(route);
+      if (!route || !included) continue;
+      const { controller, handlerFn } = included;
 
       const scannedVersions = (
         route as RouteDefinition & {
@@ -2741,14 +2732,25 @@ export class SwaggerModule {
             }
           }
         }
-      } else if (rp.source === "query") {
+      } else if (
+        rp.source === "query" ||
+        rp.source === "header" ||
+        rp.source === "cookies" ||
+        rp.source === "signedCookies"
+      ) {
+        const paramLocation: "query" | "header" | "cookie" =
+          rp.source === "query"
+            ? "query"
+            : rp.source === "header"
+              ? "header"
+              : "cookie";
         if (rp.key) {
           const stdSchema =
             rawParamSchema !== undefined
               ? explorer.resolveStandardSchema(rawParamSchema, "input")
               : undefined;
           if (stdSchema) {
-            standardSchemaParamKeys.add(`query:${rp.key}`);
+            standardSchemaParamKeys.add(`${paramLocation}:${rp.key}`);
           }
           const schema =
             stdSchema ??
@@ -2761,7 +2763,7 @@ export class SwaggerModule {
               : undefined;
           put({
             name: rp.key,
-            in: "query",
+            in: paramLocation,
             required: false,
             ...(promotedDesc !== undefined
               ? { description: promotedDesc }
@@ -2778,14 +2780,14 @@ export class SwaggerModule {
             for (const [propName, propSchema] of Object.entries(
               stdSchema.properties,
             )) {
-              standardSchemaParamKeys.add(`query:${propName}`);
+              standardSchemaParamKeys.add(`${paramLocation}:${propName}`);
               const propDesc =
                 propSchema && !("$ref" in propSchema)
                   ? propSchema.description
                   : undefined;
               put({
                 name: propName,
-                in: "query",
+                in: paramLocation,
                 required: reqSet.has(propName),
                 ...(propDesc !== undefined ? { description: propDesc } : {}),
                 schema: propSchema,
@@ -2802,147 +2804,7 @@ export class SwaggerModule {
             )) {
               put({
                 name: propName,
-                in: "query",
-                required: reqSet.has(propName),
-                description:
-                  "$ref" in propSchema ? undefined : propSchema.description,
-                schema: propSchema,
-              });
-            }
-          }
-        }
-      } else if (rp.source === "header") {
-        if (rp.key) {
-          const stdSchema =
-            rawParamSchema !== undefined
-              ? explorer.resolveStandardSchema(rawParamSchema, "input")
-              : undefined;
-          if (stdSchema) {
-            standardSchemaParamKeys.add(`header:${rp.key}`);
-          }
-          const schema =
-            stdSchema ??
-            (rp.metatype !== undefined
-              ? explorer.resolveTypeSchema(rp.metatype, false)
-              : { type: "string" as const });
-          const promotedDesc =
-            stdSchema && !("$ref" in stdSchema)
-              ? stdSchema.description
-              : undefined;
-          put({
-            name: rp.key,
-            in: "header",
-            required: false,
-            ...(promotedDesc !== undefined
-              ? { description: promotedDesc }
-              : {}),
-            schema,
-          });
-        } else if (rawParamSchema !== undefined) {
-          const stdSchema = explorer.resolveStandardSchema(
-            rawParamSchema,
-            "input",
-          );
-          if (stdSchema?.properties) {
-            const reqSet = new Set(stdSchema.required ?? []);
-            for (const [propName, propSchema] of Object.entries(
-              stdSchema.properties,
-            )) {
-              standardSchemaParamKeys.add(`header:${propName}`);
-              const propDesc =
-                propSchema && !("$ref" in propSchema)
-                  ? propSchema.description
-                  : undefined;
-              put({
-                name: propName,
-                in: "header",
-                required: reqSet.has(propName),
-                ...(propDesc !== undefined ? { description: propDesc } : {}),
-                schema: propSchema,
-              });
-            }
-          }
-        } else if (rp.metatype && isDtoConstructor(rp.metatype)) {
-          const dtoName = explorer.registerDtoSchema(rp.metatype);
-          const dtoSchema = explorer.getSchemas()[dtoName];
-          if (dtoSchema?.properties) {
-            const reqSet = new Set(dtoSchema.required ?? []);
-            for (const [propName, propSchema] of Object.entries(
-              dtoSchema.properties,
-            )) {
-              put({
-                name: propName,
-                in: "header",
-                required: reqSet.has(propName),
-                description:
-                  "$ref" in propSchema ? undefined : propSchema.description,
-                schema: propSchema,
-              });
-            }
-          }
-        }
-      } else if (rp.source === "cookies" || rp.source === "signedCookies") {
-        if (rp.key) {
-          const stdSchema =
-            rawParamSchema !== undefined
-              ? explorer.resolveStandardSchema(rawParamSchema, "input")
-              : undefined;
-          if (stdSchema) {
-            standardSchemaParamKeys.add(`cookie:${rp.key}`);
-          }
-          const schema =
-            stdSchema ??
-            (rp.metatype !== undefined
-              ? explorer.resolveTypeSchema(rp.metatype, false)
-              : { type: "string" as const });
-          const promotedDesc =
-            stdSchema && !("$ref" in stdSchema)
-              ? stdSchema.description
-              : undefined;
-          put({
-            name: rp.key,
-            in: "cookie",
-            required: false,
-            ...(promotedDesc !== undefined
-              ? { description: promotedDesc }
-              : {}),
-            schema,
-          });
-        } else if (rawParamSchema !== undefined) {
-          const stdSchema = explorer.resolveStandardSchema(
-            rawParamSchema,
-            "input",
-          );
-          if (stdSchema?.properties) {
-            const reqSet = new Set(stdSchema.required ?? []);
-            for (const [propName, propSchema] of Object.entries(
-              stdSchema.properties,
-            )) {
-              standardSchemaParamKeys.add(`cookie:${propName}`);
-              const propDesc =
-                propSchema && !("$ref" in propSchema)
-                  ? propSchema.description
-                  : undefined;
-              put({
-                name: propName,
-                in: "cookie",
-                required: reqSet.has(propName),
-                ...(propDesc !== undefined ? { description: propDesc } : {}),
-                schema: propSchema,
-              });
-            }
-          }
-        } else if (rp.metatype && isDtoConstructor(rp.metatype)) {
-          const dtoName = explorer.registerDtoSchema(rp.metatype);
-          const dtoSchema = explorer.getSchemas()[dtoName];
-          if (dtoSchema?.properties) {
-            const reqSet = new Set(dtoSchema.required ?? []);
-            for (const [propName, propSchema] of Object.entries(
-              dtoSchema.properties,
-            )) {
-              put({
-                name: propName,
-                in: "cookie",
+                in: paramLocation,
                 required: reqSet.has(propName),
                 description:
                   "$ref" in propSchema ? undefined : propSchema.description,

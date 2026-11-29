@@ -3,10 +3,12 @@ import { join, removePath } from "@bunest/core";
 import { FileTemplateEngine, unsafeHtml } from "../src/index";
 import { hasValidMxRecord, resolveMxRecords } from "../src/smtp/index";
 
+const TEST_TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
+
 describe("Wave 5 — @bunest/mail Bun 1.4.5 Native APIs (Bun.markdown, embeddedFiles, Bun.dns.resolveMx)", () => {
   it("FileTemplateEngine renders .md templates via Bun.markdown.html(), escapes XSS in {{ vars }}, and cleans up temp dir", async () => {
     const dir = join(
-      "/tmp",
+      TEST_TMP_DIR,
       `bunest-mail-md-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     const mdPath = join(dir, "welcome.md");
@@ -42,7 +44,7 @@ describe("Wave 5 — @bunest/mail Bun 1.4.5 Native APIs (Bun.markdown, embeddedF
 
   it("FileTemplateEngine supports .md locale fallback, HTML/text layouts, .md partials, and explicit .txt precedence", async () => {
     const dir = join(
-      "/tmp",
+      TEST_TMP_DIR,
       `bunest-mail-md-feat-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await Bun.write(

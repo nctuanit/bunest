@@ -1,4 +1,8 @@
-import { capitalize, isObject, isPromiseLike } from "@bunest/core/common";
+import {
+  capitalize,
+  isPlainObject,
+  isPromiseLike,
+} from "@bunest/core/common";
 import {
   CompositionType as CoreCompositionType,
   IntersectionType as CoreIntersectionType,
@@ -109,18 +113,14 @@ function getStandardSchemaFromClass(
   return undefined;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (!isObject(value)) {
-    return false;
-  }
-  return (
-    !(value instanceof Date) &&
-    !(value instanceof RegExp) &&
-    !(value instanceof Map) &&
-    !(value instanceof Set) &&
-    !(value instanceof Uint8Array) &&
-    !(value instanceof ArrayBuffer)
-  );
+export function getOwnMappedTypeMeta(
+  ctor: Function,
+): SwaggerMappedTypeMeta | undefined {
+  return Object.prototype.hasOwnProperty.call(ctor, SWAGGER_MAPPED_TYPE_META)
+    ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
+        SWAGGER_MAPPED_TYPE_META
+      ]
+    : undefined;
 }
 
 function getIssueRootKey(issue: StandardSchemaV1Issue): string | undefined {
@@ -244,7 +244,7 @@ function derivePartialStandardSchema(
       version: 1,
       vendor: baseStd.vendor,
       validate(value: unknown, options?: unknown) {
-        if (!isPlainRecord(value)) {
+        if (!isPlainObject(value)) {
           return baseStd.validate(value, options);
         }
         const res = baseStd.validate(value, options);
@@ -324,7 +324,7 @@ function derivePickOrOmitStandardSchema(
     res: StandardSchemaV1Result<unknown>,
   ): StandardSchemaV1Result<unknown> => {
     if (!res.issues) {
-      if (isPlainRecord(res.value)) {
+      if (isPlainObject(res.value)) {
         return { value: filterRecord(res.value) };
       }
       return { value: filteredInput };
@@ -345,7 +345,7 @@ function derivePickOrOmitStandardSchema(
       version: 1,
       vendor: baseStd.vendor,
       validate(value: unknown, options?: unknown) {
-        if (!isPlainRecord(value)) {
+        if (!isPlainObject(value)) {
           return baseStd.validate(value, options);
         }
         const filteredInput = filterRecord(value);
@@ -511,7 +511,7 @@ function deriveIntersectionStandardSchema(
     for (const res of results) {
       if (res.issues) {
         allIssues.push(...res.issues);
-      } else if (isPlainRecord(res.value)) {
+      } else if (isPlainObject(res.value)) {
         for (const k of Object.keys(res.value)) {
           if (!FORBIDDEN_KEYS.has(k)) {
             mergedValue[k] = res.value[k];
@@ -646,14 +646,7 @@ function collectVisibleDocumentedKeys(classRef: Function): Set<string> {
     }
 
     for (const ctor of MetadataRegistry.getPrototypeChain(cls)) {
-      const ownMeta = Object.prototype.hasOwnProperty.call(
-        ctor,
-        SWAGGER_MAPPED_TYPE_META,
-      )
-        ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
-            SWAGGER_MAPPED_TYPE_META
-          ]
-        : undefined;
+      const ownMeta = getOwnMappedTypeMeta(ctor);
       if (ownMeta) {
         const sub = new Set<string>();
         for (const src of ownMeta.sources) {

@@ -1,3 +1,9 @@
+import {
+  applyAggregateEvent,
+  publishAllAggregateEvents,
+  resolveAggregateEventHandler,
+  resolveAggregateEventName,
+} from "../aggregate-root.helpers";
 import type {
   AbstractConstructor,
   ApplyEventOptions,
@@ -40,13 +46,15 @@ export function WithAggregateRoot<
       // No-op until merged with EventPublisher or @Publishable()
     }
 
-    async publishAll<T extends EventBase = EventBase>(
+    publishAll<T extends EventBase = EventBase>(
       events: readonly T[],
       dispatcherContext?: unknown,
     ): Promise<void> {
-      for (const event of events) {
-        await this.publish(event, dispatcherContext);
-      }
+      return publishAllAggregateEvents(
+        events,
+        (event, ctx) => this.publish(event, ctx),
+        dispatcherContext,
+      );
     }
 
     commit(dispatcherContext?: unknown): any {
@@ -86,58 +94,24 @@ export function WithAggregateRoot<
       event: T,
       optionsOrIsFromHistory: boolean | ApplyEventOptions = {},
     ): void {
-      const isFromHistory =
-        typeof optionsOrIsFromHistory === "boolean"
-          ? optionsOrIsFromHistory
-          : (optionsOrIsFromHistory.fromHistory ?? false);
-      const skipHandler =
-        typeof optionsOrIsFromHistory === "boolean"
-          ? false
-          : (optionsOrIsFromHistory.skipHandler ?? false);
-
-      // Apply internal state mutation BEFORE publishing/buffering so autoCommit
-      // subscribers always observe the updated aggregate state.
-      if (!skipHandler) {
-        const handler = this.getEventHandler(event);
-        if (handler) {
-          handler.call(this, event);
-        }
-      }
-
-      if (!isFromHistory) {
-        if (this[IS_AUTO_COMMIT_ENABLED]) {
-          void this.publish(event);
-        } else {
-          this[INTERNAL_EVENTS].push(event);
-        }
-      }
+      applyAggregateEvent(this, event, optionsOrIsFromHistory, {
+        autoCommit: this[IS_AUTO_COMMIT_ENABLED],
+        events: this[INTERNAL_EVENTS],
+        getEventHandler: (e) => this.getEventHandler(e),
+        publish: (e) => this.publish(e),
+      });
     }
 
     protected getEventHandler<T extends EventBase = EventBase>(
       event: T,
     ): ((event: T) => void) | undefined {
-      const eventName = this.getEventName(event);
-      if (!eventName) {
-        return undefined;
-      }
-      const handler = (this as Record<string, unknown>)[`on${eventName}`];
-      return typeof handler === "function"
-        ? (handler as (event: T) => void)
-        : undefined;
+      return resolveAggregateEventHandler(this, event, (e) =>
+        this.getEventName(e),
+      );
     }
 
     protected getEventName(event: unknown): string {
-      if (!event || typeof event !== "object") {
-        return "";
-      }
-      const proto = Object.getPrototypeOf(event) as {
-        constructor?: Function;
-      } | null;
-      return (
-        proto?.constructor?.name ??
-        (event as { constructor?: Function }).constructor?.name ??
-        ""
-      );
+      return resolveAggregateEventName(event);
     }
   }
 

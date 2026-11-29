@@ -10,7 +10,6 @@ import {
   fromMysql2,
   fromPrisma as mysqlFromPrisma,
   fromTypeOrm as mysqlFromTypeOrm,
-  type SqlExecutor as MySqlExecutor,
 } from "../../src/webhooks/mysql/index";
 import { mysqlWebhookStoreSchema } from "../../src/webhooks/mysql/migrations/index";
 import {
@@ -21,162 +20,27 @@ import {
   fromPg,
   fromPrisma as pgFromPrisma,
   fromTypeOrm as pgFromTypeOrm,
-  type SqlExecutor as PgExecutor,
 } from "../../src/webhooks/postgres/index";
 import { webhookStoreSchema } from "../../src/webhooks/postgres/migrations/index";
+import {
+  createMockMySqlExecutor as createBaseMockMySqlExecutor,
+  createMockPgExecutor as createBaseMockPgExecutor,
+  type MockMySqlExecutorOptions,
+  type MockPgExecutorOptions,
+} from "../_helpers";
 
-function createMockPgExecutor(
-  options: {
-    version?: number;
-    handler?: (sql: string, params: readonly unknown[]) => unknown[];
-  } = {},
-) {
-  const queries: Array<{ sql: string; params: readonly unknown[] }> = [];
-  let version = options.version ?? PostgresWebhookStore.schemaVersion;
-
-  const run = async <Row = Record<string, unknown>>(
-    sql: string,
-    params: readonly unknown[] = [],
-  ): Promise<Row[]> => {
-    queries.push({ sql, params });
-    if (sql.includes("default_transaction_isolation")) {
-      return [{ isolation: "read committed" }] as unknown as Row[];
-    }
-    if (sql.includes("pg_catalog.pg_class") && sql.includes("migrations")) {
-      return [{ exists: version > 0 ? "true" : "false" }] as unknown as Row[];
-    }
-    if (sql.includes("pg_catalog.pg_namespace") && sql.includes("nspname")) {
-      return [{ exists: version > 0 ? "true" : "false" }] as unknown as Row[];
-    }
-    if (sql.includes("coalesce(max(version)")) {
-      return [{ version: String(version) }] as unknown as Row[];
-    }
-    if (sql.includes("pg_advisory_xact_lock")) {
-      return [] as Row[];
-    }
-    if (sql.includes("INSERT INTO") && sql.includes(".migrations")) {
-      version = PostgresWebhookStore.schemaVersion;
-      return [] as Row[];
-    }
-    if (options.handler) {
-      return options.handler(sql, params) as Row[];
-    }
-    return [] as Row[];
-  };
-
-  const executor: PgExecutor<"postgres"> = {
-    dialect: "postgres",
-    query: run,
-    execute: async (sql, params) => {
-      await run(sql, params);
-      return { affectedRows: 1 };
-    },
-    transaction: async (fn) =>
-      fn({
-        query: run,
-        execute: async (sql, params) => {
-          await run(sql, params);
-          return { affectedRows: 1 };
-        },
-        native: {},
-      }),
-    wrapTransaction: () => ({
-      query: run,
-      execute: async (sql, params) => {
-        await run(sql, params);
-        return { affectedRows: 1 };
-      },
-      native: {},
-    }),
-  };
-
-  return { executor, queries };
+function createMockPgExecutor(options: MockPgExecutorOptions = {}) {
+  return createBaseMockPgExecutor({
+    latestVersion: PostgresWebhookStore.schemaVersion,
+    ...options,
+  });
 }
 
-function createMockMySqlExecutor(
-  options: {
-    version?: number;
-    queryHandler?: (sql: string, params: readonly unknown[]) => unknown[];
-    execHandler?: (sql: string, params: readonly unknown[]) => number;
-  } = {},
-) {
-  const queries: Array<{ sql: string; params: readonly unknown[] }> = [];
-  let version = options.version ?? MySqlWebhookStore.schemaVersion;
-
-  const query = async <Row = Record<string, unknown>>(
-    sql: string,
-    params: readonly unknown[] = [],
-  ): Promise<Row[]> => {
-    queries.push({ sql, params });
-    if (sql.includes("SELECT VERSION() AS version")) {
-      return [{ version: "8.4.0" }] as unknown as Row[];
-    }
-    if (sql.includes("@@session.sql_mode")) {
-      return [
-        {
-          sql_mode: "STRICT_TRANS_TABLES,NO_ZERO_DATE",
-          current_database: "app",
-        },
-      ] as unknown as Row[];
-    }
-    if (sql.includes("information_schema.TABLES")) {
-      return [{ found: version > 0 ? "1" : "0" }] as unknown as Row[];
-    }
-    if (sql.includes("COALESCE(MAX(version)")) {
-      return [{ version: String(version) }] as unknown as Row[];
-    }
-    if (sql.includes("GET_LOCK")) {
-      return [{ taken: "1", holder: null }] as unknown as Row[];
-    }
-    if (sql.includes("@@session.lock_wait_timeout")) {
-      return [{ wait: "50" }] as unknown as Row[];
-    }
-    if (sql.includes("SELECT CAST(started AS CHAR)")) {
-      return [{ started: "0", applied: "0" }] as unknown as Row[];
-    }
-    if (
-      sql.includes("UPDATE") &&
-      sql.includes("_migrations") &&
-      sql.includes("applied_at = UNIX_TIMESTAMP()")
-    ) {
-      version = MySqlWebhookStore.schemaVersion;
-      return [] as Row[];
-    }
-    if (options.queryHandler) {
-      return options.queryHandler(sql, params) as Row[];
-    }
-    return [] as Row[];
-  };
-
-  const execute = async (
-    sql: string,
-    params: readonly unknown[] = [],
-  ): Promise<{ affectedRows: number }> => {
-    queries.push({ sql, params });
-    const affectedRows = options.execHandler
-      ? options.execHandler(sql, params)
-      : 1;
-    return { affectedRows };
-  };
-
-  const executor: MySqlExecutor<"mysql"> = {
-    dialect: "mysql",
-    query,
-    execute,
-    transaction: async (fn) =>
-      fn({
-        query,
-        execute,
-        native: {},
-      }),
-    wrapTransaction: () => ({
-      query,
-      execute,
-      native: {},
-    }),
-  };
-
-  return { executor, queries };
+function createMockMySqlExecutor(options: MockMySqlExecutorOptions = {}) {
+  return createBaseMockMySqlExecutor({
+    latestVersion: MySqlWebhookStore.schemaVersion,
+    ...options,
+  });
 }
 
 describe("@bunest/messaging/webhooks/postgres", () => {

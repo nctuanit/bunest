@@ -34,10 +34,7 @@ import {
   getUnionTypeMeta,
   type SwaggerGenericTypeMeta,
 } from "./type-helpers/generic-type.helper";
-import {
-  SWAGGER_MAPPED_TYPE_META,
-  type SwaggerMappedTypeMeta,
-} from "./type-helpers/mapped-types.helper";
+import { getOwnMappedTypeMeta } from "./type-helpers/mapped-types.helper";
 
 const BUILTIN_PRIMITIVE_CONSTRUCTORS = new Set<Function>([
   String,
@@ -310,7 +307,7 @@ export function isSchemaDecoratedClass(target: Function): boolean {
       MetadataRegistry.hasOwn(SWAGGER_METADATA_KEYS.API_PROPERTIES, ctor) ||
       MetadataRegistry.hasOwn(SWAGGER_METADATA_KEYS.API_SCHEMA, ctor) ||
       getPluginModelMetadata(ctor) !== undefined ||
-      Object.prototype.hasOwnProperty.call(ctor, SWAGGER_MAPPED_TYPE_META) ||
+      getOwnMappedTypeMeta(ctor) !== undefined ||
       Object.prototype.hasOwnProperty.call(ctor, SWAGGER_GENERIC_TYPE_META) ||
       Object.prototype.hasOwnProperty.call(ctor, SWAGGER_UNION_TYPE_META) ||
       (Object.prototype.hasOwnProperty.call(ctor, "_OPENAPI_METADATA_FACTORY") &&
@@ -888,7 +885,7 @@ function applyExampleMaxDepthToSchema(
         for (const [k, v] of Object.entries(schema.examples)) {
           mapped[k] = truncateExampleDepth(v, ownMaxDepth);
         }
-        schema.examples = mapped as any;
+        schema.examples = mapped;
       }
     }
   }
@@ -2053,14 +2050,7 @@ export class SchemaExplorer {
     const propDocStorage = getPropDocStorage();
 
     for (const ctor of MetadataRegistry.getPrototypeChain(dto)) {
-      const mappedMeta = Object.prototype.hasOwnProperty.call(
-        ctor,
-        SWAGGER_MAPPED_TYPE_META,
-      )
-        ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
-            SWAGGER_MAPPED_TYPE_META
-          ]
-        : undefined;
+      const mappedMeta = getOwnMappedTypeMeta(ctor);
 
       if (mappedMeta) {
         if (mappedMeta.kind === "partial" || mappedMeta.kind === "deepPartial") {
@@ -2155,14 +2145,7 @@ export class SchemaExplorer {
   ): ((ctor: Type<unknown>) => Type<unknown>) | undefined {
     let wrapper: ((ctor: Type<unknown>) => Type<unknown>) | undefined;
     for (const ctor of MetadataRegistry.getPrototypeChain(dto)) {
-      const mappedMeta = Object.prototype.hasOwnProperty.call(
-        ctor,
-        SWAGGER_MAPPED_TYPE_META,
-      )
-        ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
-            SWAGGER_MAPPED_TYPE_META
-          ]
-        : undefined;
+      const mappedMeta = getOwnMappedTypeMeta(ctor);
       if (mappedMeta?.kind === "deepPartial" && mappedMeta.wrapNestedDto) {
         wrapper = mappedMeta.wrapNestedDto;
       }
@@ -2231,14 +2214,7 @@ export class SchemaExplorer {
     const decoratorKeys = new Set<string>();
 
     for (const ctor of MetadataRegistry.getPrototypeChain(dto)) {
-      const mappedMeta = Object.prototype.hasOwnProperty.call(
-        ctor,
-        SWAGGER_MAPPED_TYPE_META,
-      )
-        ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
-            SWAGGER_MAPPED_TYPE_META
-          ]
-        : undefined;
+      const mappedMeta = getOwnMappedTypeMeta(ctor);
 
       if (mappedMeta) {
         const collected = new Map<string, ApiPropertyMetadata>();
@@ -2542,14 +2518,7 @@ export class SchemaExplorer {
 
     const visit = (cls: Function): void => {
       for (const ctor of MetadataRegistry.getPrototypeChain(cls)) {
-        const mappedMeta = Object.prototype.hasOwnProperty.call(
-          ctor,
-          SWAGGER_MAPPED_TYPE_META,
-        )
-          ? (ctor as unknown as Record<symbol, SwaggerMappedTypeMeta>)[
-              SWAGGER_MAPPED_TYPE_META
-            ]
-          : undefined;
+        const mappedMeta = getOwnMappedTypeMeta(ctor);
         if (!mappedMeta) continue;
 
         const keySet = mappedMeta.keys ? new Set(mappedMeta.keys) : undefined;

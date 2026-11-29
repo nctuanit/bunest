@@ -61,7 +61,17 @@
   "dependencies": {
     "@bunest/core": "workspace:*",
     "@bunest/resilience": "workspace:*",
-    "@bunest/workflows": "workspace:*",
+    "@bunest/workflows": "workspace:*"
+  },
+  "peerDependencies": {
+    "@bunest/testing": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@bunest/testing": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "@bunest/testing": "workspace:*"
   },
   "homepage": "https://nctuanit.github.io/bunest/",

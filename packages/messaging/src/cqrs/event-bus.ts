@@ -101,26 +101,6 @@ function isInstanceWrapperLike(
   );
 }
 
-function collectMergedClassArray<T>(key: symbol, target: Function): T[] {
-  const chain: Function[] = [];
-  let cursor: Function | null = target;
-  while (cursor && cursor !== Function.prototype && cursor !== Object) {
-    chain.push(cursor);
-    const parent = Object.getPrototypeOf(cursor);
-    cursor = typeof parent === "function" ? parent : null;
-  }
-  chain.reverse();
-
-  const merged: T[] = [];
-  for (const ctor of chain) {
-    const own = MetadataRegistry.getOwn<readonly T[]>(key, ctor);
-    if (own) {
-      merged.push(...own);
-    }
-  }
-  return merged;
-}
-
 /**
  * Publishes domain events to all registered `@EventsHandler()` listeners,
  * ad-hoc subscribers, and `@Saga()` workflows.
@@ -405,7 +385,7 @@ export class EventBus<EventBase extends IEvent = IEvent>
         continue;
       }
 
-      const sagaMetas = collectMergedClassArray<SagaMethodMetadata>(
+      const sagaMetas = MetadataRegistry.getMergedClassArray<SagaMethodMetadata>(
         SAGA_METADATA,
         ctor,
       );

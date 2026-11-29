@@ -1,4 +1,17 @@
-import { isNumber, sha256 } from "@bunest/core/common";
+import {
+  createBunSqliteResilienceExecutor,
+  hashResilienceKey,
+  normalizeSqlTtlMs,
+  ResilienceSqlRunner,
+  resolveResilienceTableName,
+  type ResilienceBunSqlClientLike,
+  type ResilienceBunSqliteDatabaseLike,
+  type ResilienceSqlDialect,
+  type ResilienceSqlExecutorLike,
+  type ResilienceSqlMigrationOptions,
+  type ResilienceSqlQueryExecutor,
+  type ResilienceSqlQueryResult,
+} from "../../shared/sql-store.util";
 import type { IdempotencyStorageRegisterOptions } from "../interfaces/idempotency-storage.interface";
 import type {
   IdempotencyAcquireResult,
@@ -7,76 +20,37 @@ import type {
 } from "../interfaces/idempotency-store.interface";
 import type { IdempotencyStorage } from "../storage/idempotency.storage";
 
-export type SqlIdempotencyDialect = "postgres" | "mysql" | "sqlite";
+export type SqlIdempotencyDialect = ResilienceSqlDialect;
 
-export interface SqlIdempotencyQueryResult<T = Record<string, unknown>> {
-  rows?: readonly T[];
-  affectedRows?: number | null;
-  rowCount?: number | null;
-  changes?: number | null;
-  count?: number | null;
-}
+export interface SqlIdempotencyQueryResult<
+  T = Record<string, unknown>,
+> extends ResilienceSqlQueryResult<T> {}
 
 /**
  * Structural SQL query executor compatible with `@bunest/orm`, `pg`, `mysql2`,
  * `createBunSqliteIdempotencyExecutor(db)`, and custom executors.
  */
-export interface SqlIdempotencyQueryExecutor {
-  query<T = Record<string, unknown>>(
-    sql: string,
-    params?: readonly unknown[],
-  ):
-    | Promise<SqlIdempotencyQueryResult<T> | readonly T[]>
-    | SqlIdempotencyQueryResult<T>
-    | readonly T[];
-  execute?(
-    sql: string,
-    params?: readonly unknown[],
-  ):
-    | Promise<SqlIdempotencyQueryResult | void>
-    | SqlIdempotencyQueryResult
-    | void;
-}
+export interface SqlIdempotencyQueryExecutor extends ResilienceSqlQueryExecutor {}
 
 /**
  * Structural subset of Bun's native `Bun.SQL` client (`sql.unsafe(query, params)`).
  */
-export interface BunSqlIdempotencyClientLike {
-  unsafe<T = Record<string, unknown>>(
-    sql: string,
-    params?: unknown[],
-  ): PromiseLike<
-    readonly T[] & {
-      count?: number | null;
-      affectedRows?: number | null;
-    }
-  >;
-}
+export interface BunSqlIdempotencyClientLike extends ResilienceBunSqlClientLike {}
 
 /**
  * Structural subset of `bun:sqlite` `Database` accepted directly by
  * `SqlIdempotencyStore` and `createBunSqliteIdempotencyExecutor`.
  */
-export interface BunSqliteIdempotencyDatabaseLike {
-  prepare(sql: string): {
-    all(...params: never[]): unknown[];
-    run(...params: never[]): { changes: number };
-    finalize?(): void;
-  };
-  exec(sql: string): void;
-}
+export interface BunSqliteIdempotencyDatabaseLike extends ResilienceBunSqliteDatabaseLike {}
 
 /**
  * Any SQL executor accepted by `SqlIdempotencyStore`: native `Bun.SQL`, `bun:sqlite`
  * `Database`, `createBunSqliteIdempotencyExecutor(db)`, `@bunest/orm` executors,
  * or `pg`/`mysql2` pools.
  */
-export type SqlIdempotencyExecutorLike =
-  | SqlIdempotencyQueryExecutor
-  | BunSqlIdempotencyClientLike
-  | BunSqliteIdempotencyDatabaseLike;
+export type SqlIdempotencyExecutorLike = ResilienceSqlExecutorLike;
 
-export interface IdempotencyMigrationOptions {
+export interface IdempotencyMigrationOptions extends ResilienceSqlMigrationOptions {
   /**
    * Prefix applied to the idempotency table (default `"bunest_"` -> `"bunest_idempotency"`).
    * Must match `/^[a-zA-Z_][a-zA-Z0-9_]*$/` or be empty `""`.
@@ -104,62 +78,8 @@ export interface SqlIdempotencyStoreOptions extends IdempotencyMigrationOptions 
   readonly now?: () => number;
 }
 
-const DEFAULT_TABLE_PREFIX = "bunest_";
-const SAFE_IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const STORE_NAME = "SqlIdempotencyStore";
 const MAX_ACQUIRE_ATTEMPTS = 8;
-
-function resolveTableName(options: IdempotencyMigrationOptions = {}): string {
-  if (options.tableName !== undefined) {
-    if (!SAFE_IDENTIFIER_PATTERN.test(options.tableName)) {
-      throw new TypeError(
-        `SqlIdempotencyStore: tableName must match /^[a-zA-Z_][a-zA-Z0-9_]*$/ (got ${JSON.stringify(options.tableName)})`,
-      );
-    }
-    return options.tableName;
-  }
-  const prefix = options.tablePrefix ?? DEFAULT_TABLE_PREFIX;
-  if (prefix !== "" && !SAFE_IDENTIFIER_PATTERN.test(prefix)) {
-    throw new TypeError(
-      `SqlIdempotencyStore: tablePrefix must match /^[a-zA-Z_][a-zA-Z0-9_]*$/ or be empty (got ${JSON.stringify(prefix)})`,
-    );
-  }
-  return `${prefix}idempotency`;
-}
-
-function hashKey(key: string): string {
-  return sha256(key);
-}
-
-function normalizeTtlMs(ttl: number, method: string): number {
-  if (!Number.isFinite(ttl) || ttl <= 0) {
-    throw new RangeError(
-      `SqlIdempotencyStore.${method}(): ttl must be a positive finite number of milliseconds, got ${String(ttl)}`,
-    );
-  }
-  return Math.max(1, Math.trunc(ttl));
-}
-
-function isBunSqlClient(
-  executor: unknown,
-): executor is BunSqlIdempotencyClientLike {
-  return (
-    executor !== null &&
-    (typeof executor === "object" || typeof executor === "function") &&
-    typeof (executor as BunSqlIdempotencyClientLike).unsafe === "function"
-  );
-}
-
-function isBunSqliteDatabase(
-  executor: unknown,
-): executor is BunSqliteIdempotencyDatabaseLike {
-  return (
-    executor !== null &&
-    typeof executor === "object" &&
-    typeof (executor as BunSqliteIdempotencyDatabaseLike).prepare ===
-      "function" &&
-    typeof (executor as BunSqliteIdempotencyDatabaseLike).exec === "function"
-  );
-}
 
 /**
  * Adapts a `bun:sqlite` `Database` instance into a `SqlIdempotencyQueryExecutor`
@@ -168,70 +88,7 @@ function isBunSqliteDatabase(
 export function createBunSqliteIdempotencyExecutor(
   db: BunSqliteIdempotencyDatabaseLike,
 ): SqlIdempotencyQueryExecutor {
-  const queryDb = db as BunSqliteIdempotencyDatabaseLike & {
-    query?(sql: string): {
-      all(...params: never[]): unknown[];
-      run(...params: never[]): { changes: number };
-    };
-  };
-
-  const runStatement = <T>(
-    sql: string,
-    params: readonly unknown[],
-    expectsRows: boolean,
-  ): SqlIdempotencyQueryResult<T> => {
-    if (typeof queryDb.query === "function") {
-      const stmt = queryDb.query(sql);
-      if (expectsRows) {
-        const rows = Reflect.apply(stmt.all, stmt, params) as T[];
-        return { rows, affectedRows: rows.length };
-      }
-      const res = Reflect.apply(stmt.run, stmt, params) as { changes: number };
-      return { rows: [], affectedRows: res.changes, changes: res.changes };
-    }
-    const stmt = db.prepare(sql);
-    try {
-      if (expectsRows) {
-        const rows = Reflect.apply(stmt.all, stmt, params) as T[];
-        return { rows, affectedRows: rows.length };
-      }
-      const res = Reflect.apply(stmt.run, stmt, params) as { changes: number };
-      return { rows: [], affectedRows: res.changes, changes: res.changes };
-    } finally {
-      stmt.finalize?.();
-    }
-  };
-
-  return {
-    query<T = Record<string, unknown>>(
-      sql: string,
-      params: readonly unknown[] = [],
-    ): SqlIdempotencyQueryResult<T> {
-      const trimmed = sql.trimStart().toUpperCase();
-      const expectsRows =
-        trimmed.startsWith("SELECT") ||
-        trimmed.startsWith("PRAGMA") ||
-        /\bRETURNING\b/i.test(sql);
-      return runStatement<T>(sql, params, expectsRows);
-    },
-    execute(
-      sql: string,
-      params: readonly unknown[] = [],
-    ): SqlIdempotencyQueryResult {
-      if (params.length === 0) {
-        const trimmed = sql.trimStart().toUpperCase();
-        if (
-          trimmed.startsWith("CREATE ") ||
-          trimmed.startsWith("DROP ") ||
-          trimmed.startsWith("ALTER ")
-        ) {
-          db.exec(sql);
-          return { rows: [], affectedRows: 0 };
-        }
-      }
-      return runStatement(sql, params, false);
-    },
-  };
+  return createBunSqliteResilienceExecutor(db);
 }
 
 /**
@@ -242,7 +99,7 @@ export function getIdempotencyMigrationStatements(
   dialect: SqlIdempotencyDialect = "postgres",
   options: IdempotencyMigrationOptions = {},
 ): string[] {
-  const table = resolveTableName(options);
+  const table = resolveResilienceTableName(STORE_NAME, "idempotency", options);
 
   if (dialect === "mysql") {
     return [
@@ -287,11 +144,6 @@ export function getIdempotencyMigrationSql(
   return getIdempotencyMigrationStatements(dialect, options).join("\n\n");
 }
 
-interface NormalizedQueryResult<T> {
-  rows: T[];
-  affectedRows: number;
-}
-
 interface IdempotencyRow {
   state: string;
   fingerprint: string;
@@ -307,9 +159,7 @@ interface IdempotencyRow {
  * heartbeat (`extend`), and owner-checked cleanup (`release`).
  */
 export class SqlIdempotencyStore implements IdempotencyStore {
-  private readonly queryExecutor?: SqlIdempotencyQueryExecutor;
-  private readonly bunSql?: BunSqlIdempotencyClientLike;
-  private readonly dialect: SqlIdempotencyDialect;
+  private readonly sql: ResilienceSqlRunner;
   private readonly table: string;
   private readonly now: () => number;
 
@@ -317,23 +167,12 @@ export class SqlIdempotencyStore implements IdempotencyStore {
     executor: SqlIdempotencyExecutorLike,
     options: SqlIdempotencyStoreOptions = {},
   ) {
-    if (isBunSqlClient(executor)) {
-      this.bunSql = executor;
-    } else if (isBunSqliteDatabase(executor)) {
-      this.queryExecutor = createBunSqliteIdempotencyExecutor(executor);
-    } else if (
-      executor !== null &&
-      typeof executor === "object" &&
-      typeof (executor as SqlIdempotencyQueryExecutor).query === "function"
-    ) {
-      this.queryExecutor = executor as SqlIdempotencyQueryExecutor;
-    } else {
-      throw new TypeError(
-        "SqlIdempotencyStore: expected a SqlIdempotencyExecutorLike (Bun.SQL, bun:sqlite Database, or executor providing query(sql, params)).",
-      );
-    }
-    this.dialect = options.dialect ?? "postgres";
-    this.table = resolveTableName(options);
+    this.sql = new ResilienceSqlRunner(executor, {
+      storeName: STORE_NAME,
+      executorTypeName: "SqlIdempotencyExecutorLike",
+      dialect: options.dialect,
+    });
+    this.table = resolveResilienceTableName(STORE_NAME, "idempotency", options);
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -342,11 +181,11 @@ export class SqlIdempotencyStore implements IdempotencyStore {
    * dialect and table name.
    */
   async migrate(): Promise<void> {
-    const statements = getIdempotencyMigrationStatements(this.dialect, {
+    const statements = getIdempotencyMigrationStatements(this.sql.dialect, {
       tableName: this.table,
     });
     for (const stmt of statements) {
-      await this.runWrite(stmt, []);
+      await this.sql.runWrite(stmt, []);
     }
   }
 
@@ -366,8 +205,8 @@ export class SqlIdempotencyStore implements IdempotencyStore {
     fingerprint: string,
     lockTtl: number,
   ): Promise<IdempotencyAcquireResult> {
-    const ttlMs = normalizeTtlMs(lockTtl, "acquire");
-    const keyHash = hashKey(key);
+    const ttlMs = normalizeSqlTtlMs(STORE_NAME, lockTtl, "acquire");
+    const keyHash = hashResilienceKey(key);
 
     for (let attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt++) {
       const now = this.now();
@@ -385,9 +224,9 @@ export class SqlIdempotencyStore implements IdempotencyStore {
         return { state: "acquired" };
       }
 
-      const { rows } = await this.runQuery<IdempotencyRow>(
+      const { rows } = await this.sql.runQuery<IdempotencyRow>(
         `SELECT state, fingerprint, response_json FROM ${this.table} ` +
-          `WHERE key_hash = ${this.p(1)} AND expires_at > ${this.p(2)}`,
+          `WHERE key_hash = ${this.sql.p(1)} AND expires_at > ${this.sql.p(2)}`,
         [keyHash, now],
       );
       const row = rows[0];
@@ -426,16 +265,16 @@ export class SqlIdempotencyStore implements IdempotencyStore {
     response: IdempotencyStoredPayload,
     ttl: number,
   ): Promise<boolean> {
-    const ttlMs = normalizeTtlMs(ttl, "complete");
+    const ttlMs = normalizeSqlTtlMs(STORE_NAME, ttl, "complete");
     const now = this.now();
     const expiresAt = now + ttlMs;
-    const keyHash = hashKey(key);
+    const keyHash = hashResilienceKey(key);
     const serialized = JSON.stringify(response);
 
-    const res = await this.runWrite(
+    const res = await this.sql.runWrite(
       `UPDATE ${this.table} ` +
-        `SET state = 'completed', owner = NULL, response_json = ${this.p(1)}, expires_at = ${this.p(2)} ` +
-        `WHERE key_hash = ${this.p(3)} AND state = 'in-flight' AND owner = ${this.p(4)} AND expires_at > ${this.p(5)}`,
+        `SET state = 'completed', owner = NULL, response_json = ${this.sql.p(1)}, expires_at = ${this.sql.p(2)} ` +
+        `WHERE key_hash = ${this.sql.p(3)} AND state = 'in-flight' AND owner = ${this.sql.p(4)} AND expires_at > ${this.sql.p(5)}`,
       [serialized, expiresAt, keyHash, owner, now],
     );
     return res.affectedRows > 0;
@@ -443,26 +282,26 @@ export class SqlIdempotencyStore implements IdempotencyStore {
 
   async release(key: string, owner: string): Promise<boolean> {
     const now = this.now();
-    const keyHash = hashKey(key);
+    const keyHash = hashResilienceKey(key);
 
-    const res = await this.runWrite(
+    const res = await this.sql.runWrite(
       `DELETE FROM ${this.table} ` +
-        `WHERE key_hash = ${this.p(1)} AND state = 'in-flight' AND owner = ${this.p(2)} AND expires_at > ${this.p(3)}`,
+        `WHERE key_hash = ${this.sql.p(1)} AND state = 'in-flight' AND owner = ${this.sql.p(2)} AND expires_at > ${this.sql.p(3)}`,
       [keyHash, owner, now],
     );
     return res.affectedRows > 0;
   }
 
   async extend(key: string, owner: string, lockTtl: number): Promise<boolean> {
-    const ttlMs = normalizeTtlMs(lockTtl, "extend");
+    const ttlMs = normalizeSqlTtlMs(STORE_NAME, lockTtl, "extend");
     const now = this.now();
     const expiresAt = now + ttlMs;
-    const keyHash = hashKey(key);
+    const keyHash = hashResilienceKey(key);
 
-    const res = await this.runWrite(
+    const res = await this.sql.runWrite(
       `UPDATE ${this.table} ` +
-        `SET expires_at = ${this.p(1)}, renew_count = renew_count + 1 ` +
-        `WHERE key_hash = ${this.p(2)} AND state = 'in-flight' AND owner = ${this.p(3)} AND expires_at > ${this.p(4)}`,
+        `SET expires_at = ${this.sql.p(1)}, renew_count = renew_count + 1 ` +
+        `WHERE key_hash = ${this.sql.p(2)} AND state = 'in-flight' AND owner = ${this.sql.p(3)} AND expires_at > ${this.sql.p(4)}`,
       [expiresAt, keyHash, owner, now],
     );
     return res.affectedRows > 0;
@@ -473,8 +312,8 @@ export class SqlIdempotencyStore implements IdempotencyStore {
    * Returns the number of rows deleted.
    */
   async pruneExpired(): Promise<number> {
-    const res = await this.runWrite(
-      `DELETE FROM ${this.table} WHERE expires_at <= ${this.p(1)}`,
+    const res = await this.sql.runWrite(
+      `DELETE FROM ${this.table} WHERE expires_at <= ${this.sql.p(1)}`,
       [this.now()],
     );
     return res.affectedRows;
@@ -488,8 +327,8 @@ export class SqlIdempotencyStore implements IdempotencyStore {
     now: number,
     expiresAt: number,
   ): Promise<boolean> {
-    if (this.dialect === "mysql") {
-      const inserted = await this.runWrite(
+    if (this.sql.dialect === "mysql") {
+      const inserted = await this.sql.runWrite(
         `INSERT IGNORE INTO ${this.table} ` +
           `(key_hash, record_key, state, owner, fingerprint, response_json, expires_at, renew_count) ` +
           `VALUES (?, ?, 'in-flight', ?, ?, NULL, ?, 0)`,
@@ -498,7 +337,7 @@ export class SqlIdempotencyStore implements IdempotencyStore {
       if (inserted.affectedRows > 0) {
         return true;
       }
-      const updated = await this.runWrite(
+      const updated = await this.sql.runWrite(
         `UPDATE ${this.table} ` +
           `SET state = 'in-flight', owner = ?, fingerprint = ?, response_json = NULL, expires_at = ?, renew_count = 0 ` +
           `WHERE key_hash = ? AND expires_at <= ?`,
@@ -507,10 +346,10 @@ export class SqlIdempotencyStore implements IdempotencyStore {
       return updated.affectedRows > 0;
     }
 
-    const { rows } = await this.runQuery<{ key_hash: string }>(
+    const { rows } = await this.sql.runQuery<{ key_hash: string }>(
       `INSERT INTO ${this.table} ` +
         `(key_hash, record_key, state, owner, fingerprint, response_json, expires_at, renew_count) ` +
-        `VALUES (${this.p(1)}, ${this.p(2)}, 'in-flight', ${this.p(3)}, ${this.p(4)}, NULL, ${this.p(5)}, 0) ` +
+        `VALUES (${this.sql.p(1)}, ${this.sql.p(2)}, 'in-flight', ${this.sql.p(3)}, ${this.sql.p(4)}, NULL, ${this.sql.p(5)}, 0) ` +
         `ON CONFLICT (key_hash) DO UPDATE ` +
         `SET state = 'in-flight', ` +
         `owner = EXCLUDED.owner, ` +
@@ -518,65 +357,10 @@ export class SqlIdempotencyStore implements IdempotencyStore {
         `response_json = NULL, ` +
         `expires_at = EXCLUDED.expires_at, ` +
         `renew_count = 0 ` +
-        `WHERE ${this.table}.expires_at <= ${this.p(6)} ` +
+        `WHERE ${this.table}.expires_at <= ${this.sql.p(6)} ` +
         `RETURNING key_hash`,
       [keyHash, key, owner, fingerprint, expiresAt, now],
     );
     return rows.length > 0;
-  }
-
-  private p(index: number): string {
-    return this.dialect === "postgres" ? `$${index}` : "?";
-  }
-
-  private normalizeResult<T>(
-    raw: SqlIdempotencyQueryResult<T> | readonly T[] | void,
-  ): NormalizedQueryResult<T> {
-    if (!raw) {
-      return { rows: [], affectedRows: 0 };
-    }
-    if (Array.isArray(raw)) {
-      const meta = raw as readonly T[] & {
-        affectedRows?: number | null;
-        count?: number | null;
-      };
-      const affected =
-        [meta.affectedRows, meta.count].find(isNumber) ?? raw.length;
-      return { rows: [...raw] as T[], affectedRows: affected };
-    }
-    const obj = raw as SqlIdempotencyQueryResult<T>;
-    const rows = Array.isArray(obj.rows) ? ([...obj.rows] as T[]) : [];
-    const affected =
-      [obj.affectedRows, obj.rowCount, obj.changes, obj.count].find(isNumber) ??
-      rows.length;
-    return { rows, affectedRows: affected };
-  }
-
-  private async runQuery<T = Record<string, unknown>>(
-    sql: string,
-    params: readonly unknown[] = [],
-  ): Promise<NormalizedQueryResult<T>> {
-    const normalizedParams = params.map((v) => (v === undefined ? null : v));
-    if (this.bunSql) {
-      const res =
-        normalizedParams.length > 0
-          ? await this.bunSql.unsafe<T>(sql, normalizedParams)
-          : await this.bunSql.unsafe<T>(sql);
-      return this.normalizeResult<T>(res);
-    }
-    const res = await this.queryExecutor!.query<T>(sql, normalizedParams);
-    return this.normalizeResult<T>(res);
-  }
-
-  private async runWrite(
-    sql: string,
-    params: readonly unknown[] = [],
-  ): Promise<NormalizedQueryResult<Record<string, unknown>>> {
-    const normalizedParams = params.map((v) => (v === undefined ? null : v));
-    if (!this.bunSql && typeof this.queryExecutor?.execute === "function") {
-      const res = await this.queryExecutor.execute(sql, normalizedParams);
-      return this.normalizeResult(res);
-    }
-    return this.runQuery(sql, normalizedParams);
   }
 }

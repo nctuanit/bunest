@@ -7,9 +7,7 @@ import {
   SqlParams,
   type SqlTransactionOptions,
   type StoreReadiness,
-  toBool,
   toInt,
-  toJson,
 } from "@bunest/orm/postgres";
 import type {
   WebhookClaimRequest,
@@ -39,19 +37,25 @@ import {
   DELIVERY_COLUMNS,
   ENDPOINT_COLUMNS,
   MESSAGE_COLUMNS,
-  toDelivery,
-  toDeliveryAttempt,
   toEndpointRecord,
-  toMessage,
 } from "../utils/sql-rows.util";
 import {
-  assertDeliveryFilter,
-  DEFAULT_PAGE_SIZE,
-  endpointFailure,
-  inEndpointOrder,
-  rotateSecrets,
-  wholeMs,
-} from "../utils/store-rules.util";
+  buildDeliveryInsertRow,
+  buildDeliveryUpdateSet,
+  buildEndpointInsertValues,
+  buildEndpointUpdateSet,
+  buildMessageInsertValues,
+  buildRetryDeliveriesWhere,
+  createWebhookSqlSharedOps,
+  DELIVERIES_PER_INSERT,
+  MESSAGE_PREFIX,
+  ms,
+  toClaimedDeliveries,
+  toDeliveryStats,
+  type WebhookDeliveryStatsRow,
+  type WebhookTableNames,
+} from "../utils/sql-store.util";
+import { assertDeliveryFilter, inEndpointOrder } from "../utils/store-rules.util";
 import type { PostgresWebhookStoreOptions } from "./interfaces/postgres-webhook-store-options.interface";
 import { webhookStoreSchema } from "./migrations/index";
 
@@ -59,10 +63,6 @@ import { webhookStoreSchema } from "./migrations/index";
 const READ_COMMITTED: SqlTransactionOptions = {
   isolationLevel: "read committed",
 };
-/** Deliveries per insert: 14 parameters each, so 14,000 a statement, well within PostgreSQL's 65,535. */
-const DELIVERIES_PER_INSERT = 1_000;
-/** A claimed delivery's message, selected next to it under names of its own. */
-const MESSAGE_PREFIX = "m_";
 
 /**
  * The first-party `WebhookEndpointStore` and `WebhookDeliveryStore` on PostgreSQL, through the client the application
@@ -83,14 +83,15 @@ export class PostgresWebhookStore
 
   private readonly logger = new Logger("WebhooksModule");
   private readonly executor: SqlExecutor<"postgres">;
-  private readonly t: {
-    readonly endpoints: string;
-    readonly messages: string;
-    readonly deliveries: string;
-    readonly attempts: string;
-  };
+  private readonly t: WebhookTableNames;
   /** The schema migrated (`migrate`) or checked before the first statement: see `onModuleInit()`. */
   private readonly readiness: StoreReadiness;
+  private readonly shared: ReturnType<
+    typeof createWebhookSqlSharedOps<
+      SqlParams,
+      Pick<SqlExecutor<"postgres">, "query">
+    >
+  >;
 
   constructor(options: PostgresWebhookStoreOptions, storage?: WebhooksStorage) {
     const resolved = webhookStoreSchema.resolveOptions(options);
@@ -105,6 +106,26 @@ export class PostgresWebhookStore
     this.readiness = webhookStoreSchema.readiness({
       ...resolved,
       logger: this.logger,
+    });
+    this.shared = createWebhookSqlSharedOps<
+      SqlParams,
+      Pick<SqlExecutor<"postgres">, "query">
+    >({
+      executor: this.executor,
+      readiness: this.readiness,
+      tables: this.t,
+      createParams: () => new SqlParams(),
+      columns,
+      limitParam: (p, value) => p.int(value),
+      useSingleRowAlias: false,
+      subscribedEventTypesCondition: (p, type) =>
+        `(e.event_types @> jsonb_build_array(${p.text(type)}) OR e.event_types @> '["*"]')`,
+      selectEndpointForUpdate: (cols) =>
+        cols.map((col) => `${col}::text AS ${col}`).join(", "),
+      inTransaction: (fn) => this.executor.transaction(fn, READ_COMMITTED),
+      runWrite: async (target, sql, params) => {
+        await target.query(sql, params);
+      },
     });
     storage?.registerSource({ endpoints: this, deliveries: this });
   }
@@ -130,54 +151,26 @@ export class PostgresWebhookStore
     const p = new SqlParams();
     await this.executor.query(
       `INSERT INTO ${this.t.endpoints} (${ENDPOINT_COLUMNS.join(", ")})
-VALUES (${p.text(endpoint.id)}, ${p.text(endpoint.tenant)}, ${p.text(endpoint.url)}, ${p.json(endpoint.eventTypes)}, ${p.text(endpoint.description)},
-  ${p.bool(endpoint.enabled)}, ${p.text(endpoint.disabledReason)}, ${ms(p, endpoint.failingSince)}, ${p.json(endpoint.secrets)},
-  ${ms(p, endpoint.createdAt)}, ${ms(p, endpoint.updatedAt)})`,
+VALUES (${buildEndpointInsertValues(p, endpoint)})`,
       p.values,
     );
   }
 
-  async getEndpoint(id: string): Promise<WebhookEndpointRecord | undefined> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const [row] = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(ENDPOINT_COLUMNS)} FROM ${this.t.endpoints} WHERE id = ${p.text(id)}`,
-      p.values,
-    );
-    return row && toEndpointRecord(row);
+  getEndpoint(id: string): Promise<WebhookEndpointRecord | undefined> {
+    return this.shared.getEndpoint(id);
   }
 
-  async listEndpoints({
-    tenant,
-    limit = DEFAULT_PAGE_SIZE,
-    offset = 0,
-  }: WebhookEndpointQuery): Promise<WebhookEndpointRecord[]> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const where =
-      tenant === undefined ? "" : ` WHERE ${p.equals("e.tenant", tenant)}`;
-    const rows = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(ENDPOINT_COLUMNS, "e")} FROM ${this.t.endpoints} e${where}
-ORDER BY e.created_at DESC, e.id DESC LIMIT ${p.int(limit)} OFFSET ${p.int(offset)}`,
-      p.values,
-    );
-    return rows.map(toEndpointRecord);
+  listEndpoints(
+    query: WebhookEndpointQuery,
+  ): Promise<WebhookEndpointRecord[]> {
+    return this.shared.listEndpoints(query);
   }
 
-  async findSubscribedEndpoints(
+  findSubscribedEndpoints(
     tenant: string | null,
     type: string,
   ): Promise<WebhookEndpointRecord[]> {
-    await this.readiness.ready();
-    // Exactly this tenant: a message without one reaches only endpoints without one.
-    const p = new SqlParams();
-    const rows = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(ENDPOINT_COLUMNS, "e")} FROM ${this.t.endpoints} e
-WHERE e.enabled AND ${p.equals("e.tenant", tenant)} AND (e.event_types @> jsonb_build_array(${p.text(type)}) OR e.event_types @> '["*"]')
-ORDER BY e.created_at, e.id`,
-      p.values,
-    );
-    return rows.map(toEndpointRecord);
+    return this.shared.findSubscribedEndpoints(tenant, type);
   }
 
   async updateEndpoint(
@@ -187,25 +180,7 @@ ORDER BY e.created_at, e.id`,
   ): Promise<WebhookEndpointRecord | undefined> {
     await this.readiness.ready();
     const p = new SqlParams();
-    const set = [
-      ...(patch.url !== undefined ? [`url = ${p.text(patch.url)}`] : []),
-      ...(patch.eventTypes !== undefined
-        ? [`event_types = ${p.json(patch.eventTypes)}`]
-        : []),
-      ...(patch.description !== undefined
-        ? [`description = ${p.text(patch.description)}`]
-        : []),
-      ...(patch.enabled !== undefined
-        ? [`enabled = ${p.bool(patch.enabled)}`]
-        : []),
-      ...(patch.disabledReason !== undefined
-        ? [`disabled_reason = ${p.text(patch.disabledReason)}`]
-        : []),
-      ...(patch.failingSince !== undefined
-        ? [`failing_since = ${ms(p, patch.failingSince)}`]
-        : []),
-      `updated_at = ${ms(p, now)}`,
-    ];
+    const set = buildEndpointUpdateSet(p, patch, now);
     const [row] = await this.executor.query<Record<string, unknown>>(
       `UPDATE ${this.t.endpoints} e SET ${set.join(", ")} WHERE e.id = ${p.text(id)} RETURNING ${columns(ENDPOINT_COLUMNS, "e")}`,
       p.values,
@@ -223,81 +198,24 @@ ORDER BY e.created_at, e.id`,
     return deleted.length === 1;
   }
 
-  async addEndpointSecret(
+  addEndpointSecret(
     id: string,
     secret: WebhookEndpointSecret,
     expireOthersAt: number,
     now: number,
   ): Promise<boolean> {
-    await this.readiness.ready();
-    return this.executor.transaction(async (tx) => {
-      const p = new SqlParams();
-      const [row] = await tx.query<{ secrets: string }>(
-        `SELECT secrets::text AS secrets FROM ${this.t.endpoints} WHERE id = ${p.text(id)} FOR UPDATE`,
-        p.values,
-      );
-      if (!row) {
-        return false;
-      }
-      const secrets = rotateSecrets(
-        (toJson(row.secrets) as WebhookEndpointSecret[] | null) ?? [],
-        secret,
-        expireOthersAt,
-        now,
-      );
-      const u = new SqlParams();
-      await tx.query(
-        `UPDATE ${this.t.endpoints} SET secrets = ${u.json(secrets)} WHERE id = ${u.text(id)}`,
-        u.values,
-      );
-      return true;
-    }, READ_COMMITTED);
+    return this.shared.addEndpointSecret(id, secret, expireOthersAt, now);
   }
 
-  async recordEndpointFailure(
+  recordEndpointFailure(
     id: string,
     failure: WebhookEndpointFailure,
   ): Promise<boolean> {
-    await this.readiness.ready();
-    return this.executor.transaction(async (tx) => {
-      const p = new SqlParams();
-      const [row] = await tx.query<{
-        enabled: string;
-        failing_since: string | null;
-      }>(
-        `SELECT enabled::text AS enabled, failing_since::text AS failing_since FROM ${this.t.endpoints} WHERE id = ${p.text(id)} FOR UPDATE`,
-        p.values,
-      );
-      if (!row) {
-        return false;
-      }
-      const failingSince = toInt(row.failing_since);
-      const outcome = endpointFailure(
-        { enabled: toBool(row.enabled) ?? false, failingSince },
-        failure,
-      );
-      if (outcome.failingSince === failingSince && !outcome.disable) {
-        return false;
-      }
-      const u = new SqlParams();
-      const disable = outcome.disable
-        ? `, enabled = false, disabled_reason = ${u.text(failure.reason)}, updated_at = ${ms(u, failure.at)}`
-        : "";
-      await tx.query(
-        `UPDATE ${this.t.endpoints} SET failing_since = ${ms(u, outcome.failingSince)}${disable} WHERE id = ${u.text(id)}`,
-        u.values,
-      );
-      return outcome.disable;
-    }, READ_COMMITTED);
+    return this.shared.recordEndpointFailure(id, failure);
   }
 
-  async recordEndpointSuccess(id: string): Promise<void> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    await this.executor.query(
-      `UPDATE ${this.t.endpoints} SET failing_since = NULL WHERE id = ${p.text(id)} AND failing_since IS NOT NULL`,
-      p.values,
-    );
+  recordEndpointSuccess(id: string): Promise<void> {
+    return this.shared.recordEndpointSuccess(id);
   }
 
   // ---------------------------------------------------------------- deliveries
@@ -312,7 +230,7 @@ ORDER BY e.created_at, e.id`,
       const m = new SqlParams();
       await tx.query(
         `INSERT INTO ${this.t.messages} (${MESSAGE_COLUMNS.join(", ")})
-VALUES (${m.text(message.id)}, ${m.text(message.type)}, ${m.text(message.tenant)}, ${m.text(message.body)}, ${ms(m, message.createdAt)})
+VALUES (${buildMessageInsertValues(m, message)})
 ON CONFLICT (id) DO NOTHING`,
         m.values,
       );
@@ -325,12 +243,7 @@ ON CONFLICT (id) DO NOTHING`,
         const p = new SqlParams();
         const rows = sorted
           .slice(start, start + DELIVERIES_PER_INSERT)
-          .map(
-            (d) =>
-              `(${p.text(d.id)}, ${p.text(d.messageId)}, ${p.text(d.endpointId)}, ${p.text(d.tenant)}, ${p.text(d.type)}, ${p.text(d.status)}, ` +
-              `${p.int(d.attempts)}, ${ms(p, d.nextAttemptAt)}, ${ms(p, d.lastAttemptAt)}, ${p.int(d.lastStatusCode)}, ${p.text(storable(d.lastError))}, ` +
-              `${p.text(d.failureReason)}, ${ms(p, d.createdAt)}, ${ms(p, d.completedAt)})`,
-          );
+          .map((d) => buildDeliveryInsertRow(p, d, storable));
         const [row] = await tx.query<{ n: string }>(
           `WITH created AS (
   INSERT INTO ${this.t.deliveries} (${DELIVERY_COLUMNS.join(", ")})
@@ -377,10 +290,7 @@ FROM claimed JOIN ${this.t.messages} m ON m.id = claimed.message_id
 ORDER BY claimed.next_attempt_at, claimed.created_at, claimed.id`,
       p.values,
     );
-    return rows.map((row) => ({
-      delivery: toDelivery(row),
-      message: toMessage(row, MESSAGE_PREFIX),
-    }));
+    return toClaimedDeliveries(rows);
   }
 
   async recordDeliveryAttempt(
@@ -391,24 +301,7 @@ ORDER BY claimed.next_attempt_at, claimed.created_at, claimed.id`,
     await this.readiness.ready();
     const { attempt } = update;
     const p = new SqlParams();
-    const set = [
-      `status = ${p.text(update.status)}`,
-      `attempts = ${p.int(update.attempts)}`,
-      `next_attempt_at = ${ms(p, update.nextAttemptAt)}`,
-      `failure_reason = ${p.text(update.failureReason)}`,
-      `completed_at = ${ms(p, update.completedAt)}`,
-      "lease_owner = NULL",
-      "lease_until = NULL",
-    ];
-    if (attempt) {
-      set.push(
-        `last_attempt_at = ${ms(p, attempt.at)}`,
-        `last_status_code = ${p.int(attempt.statusCode)}`,
-        `last_error = ${p.text(storable(attempt.error))}`,
-      );
-    } else if (update.error !== undefined) {
-      set.push(`last_error = ${p.text(storable(update.error))}`);
-    }
+    const set = buildDeliveryUpdateSet(p, update, storable);
     const recorded = `UPDATE ${this.t.deliveries} SET ${set.join(", ")} WHERE id = ${p.text(id)} AND lease_owner = ${p.text(owner)} RETURNING id`;
     const statement = attempt
       ? `WITH recorded AS (
@@ -448,74 +341,20 @@ RETURNING id`,
     return released.length;
   }
 
-  async getDelivery(id: string): Promise<WebhookDelivery | undefined> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const [row] = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(DELIVERY_COLUMNS)} FROM ${this.t.deliveries} WHERE id = ${p.text(id)}`,
-      p.values,
-    );
-    return row && toDelivery(row);
+  getDelivery(id: string): Promise<WebhookDelivery | undefined> {
+    return this.shared.getDelivery(id);
   }
 
-  async getMessage(id: string): Promise<WebhookMessage | undefined> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const [row] = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(MESSAGE_COLUMNS)} FROM ${this.t.messages} WHERE id = ${p.text(id)}`,
-      p.values,
-    );
-    return row && toMessage(row);
+  getMessage(id: string): Promise<WebhookMessage | undefined> {
+    return this.shared.getMessage(id);
   }
 
-  async listDeliveries({
-    tenant,
-    endpointId,
-    messageId,
-    status,
-    type,
-    failureReason,
-    lastStatusCode,
-    limit = DEFAULT_PAGE_SIZE,
-    offset = 0,
-  }: WebhookDeliveryQuery): Promise<WebhookDelivery[]> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const where = [
-      ...(tenant !== undefined ? [p.equals("d.tenant", tenant)] : []),
-      ...(endpointId !== undefined
-        ? [`d.endpoint_id = ${p.text(endpointId)}`]
-        : []),
-      ...(messageId !== undefined
-        ? [`d.message_id = ${p.text(messageId)}`]
-        : []),
-      ...(status !== undefined ? [`d.status = ${p.text(status)}`] : []),
-      ...(type !== undefined ? [`d.type = ${p.text(type)}`] : []),
-      ...(failureReason !== undefined
-        ? [p.equals("d.failure_reason", failureReason)]
-        : []),
-      ...(lastStatusCode !== undefined
-        ? [equalsInt(p, "d.last_status_code", lastStatusCode)]
-        : []),
-    ];
-    const rows = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(DELIVERY_COLUMNS, "d")} FROM ${this.t.deliveries} d${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}
-ORDER BY d.created_at DESC, d.id DESC LIMIT ${p.int(limit)} OFFSET ${p.int(offset)}`,
-      p.values,
-    );
-    return rows.map(toDelivery);
+  listDeliveries(query: WebhookDeliveryQuery): Promise<WebhookDelivery[]> {
+    return this.shared.listDeliveries(query);
   }
 
-  async listDeliveryAttempts(
-    deliveryId: string,
-  ): Promise<WebhookDeliveryAttempt[]> {
-    await this.readiness.ready();
-    const p = new SqlParams();
-    const rows = await this.executor.query<Record<string, unknown>>(
-      `SELECT ${columns(DELIVERY_ATTEMPT_COLUMNS, "a")} FROM ${this.t.attempts} a WHERE a.delivery_id = ${p.text(deliveryId)} ORDER BY a.at, a.attempt, a.seq`,
-      p.values,
-    );
-    return rows.map(toDeliveryAttempt);
+  listDeliveryAttempts(deliveryId: string): Promise<WebhookDeliveryAttempt[]> {
+    return this.shared.listDeliveryAttempts(deliveryId);
   }
 
   async retryDeliveries(
@@ -523,37 +362,13 @@ ORDER BY d.created_at DESC, d.id DESC LIMIT ${p.int(limit)} OFFSET ${p.int(offse
     now: number,
   ): Promise<number> {
     assertDeliveryFilter(filter);
-    const {
-      ids,
-      endpointId,
-      tenant,
-      status,
-      since,
-      failureReason,
-      lastStatusCode,
-    } = filter;
-    if (ids !== undefined && ids.length === 0) {
+    if (filter.ids !== undefined && filter.ids.length === 0) {
       return 0;
     }
     await this.readiness.ready();
     const p = new SqlParams();
     const at = ms(p, now);
-    const where = [
-      ...(ids !== undefined ? [p.in("id", [...ids])] : []),
-      ...(endpointId !== undefined
-        ? [`endpoint_id = ${p.text(endpointId)}`]
-        : []),
-      ...(tenant !== undefined ? [p.equals("tenant", tenant)] : []),
-      ...(status !== undefined ? [`status = ${p.text(status)}`] : []),
-      ...(since !== undefined ? [`created_at >= ${ms(p, +since)}`] : []),
-      ...(failureReason !== undefined
-        ? [p.equals("failure_reason", failureReason)]
-        : []),
-      ...(lastStatusCode !== undefined
-        ? [equalsInt(p, "last_status_code", lastStatusCode)]
-        : []),
-      `(lease_until IS NULL OR lease_until <= ${at})`,
-    ];
+    const where = buildRetryDeliveriesWhere(p, filter, () => at);
     const [row] = await this.executor.query<{ n: string }>(
       `WITH retried AS (
   UPDATE ${this.t.deliveries}
@@ -571,13 +386,7 @@ SELECT count(*)::text AS n FROM retried`,
     await this.readiness.ready();
     const p = new SqlParams();
     const at = ms(p, now);
-    const [row] = await this.executor.query<{
-      pending: string;
-      due: string;
-      leased: string;
-      failed: string;
-      oldest_due_at: string | null;
-    }>(
+    const [row] = await this.executor.query<WebhookDeliveryStatsRow>(
       `SELECT count(*)::text AS pending,
   count(*) FILTER (WHERE d.next_attempt_at <= ${at} AND (d.lease_until IS NULL OR d.lease_until <= ${at}))::text AS due,
   count(*) FILTER (WHERE d.lease_until > ${at})::text AS leased,
@@ -587,13 +396,7 @@ FROM ${this.t.deliveries} d
 WHERE d.status = 'pending'`,
       p.values,
     );
-    return {
-      pending: toInt(row?.pending ?? null) ?? 0,
-      due: toInt(row?.due ?? null) ?? 0,
-      leased: toInt(row?.leased ?? null) ?? 0,
-      failed: toInt(row?.failed ?? null) ?? 0,
-      oldestDueAt: toInt(row?.oldest_due_at ?? null),
-    };
+    return toDeliveryStats(row);
   }
 
   async pruneDeliveries(before: number): Promise<number> {
@@ -614,16 +417,6 @@ SELECT count(*)::text AS n FROM pruned`,
       return toInt(row?.n ?? null) ?? 0;
     }, READ_COMMITTED);
   }
-}
-
-/** Epoch milliseconds as a `bigint` parameter, whole (see `wholeMs()`). */
-function ms(p: SqlParams, value: number | null): string {
-  return p.bigint(wholeMs(value));
-}
-
-/** `column = value` of an integer column, or `column IS NULL` for `null`: `p.equals()` binds text. */
-function equalsInt(p: SqlParams, column: string, value: number | null): string {
-  return value === null ? `${column} IS NULL` : `${column} = ${p.int(value)}`;
 }
 
 /**

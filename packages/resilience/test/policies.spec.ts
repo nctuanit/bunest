@@ -22,8 +22,7 @@ import {
   type ResilienceEvent,
 } from "../src/index";
 import { createColdStream } from "../src/utils/reactive.util";
-
-const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+import { delay } from "./_helpers";
 
 describe("@bunest/resilience policies", () => {
   describe("isClientError", () => {
