@@ -1,16 +1,21 @@
-import { ensureError, isString } from "@bunest/core/common";
+import { ensureError } from "@bunest/core/common";
 import type {
+  GroupConcurrencyOptions,
   Job,
   JobStatus,
   QueueCounts,
   QueueDequeueOptions,
   QueueDriver,
+  QueueRateLimiterOptions,
   ReclaimStalledResult,
 } from "../interfaces";
+import { formatError, unrefTimer } from "../queue-helpers";
 import {
   normalizeGroupConcurrency,
   normalizeRateLimiter,
   resolveGroupCap,
+  type NormalizedGroupConcurrency,
+  type NormalizedRateLimiter,
 } from "../queue-policy";
 import {
   createBunRedisQueueClient,
@@ -71,23 +76,31 @@ export interface RedisQueueDriverOptions {
   ) => void;
 }
 
-function formatError(error: Error | string): {
-  message: string;
-  stack?: string;
-} {
-  if (isString(error)) {
-    return { message: error };
-  }
-  return {
-    message: error.message || String(error),
-    stack: error.stack,
-  };
+interface RedisQueueKeys {
+  readonly jobs: string;
+  readonly idempotency: string;
+  readonly waiting: string;
+  readonly delayed: string;
+  readonly active: string;
+  readonly leases: string;
+  readonly stalled: string;
+  readonly dlq: string;
+  readonly seq: string;
+  readonly completedCount: string;
+  readonly failedCount: string;
+  readonly groupActive: string;
+  readonly groupRr: string;
+  readonly groupRrSeq: string;
+  readonly groupMap: string;
+  readonly rateLimit: string;
 }
 
-function unrefTimer(timer: ReturnType<typeof setInterval>): void {
-  if (typeof (timer as { unref?: () => void }).unref === "function") {
-    (timer as { unref: () => void }).unref();
-  }
+interface CachedDequeuePolicy {
+  rawGroup?: GroupConcurrencyOptions;
+  groupPolicy?: NormalizedGroupConcurrency;
+  overridesJson: string;
+  rawLimiter?: QueueRateLimiterOptions;
+  limiter?: NormalizedRateLimiter;
 }
 
 /**
@@ -116,6 +129,8 @@ export class RedisQueueDriver implements QueueDriver {
   ) => void;
 
   private readonly scriptShas = new Map<string, string>();
+  private readonly keyCache = new Map<string, RedisQueueKeys>();
+  private readonly dequeuePolicyCache = new Map<string, CachedDequeuePolicy>();
   private readonly knownQueues = new Set<string>();
   private readonly jobQueueIndex = new Map<string, string>();
   private readonly activeTokens = new Map<string, string>();
@@ -218,9 +233,7 @@ export class RedisQueueDriver implements QueueDriver {
         probe,
         new Promise<boolean>((resolve) => {
           timer = setTimeout(() => resolve(false), timeoutMs);
-          if (typeof (timer as { unref?: () => void }).unref === "function") {
-            (timer as { unref: () => void }).unref();
-          }
+          unrefTimer(timer);
         }),
       ]);
     } finally {
@@ -247,26 +260,104 @@ export class RedisQueueDriver implements QueueDriver {
     return this.useLua;
   }
 
-  private keys(queueName: string) {
-    const base = `${this.prefix}:${queueName}`;
-    return {
-      jobs: `${base}:jobs`,
-      idempotency: `${base}:idempotency`,
-      waiting: `${base}:waiting`,
-      delayed: `${base}:delayed`,
-      active: `${base}:active`,
-      leases: `${base}:leases`,
-      stalled: `${base}:stalled`,
-      dlq: `${base}:dlq`,
-      seq: `${base}:seq`,
-      completedCount: `${base}:completed`,
-      failedCount: `${base}:failed`,
-      groupActive: `${base}:group:active`,
-      groupRr: `${base}:group:rr`,
-      groupRrSeq: `${base}:group:rr_seq`,
-      groupMap: `${base}:group:map`,
-      rateLimit: `${base}:ratelimit`,
-    };
+  private keys(queueName: string): RedisQueueKeys {
+    let cached = this.keyCache.get(queueName);
+    if (!cached) {
+      const base = `${this.prefix}:${queueName}`;
+      cached = {
+        jobs: `${base}:jobs`,
+        idempotency: `${base}:idempotency`,
+        waiting: `${base}:waiting`,
+        delayed: `${base}:delayed`,
+        active: `${base}:active`,
+        leases: `${base}:leases`,
+        stalled: `${base}:stalled`,
+        dlq: `${base}:dlq`,
+        seq: `${base}:seq`,
+        completedCount: `${base}:completed`,
+        failedCount: `${base}:failed`,
+        groupActive: `${base}:group:active`,
+        groupRr: `${base}:group:rr`,
+        groupRrSeq: `${base}:group:rr_seq`,
+        groupMap: `${base}:group:map`,
+        rateLimit: `${base}:ratelimit`,
+      };
+      this.keyCache.set(queueName, cached);
+    }
+    return cached;
+  }
+
+  private resolveDequeuePolicy(
+    queueName: string,
+    options: QueueDequeueOptions | undefined,
+  ):
+    | {
+        readonly groupPolicy?: NormalizedGroupConcurrency;
+        readonly overridesJson: string;
+        readonly limiter?: NormalizedRateLimiter;
+      }
+    | undefined {
+    if (
+      options === undefined ||
+      (options.groupConcurrency === undefined && options.limiter === undefined)
+    ) {
+      return undefined;
+    }
+    let entry = this.dequeuePolicyCache.get(queueName);
+    if (!entry) {
+      entry = { overridesJson: "{}" };
+      this.dequeuePolicyCache.set(queueName, entry);
+    }
+
+    const rawGroup = options.groupConcurrency;
+    const rawLimiter = options.limiter;
+    const groupCacheable =
+      rawGroup === undefined ||
+      typeof rawGroup === "number" ||
+      (Object.isFrozen(rawGroup) &&
+        (rawGroup.overrides === undefined ||
+          Object.isFrozen(rawGroup.overrides)));
+    const limiterCacheable =
+      rawLimiter === undefined || Object.isFrozen(rawLimiter);
+
+    if (
+      groupCacheable &&
+      limiterCacheable &&
+      rawGroup === entry.rawGroup &&
+      rawLimiter === entry.rawLimiter
+    ) {
+      return entry;
+    }
+
+    const groupPolicy =
+      groupCacheable && rawGroup === entry.rawGroup
+        ? entry.groupPolicy
+        : normalizeGroupConcurrency(rawGroup);
+    const overridesJson =
+      groupCacheable && rawGroup === entry.rawGroup
+        ? entry.overridesJson
+        : groupPolicy && Object.keys(groupPolicy.overrides).length > 0
+          ? JSON.stringify(groupPolicy.overrides)
+          : "{}";
+    const limiter =
+      limiterCacheable && rawLimiter === entry.rawLimiter
+        ? entry.limiter
+        : normalizeRateLimiter(rawLimiter);
+
+    if (groupCacheable) {
+      entry.groupPolicy = groupPolicy;
+      entry.overridesJson = overridesJson;
+      entry.rawGroup = rawGroup;
+    }
+    if (limiterCacheable) {
+      entry.limiter = limiter;
+      entry.rawLimiter = rawLimiter;
+    }
+
+    if (groupCacheable && limiterCacheable) {
+      return entry;
+    }
+    return { groupPolicy, overridesJson, limiter };
   }
 
   private trackQueue(queueName: string): void {
@@ -459,8 +550,9 @@ export class RedisQueueDriver implements QueueDriver {
   ): Promise<Job<TData, TResult> | null> {
     this.trackQueue(queueName);
     const k = this.keys(queueName);
-    const groupPolicy = normalizeGroupConcurrency(options?.groupConcurrency);
-    const limiter = normalizeRateLimiter(options?.limiter);
+    const policy = this.resolveDequeuePolicy(queueName, options);
+    const groupPolicy = policy?.groupPolicy;
+    const limiter = policy?.limiter;
 
     if (this.useLua) {
       const leaseToken = crypto.randomUUID();
@@ -484,10 +576,7 @@ export class RedisQueueDriver implements QueueDriver {
         return job;
       }
 
-      const overridesJson =
-        groupPolicy && Object.keys(groupPolicy.overrides).length > 0
-          ? JSON.stringify(groupPolicy.overrides)
-          : "{}";
+      const overridesJson = policy?.overridesJson ?? "{}";
       const res = await this.runLua(
         LUA_DEQUEUE_FAIR_JOB,
         [
@@ -654,7 +743,7 @@ export class RedisQueueDriver implements QueueDriver {
     now: number = Date.now(),
     options?: QueueDequeueOptions,
   ): Promise<number | null> {
-    const limiter = normalizeRateLimiter(options?.limiter);
+    const limiter = this.resolveDequeuePolicy(queueName, options)?.limiter;
     if (!limiter) {
       return null;
     }
@@ -1097,7 +1186,19 @@ export class RedisQueueDriver implements QueueDriver {
   ): Promise<Job<TData, TResult>[]> {
     const k = this.keys(queueName);
     const ids = await this.redis.lrange(k.dlq, 0, -1);
+    if (ids.length === 0) {
+      return [];
+    }
     const jobs: Job<TData, TResult>[] = [];
+    if (typeof this.redis.hmget === "function") {
+      const raws = await this.redis.hmget(k.jobs, ...ids);
+      for (const raw of raws) {
+        if (typeof raw === "string" && raw.length > 0) {
+          jobs.push(this.parseJob<TData, TResult>(raw));
+        }
+      }
+      return jobs;
+    }
     for (const id of ids) {
       const job = await this.getJob<TData, TResult>(queueName, id);
       if (job) {
@@ -1183,10 +1284,28 @@ export class RedisQueueDriver implements QueueDriver {
           idSet.add(id);
         }
       }
-      for (const id of idSet) {
-        const job = await this.getJob<TData, TResult>(queueName, id);
-        if (job && (wantAll || job.status === status)) {
-          jobs.push(job);
+      if (idSet.size > 0) {
+        if (typeof this.redis.hmget === "function") {
+          const raws = await this.redis.hmget(k.jobs, ...idSet);
+          for (const raw of raws) {
+            if (typeof raw === "string" && raw.length > 0) {
+              try {
+                const job = this.parseJob<TData, TResult>(raw);
+                if (wantAll || job.status === status) {
+                  jobs.push(job);
+                }
+              } catch {
+                // Skip malformed entries
+              }
+            }
+          }
+        } else {
+          for (const id of idSet) {
+            const job = await this.getJob<TData, TResult>(queueName, id);
+            if (job && (wantAll || job.status === status)) {
+              jobs.push(job);
+            }
+          }
         }
       }
     }
@@ -1232,8 +1351,47 @@ export class RedisQueueDriver implements QueueDriver {
 
   async getNextDelayedTimestamp(queueName: string): Promise<number | null> {
     const k = this.keys(queueName);
-    const ids = await this.redis.zrange(k.delayed, 0, 0);
-    const firstId = ids[0];
+    const res =
+      typeof this.redis.zrangeWithScores === "function"
+        ? await this.redis.zrangeWithScores(k.delayed, 0, 0)
+        : await (
+            this.redis.zrange as (
+              key: string,
+              start: number,
+              stop: number,
+              withScores?: string,
+            ) => Promise<unknown[]>
+          )(k.delayed, 0, 0, "WITHSCORES");
+
+    if (!Array.isArray(res) || res.length === 0) {
+      return null;
+    }
+
+    // Handle RESP3 nested [[member, score]] or RESP2 flat [member, score]
+    if (Array.isArray(res[0])) {
+      const pair = res[0] as unknown[];
+      if (pair.length >= 2) {
+        const score = Number(pair[1]);
+        if (Number.isFinite(score)) {
+          return score;
+        }
+      }
+      const firstId = typeof pair[0] === "string" ? pair[0] : undefined;
+      if (!firstId) {
+        return null;
+      }
+      const job = await this.getJob(queueName, firstId);
+      return job?.processAfter ?? null;
+    }
+
+    if (res.length >= 2) {
+      const score = Number(res[1]);
+      if (Number.isFinite(score)) {
+        return score;
+      }
+    }
+
+    const firstId = typeof res[0] === "string" ? res[0] : undefined;
     if (!firstId) {
       return null;
     }
@@ -1254,6 +1412,8 @@ export class RedisQueueDriver implements QueueDriver {
     this.jobQueueIndex.clear();
     this.knownQueues.clear();
     this.scriptShas.clear();
+    this.keyCache.clear();
+    this.dequeuePolicyCache.clear();
 
     if (typeof this.redis.quit === "function") {
       await this.redis.quit();

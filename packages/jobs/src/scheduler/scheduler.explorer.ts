@@ -17,6 +17,7 @@ import {
   isObject,
   isServerlessEnvironment,
 } from "@bunest/core/common";
+import { discoverClsService } from "../queues/queue-helpers";
 import { SCHEDULE_MODULE_OPTIONS } from "./constants";
 import { CronJob } from "./cron/cron-job";
 import {
@@ -30,32 +31,6 @@ import {
   type SchedulerLockDriver,
 } from "./scheduler-lock";
 import { SchedulerRegistry } from "./scheduler.registry";
-
-function isClsServiceLikeInstance(
-  value: unknown,
-  token?: unknown,
-): value is ClsServiceLike {
-  if (!isObject(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  if (
-    typeof candidate.isActive !== "function" ||
-    typeof candidate.get !== "function" ||
-    typeof candidate.run !== "function"
-  ) {
-    return false;
-  }
-  if (
-    typeof candidate.getId === "function" &&
-    typeof candidate.set === "function" &&
-    typeof candidate.runWith === "function" &&
-    typeof candidate.runChild === "function"
-  ) {
-    return true;
-  }
-  return typeof token === "function" && token.name === "ClsService";
-}
 
 /**
  * Discovers `@Cron()`, `@Interval()`, and `@Timeout()` methods across all
@@ -418,17 +393,11 @@ export class SchedulerExplorer
     if (this.discoveredClsService !== undefined) {
       return this.discoveredClsService;
     }
-    const discovery = this.resolveDiscoveryService();
-    if (!discovery) {
-      return undefined;
+    const found = discoverClsService(this.resolveDiscoveryService());
+    if (found) {
+      this.discoveredClsService = found;
     }
-    for (const wrapper of discovery.getProviders()) {
-      if (isClsServiceLikeInstance(wrapper.instance, wrapper.token)) {
-        this.discoveredClsService = wrapper.instance;
-        return wrapper.instance;
-      }
-    }
-    return undefined;
+    return found;
   }
 
   private resolveDiscoveryService(): DiscoveryService | undefined {

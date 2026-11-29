@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { Injectable } from "@bunest/core";
 import { Test } from "@bunest/testing";
+import { waitUntil } from "../_helpers";
 import {
   InjectQueue,
   JobTimeoutError,
@@ -178,18 +179,6 @@ class MockRedisQueueClient implements RedisQueueClientLike {
   async quit(): Promise<void> {
     this.quitCalled = true;
   }
-}
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 2000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
 }
 
 describe("Queue & MemoryQueueDriver", () => {
@@ -634,5 +623,293 @@ describe("Queue & MemoryQueueDriver", () => {
 
     await q.close();
     await driver.close();
+  });
+
+  it("handles high-volume MemoryQueueDriver heap scheduling, delayed min-heap stale entries, DLQ Set dedup, and rate-limit ring compaction", async () => {
+    const driver = new MemoryQueueDriver();
+    const baseNow = Date.now();
+
+    // 1. Mixed priorities + FIFO tie-breaking across 1,000 jobs
+    for (let i = 0; i < 1_000; i += 1) {
+      await driver.enqueue("heap-q", {
+        id: `j-${i}`,
+        queueName: "heap-q",
+        name: "work",
+        data: i,
+        priority: i % 5,
+        maxAttempts: 1,
+        attemptsMade: 0,
+        status: "waiting",
+        removeOnComplete: true,
+        createdAt: baseNow,
+        processAfter: baseNow,
+        stacktrace: [],
+      });
+    }
+
+    let prevPriority = Infinity;
+    let prevIndexWithinPriority = -1;
+    let popped = 0;
+    while (true) {
+      const job = await driver.dequeue<number>("heap-q", baseNow);
+      if (!job) break;
+      popped += 1;
+      if (job.priority !== prevPriority) {
+        expect(job.priority).toBeLessThan(prevPriority);
+        prevPriority = job.priority;
+        prevIndexWithinPriority = -1;
+      }
+      expect(job.data).toBeGreaterThan(prevIndexWithinPriority);
+      prevIndexWithinPriority = job.data;
+    }
+    expect(popped).toBe(1_000);
+
+    // 2. Delayed min-heap: earliest timestamp + stale entry cleanup when earliest moved to DLQ
+    const future = baseNow + 60_000;
+    await driver.enqueue("delayed-q", {
+      id: "d-late",
+      queueName: "delayed-q",
+      name: "w",
+      data: 2,
+      priority: 0,
+      maxAttempts: 1,
+      attemptsMade: 0,
+      status: "delayed",
+      removeOnComplete: false,
+      createdAt: baseNow,
+      processAfter: future + 5_000,
+      stacktrace: [],
+    });
+    await driver.enqueue("delayed-q", {
+      id: "d-early",
+      queueName: "delayed-q",
+      name: "w",
+      data: 1,
+      priority: 0,
+      maxAttempts: 1,
+      attemptsMade: 0,
+      status: "delayed",
+      removeOnComplete: false,
+      createdAt: baseNow,
+      processAfter: future + 1_000,
+      stacktrace: [],
+    });
+
+    expect(await driver.getNextDelayedTimestamp("delayed-q")).toBe(future + 1_000);
+    // Moving d-early to DLQ lazily invalidates it; next timestamp advances to d-late
+    await driver.moveToDeadLetter("delayed-q", "d-early", "cancelled");
+    await driver.moveToDeadLetter("delayed-q", "d-early", "duplicate");
+    expect((await driver.getDeadLetterJobs("delayed-q")).map((j) => j.id)).toEqual(["d-early"]);
+    expect(await driver.getNextDelayedTimestamp("delayed-q")).toBe(future + 5_000);
+    expect((await driver.getCounts("delayed-q")).delayed).toBe(1);
+
+    // 3. Rate-limit ring-buffer compaction across >150 slides
+    const limiterOpts = { limiter: { max: 2, durationMs: 100 } } as const;
+    for (let i = 0; i < 160; i += 1) {
+      await driver.enqueue("rl-q", {
+        id: `rl-${i}`,
+        queueName: "rl-q",
+        name: "w",
+        data: i,
+        priority: 0,
+        maxAttempts: 1,
+        attemptsMade: 0,
+        status: "waiting",
+        removeOnComplete: true,
+        createdAt: baseNow,
+        processAfter: baseNow,
+        stacktrace: [],
+      });
+    }
+    let rlNow = baseNow;
+    let dequeuedRl = 0;
+    for (let step = 0; step < 80; step += 1) {
+      expect(await driver.dequeue("rl-q", rlNow, limiterOpts)).not.toBeNull();
+      expect(await driver.dequeue("rl-q", rlNow, limiterOpts)).not.toBeNull();
+      expect(await driver.dequeue("rl-q", rlNow, limiterOpts)).toBeNull();
+      expect(
+        await driver.getNextRateLimitTimestamp("rl-q", rlNow, limiterOpts),
+      ).toBe(rlNow + 100);
+      dequeuedRl += 2;
+      rlNow += 101;
+    }
+    expect(dequeuedRl).toBe(160);
+
+    driver.close();
+  });
+
+  it("RedisQueueDriver avoids extra RTTs via zrangeWithScores and batches getDeadLetterJobs via hmget when available", async () => {
+    const base = new MockRedisQueueClient();
+    let hgetCalls = 0;
+    let hmgetCalls = 0;
+    let zrangeWithScoresCalls = 0;
+
+    const batchClient: RedisQueueClientLike = {
+      hset: (k, f, v) => base.hset(k, f, v),
+      hget: (k, f) => {
+        hgetCalls += 1;
+        return base.hget(k, f);
+      },
+      hmget: async (k, ...fields) => {
+        hmgetCalls += 1;
+        return Promise.all(fields.map((f) => base.hget(k, f)));
+      },
+      hdel: (k, ...fields) => base.hdel(k, ...fields),
+      zadd: (k, s, m) => base.zadd(k, s, m),
+      zrange: (k, a, b) => base.zrange(k, a, b),
+      zrangeWithScores: async (k, start, stop) => {
+        zrangeWithScoresCalls += 1;
+        const members = await base.zrange(k, start, stop);
+        const out: string[] = [];
+        for (const id of members) {
+          const raw = await base.hget(k.replace(":delayed", ":jobs"), id);
+          const parsed = raw ? (JSON.parse(raw) as Job) : undefined;
+          out.push(id, String(parsed?.processAfter ?? 0));
+        }
+        return out;
+      },
+      zrangebyscore: (k, min, max) => base.zrangebyscore(k, min, max),
+      zrem: (k, ...m) => base.zrem(k, ...m),
+      zcard: (k) => base.zcard(k),
+      sadd: (k, ...m) => base.sadd(k, ...m),
+      srem: (k, ...m) => base.srem(k, ...m),
+      scard: (k) => base.scard(k),
+      rpush: (k, ...v) => base.rpush(k, ...v),
+      lrange: (k, a, b) => base.lrange(k, a, b),
+      lrem: (k, c, v) => base.lrem(k, c, v),
+      llen: (k) => base.llen(k),
+      incr: (k) => base.incr(k),
+      get: (k) => base.get(k),
+      quit: () => base.quit(),
+    };
+
+    const driver = new RedisQueueDriver(batchClient, { prefix: "batchq" });
+    const future = Date.now() + 30_000;
+    await driver.enqueue("jobs", {
+      id: "delayed-1",
+      queueName: "jobs",
+      name: "w",
+      data: 1,
+      priority: 0,
+      maxAttempts: 1,
+      attemptsMade: 0,
+      status: "delayed",
+      removeOnComplete: false,
+      createdAt: Date.now(),
+      processAfter: future,
+      stacktrace: [],
+    });
+
+    hgetCalls = 0;
+    const nextTs = await driver.getNextDelayedTimestamp("jobs");
+    expect(nextTs).toBe(future);
+    expect(zrangeWithScoresCalls).toBe(1);
+    expect(hgetCalls).toBe(0);
+
+    // Move 3 jobs to DLQ and verify getDeadLetterJobs uses a single hmget batch
+    for (let i = 0; i < 3; i += 1) {
+      await driver.enqueue("jobs", {
+        id: `dlq-${i}`,
+        queueName: "jobs",
+        name: "w",
+        data: i,
+        priority: 0,
+        maxAttempts: 1,
+        attemptsMade: 0,
+        status: "waiting",
+        removeOnComplete: false,
+        createdAt: Date.now(),
+        processAfter: Date.now(),
+        stacktrace: [],
+      });
+      await driver.moveToDeadLetter("jobs", `dlq-${i}`, "boom");
+    }
+
+    hgetCalls = 0;
+    hmgetCalls = 0;
+    const dlq = await driver.getDeadLetterJobs("jobs");
+    expect(dlq.map((j) => j.id)).toEqual(["dlq-0", "dlq-1", "dlq-2"]);
+    expect(hmgetCalls).toBe(1);
+    expect(hgetCalls).toBe(0);
+
+    await driver.close();
+  });
+
+  it("does not poison policy cache on invalid options and respects in-place mutations on mutable option objects", async () => {
+    const now = Date.now();
+    const drivers = [
+      { name: "memory", driver: new MemoryQueueDriver() },
+      {
+        name: "redis",
+        driver: new RedisQueueDriver(new MockRedisQueueClient(), {
+          prefix: "polcache",
+        }),
+      },
+    ];
+
+    for (const { driver } of drivers) {
+      // Seed valid frozen cache first
+      const validFrozen = {
+        limiter: Object.freeze({ max: 1, durationMs: 1_000 }),
+        groupConcurrency: Object.freeze({
+          maxPerGroup: 1,
+          overrides: Object.freeze({ vip: 2 }),
+        }),
+      };
+      await driver.dequeue("q", now, validFrozen);
+
+      // Invalid frozen limiter/groupConcurrency must throw EVERY time (no cache poisoning)
+      const badLimiter = Object.freeze({ max: 0, durationMs: 100 });
+      await expect(
+        driver.dequeue("q", now, { limiter: badLimiter }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        driver.dequeue("q", now, { limiter: badLimiter }),
+      ).rejects.toThrow(RangeError);
+
+      const badGroup = Object.freeze({ maxPerGroup: 0 });
+      await expect(
+        driver.dequeue("q", now, { groupConcurrency: badGroup }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        driver.dequeue("q", now, { groupConcurrency: badGroup }),
+      ).rejects.toThrow(RangeError);
+
+      // Mutable limiter object mutated in place must immediately take effect (no stale cache)
+      for (let i = 0; i < 3; i += 1) {
+        await driver.enqueue("mut-q", {
+          id: `m-${i}`,
+          queueName: "mut-q",
+          name: "w",
+          data: i,
+          priority: 0,
+          maxAttempts: 1,
+          attemptsMade: 0,
+          status: "waiting",
+          removeOnComplete: true,
+          createdAt: now,
+          processAfter: now,
+          stacktrace: [],
+        });
+      }
+      const mutableLimiter = { max: 1, durationMs: 10_000 };
+      expect(
+        await driver.dequeue("mut-q", now, { limiter: mutableLimiter }),
+      ).not.toBeNull();
+      expect(
+        await driver.dequeue("mut-q", now, { limiter: mutableLimiter }),
+      ).toBeNull();
+
+      // Increase max in-place on the same plain object -> must allow a 2nd dequeue immediately
+      mutableLimiter.max = 2;
+      expect(
+        await driver.dequeue("mut-q", now, { limiter: mutableLimiter }),
+      ).not.toBeNull();
+      expect(
+        await driver.dequeue("mut-q", now, { limiter: mutableLimiter }),
+      ).toBeNull();
+
+      await driver.close();
+    }
   });
 });

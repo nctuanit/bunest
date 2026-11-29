@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { waitUntil } from "../_helpers";
 import {
   LUA_ACK_JOB,
   LUA_DEQUEUE_JOB,
@@ -14,18 +15,6 @@ import {
   type QueueDriver,
   type RedisQueueClientLike,
 } from "../../src/queues/index";
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 2000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
-}
 
 class FaultyDriverWrapper implements QueueDriver {
   public dequeueFailuresRemaining = 0;

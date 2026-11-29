@@ -8,7 +8,6 @@ import {
   Optional,
   REQUEST,
   Scope,
-  type ClsServiceLike,
   type DynamicModule,
   type InstanceWrapper,
   type ModuleExport,
@@ -17,11 +16,7 @@ import {
   type OnModuleInit,
   type Provider,
 } from "@bunest/core";
-import {
-  isFunction,
-  isObject,
-  isServerlessEnvironment,
-} from "@bunest/core/common";
+import { isServerlessEnvironment } from "@bunest/core/common";
 import { MemoryQueueDriver } from "./drivers/memory.driver";
 import { QueueEvents, QueueEventsHost } from "./hosts/queue-events-host.class";
 import { WorkerHost } from "./hosts/worker-host.class";
@@ -45,6 +40,13 @@ import type {
 } from "./interfaces";
 import { Queue } from "./queue";
 import {
+  bindQueueToQueueEvents,
+  createQueueWorkerHandle,
+  discoverClsService,
+  getAllLoadedWrappers,
+  resolveWrapperMetatype,
+} from "./queue-helpers";
+import {
   JOB_REF,
   QUEUE_DRIVER,
   QUEUE_EVENTS_LISTENER_METADATA,
@@ -57,227 +59,6 @@ import {
   getQueueOptionsToken,
   getQueueToken,
 } from "./tokens";
-
-function collectMergedClassArray<T>(key: symbol, target: Function): T[] {
-  const chain: Function[] = [];
-  let cursor: Function | null = target;
-  while (cursor && cursor !== Function.prototype && cursor !== Object) {
-    chain.push(cursor);
-    const parent = Object.getPrototypeOf(cursor);
-    cursor = typeof parent === "function" ? parent : null;
-  }
-  chain.reverse();
-
-  const merged: T[] = [];
-  for (const ctor of chain) {
-    const own = MetadataRegistry.getOwn<readonly T[]>(key, ctor);
-    if (own) {
-      merged.push(...own);
-    }
-  }
-  return merged;
-}
-
-function getAllLoadedWrappers(
-  discoveryService: DiscoveryService | undefined,
-): InstanceWrapper[] {
-  if (!discoveryService) {
-    return [];
-  }
-  const seen = new Set<InstanceWrapper>();
-  const wrappers: InstanceWrapper[] = [];
-  for (const wrapper of [
-    ...discoveryService.getProviders(),
-    ...discoveryService.getControllers(),
-  ]) {
-    if (!seen.has(wrapper)) {
-      seen.add(wrapper);
-      wrappers.push(wrapper);
-    }
-  }
-  return wrappers;
-}
-
-function isClsServiceLikeInstance(
-  value: unknown,
-  token?: unknown,
-): value is ClsServiceLike {
-  if (!isObject(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  if (
-    typeof candidate.isActive !== "function" ||
-    typeof candidate.get !== "function" ||
-    typeof candidate.run !== "function"
-  ) {
-    return false;
-  }
-  if (
-    typeof candidate.getId === "function" &&
-    typeof candidate.set === "function" &&
-    typeof candidate.runWith === "function" &&
-    typeof candidate.runChild === "function"
-  ) {
-    return true;
-  }
-  return typeof token === "function" && token.name === "ClsService";
-}
-
-function discoverClsService(
-  discoveryService: DiscoveryService | undefined,
-): ClsServiceLike | undefined {
-  if (!discoveryService) {
-    return undefined;
-  }
-  for (const wrapper of discoveryService.getProviders()) {
-    if (isClsServiceLikeInstance(wrapper.instance, wrapper.token)) {
-      return wrapper.instance;
-    }
-  }
-  return undefined;
-}
-
-function resolveWrapperMetatype(
-  wrapper: InstanceWrapper,
-): Function | undefined {
-  if (isObject(wrapper.instance)) {
-    const ctor = (wrapper.instance as { constructor?: unknown }).constructor;
-    if (isFunction(ctor)) {
-      return ctor;
-    }
-  }
-  return isFunction(wrapper.metatype) ? wrapper.metatype : undefined;
-}
-
-function extractFailedReason(job: Job<any, any>, err: unknown): string {
-  return err instanceof Error
-    ? err.message
-    : (job.failedReason ?? String(err ?? ""));
-}
-
-function createQueueWorkerHandle(
-  queue: Queue<any, any>,
-): BullMQWorkerLike<any, any> {
-  return {
-    name: queue.name,
-    on(event: string, listener: (...args: any[]) => void) {
-      queue.on(event, listener);
-      return this;
-    },
-    off(event: string, listener: (...args: any[]) => void) {
-      queue.off(event, listener);
-      return this;
-    },
-    async pause() {
-      queue.pause();
-    },
-    resume() {
-      queue.resume();
-    },
-    async waitUntilReady() {
-      return;
-    },
-    async close() {
-      await queue.close();
-    },
-  };
-}
-
-function bindQueueToQueueEvents(
-  queue: Queue<any, any>,
-  queueEvents: QueueEvents,
-): () => void {
-  let eventSeq = 0;
-  const nextId = () => `${Date.now()}-${++eventSeq}`;
-  const unbinders: Array<() => void> = [];
-
-  unbinders.push(
-    queue.on("added", (job) => {
-      queueEvents.emit("added", { jobId: job.id, name: job.name }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("delayed", (job, delay) => {
-      queueEvents.emit(
-        "delayed",
-        {
-          jobId: job.id,
-          delay: typeof delay === "number" ? delay : job.processAfter,
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("active", (job) => {
-      queueEvents.emit("active", { jobId: job.id, prev: "waiting" }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("completed", (job, result) => {
-      queueEvents.emit(
-        "completed",
-        {
-          jobId: job.id,
-          returnvalue: result ?? job.returnValue,
-          prev: "active",
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("failed", (job, err) => {
-      queueEvents.emit(
-        "failed",
-        {
-          jobId: job.id,
-          failedReason: extractFailedReason(job, err),
-          prev: "active",
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("stalled", (job) => {
-      queueEvents.emit("stalled", { jobId: job.id }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("dead-letter", (job, err) => {
-      queueEvents.emit(
-        "dead-letter",
-        { jobId: job.id, failedReason: extractFailedReason(job, err) },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("paused", () => {
-      queueEvents.emit("paused", {}, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("resumed", () => {
-      queueEvents.emit("resumed", {}, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("drained", () => {
-      queueEvents.emit("drained", nextId());
-    }),
-  );
-
-  const cleanup = () => {
-    for (const unbind of unbinders.splice(0)) {
-      unbind();
-    }
-  };
-  queueEvents._trackUnbinder(cleanup);
-  return cleanup;
-}
 
 /**
  * Central registry tracking active `Queue` and `FlowProducer` instances for
@@ -469,7 +250,7 @@ export class QueueExplorer
       wrapper.scope === Scope.REQUEST ||
       processorMeta.scope === Scope.REQUEST;
 
-    const processMetas = collectMergedClassArray<ProcessMethodMetadata>(
+    const processMetas = MetadataRegistry.getMergedClassArray<ProcessMethodMetadata>(
       QUEUE_PROCESS_METADATA,
       ctor,
     );
@@ -532,7 +313,7 @@ export class QueueExplorer
     }
 
     // Legacy @OnQueueEvent on @Processor
-    const eventMetas = collectMergedClassArray<QueueEventMetadata>(
+    const eventMetas = MetadataRegistry.getMergedClassArray<QueueEventMetadata>(
       QUEUE_EVENT_METADATA,
       ctor,
     );
@@ -551,7 +332,7 @@ export class QueueExplorer
     }
 
     // BullMQ v5/v6 @OnWorkerEvent on @Processor
-    const workerEventMetas = collectMergedClassArray<WorkerEventMetadata>(
+    const workerEventMetas = MetadataRegistry.getMergedClassArray<WorkerEventMetadata>(
       QUEUE_WORKER_EVENT_METADATA,
       ctor,
     );
@@ -651,7 +432,7 @@ export class QueueExplorer
       this.attachedUnbinders.push(unbind);
     }
 
-    const eventMetas = collectMergedClassArray<QueueEventMetadata>(
+    const eventMetas = MetadataRegistry.getMergedClassArray<QueueEventMetadata>(
       QUEUE_EVENT_METADATA,
       ctor,
     );

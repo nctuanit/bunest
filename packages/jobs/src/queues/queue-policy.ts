@@ -31,10 +31,10 @@ export function normalizeGroupConcurrency(
         `Queue groupConcurrency must be a positive finite number >= 1, received ${String(input)}.`,
       );
     }
-    return {
+    return Object.freeze({
       maxPerGroup: Math.floor(input),
       overrides: Object.freeze({}),
-    };
+    });
   }
 
   if (
@@ -63,10 +63,10 @@ export function normalizeGroupConcurrency(
     }
   }
 
-  return {
+  return Object.freeze({
     maxPerGroup: Math.floor(input.maxPerGroup),
     overrides: Object.freeze(overrides),
-  };
+  });
 }
 
 /**
@@ -113,8 +113,8 @@ export function normalizeRateLimiter(
     );
   }
 
-  return {
+  return Object.freeze({
     max: Math.floor(max),
     durationMs: Math.floor(durationMs),
-  };
+  });
 }

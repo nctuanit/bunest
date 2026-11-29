@@ -8,6 +8,7 @@ import {
   type ClsContextCarrier,
   type ClsServiceLike,
 } from "@bunest/core";
+import { BinaryHeap } from "../queues/binary-heap";
 import {
   WorkerAbortedException,
   WorkerPoolSaturatedException,
@@ -64,6 +65,15 @@ interface QueuedTask {
   readonly resolve: (value: any) => void;
   readonly reject: (err: Error) => void;
   abortCleanup?: () => void;
+  heapIndex: number;
+}
+
+function isQueuedTaskBefore(a: QueuedTask, b: QueuedTask): boolean {
+  return a.priority > b.priority || (a.priority === b.priority && a.seq < b.seq);
+}
+
+function setQueuedTaskHeapIndex(task: QueuedTask, index: number): void {
+  task.heapIndex = index;
 }
 
 let sharedFallbackClsService: ClsService | undefined;
@@ -109,7 +119,11 @@ export class WorkerPool implements WorkerPoolLike {
   private readonly clsPropagator: ClsContextPropagator;
 
   private readonly slots = new Set<WorkerSlot>();
-  private readonly queue: QueuedTask[] = [];
+  private readonly startingSlots = new Set<WorkerSlot>();
+  private readonly queue = new BinaryHeap<QueuedTask>(
+    isQueuedTaskBefore,
+    setQueuedTaskHeapIndex,
+  );
   private readonly drainWaiters: Array<() => void> = [];
 
   private workerSeq = 0;
@@ -274,20 +288,22 @@ export class WorkerPool implements WorkerPoolLike {
       );
     }
 
-    if (this.queue.length >= this.maxQueueSize) {
+    if (this.queue.size >= this.maxQueueSize) {
       const satErr = new WorkerPoolSaturatedException(
         this.name,
         this.maxQueueSize,
       );
-      this.emitDispatch({
-        phase: "error",
-        pool: this.name,
-        task: taskName,
-        taskId: `${this.name}-sat-${this.taskSeq + 1}`,
-        status: "saturated",
-        traceparent: getAmbientTraceparent(),
-        error: satErr,
-      });
+      if (dispatchChannel.hasSubscribers) {
+        this.emitDispatch({
+          phase: "error",
+          pool: this.name,
+          task: taskName,
+          taskId: `${this.name}-sat-${this.taskSeq + 1}`,
+          status: "saturated",
+          traceparent: getAmbientTraceparent(),
+          error: satErr,
+        });
+      }
       throw satErr;
     }
 
@@ -319,27 +335,31 @@ export class WorkerPool implements WorkerPoolLike {
         contract,
         resolve,
         reject,
+        heapIndex: -1,
       };
 
       if (entry.signal) {
         const onQueuedAbort = () => {
-          const idx = this.queue.indexOf(entry);
-          if (idx !== -1) {
-            this.queue.splice(idx, 1);
+          if (entry.heapIndex !== -1) {
+            this.queue.removeAt(entry.heapIndex);
             entry.abortCleanup?.();
             this.cancelledTasks += 1;
             const err = new WorkerAbortedException(entry.signal?.reason);
-            this.emitDispatch({
-              phase: "error",
-              pool: this.name,
-              task: entry.taskName,
-              taskId: entry.id,
-              queueWaitMs: Math.round((performance.now() - entry.enqueuedAt) * 100) / 100,
-              durationMs: 0,
-              status: "aborted",
-              traceparent: entry.traceparent,
-              error: err,
-            });
+            if (dispatchChannel.hasSubscribers) {
+              this.emitDispatch({
+                phase: "error",
+                pool: this.name,
+                task: entry.taskName,
+                taskId: entry.id,
+                queueWaitMs:
+                  Math.round((performance.now() - entry.enqueuedAt) * 100) /
+                  100,
+                durationMs: 0,
+                status: "aborted",
+                traceparent: entry.traceparent,
+                error: err,
+              });
+            }
             reject(err);
             this.checkDrained();
           }
@@ -412,7 +432,7 @@ export class WorkerPool implements WorkerPoolLike {
    * Waits until all currently queued and in-flight tasks have settled.
    */
   drain(): Promise<void> {
-    if (this.queue.length === 0 && this.inFlightCount === 0) {
+    if (this.queue.size === 0 && this.inFlightCount === 0) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
@@ -450,7 +470,7 @@ export class WorkerPool implements WorkerPoolLike {
         );
       } else {
         // Wait for queued + in-flight tasks up to timeoutMs before tearing down slots
-        if (this.queue.length > 0 || this.inFlightCount > 0) {
+        if (this.queue.size > 0 || this.inFlightCount > 0) {
           let drainTimer: ReturnType<typeof setTimeout> | undefined;
           await Promise.race([
             this.drain(),
@@ -463,7 +483,7 @@ export class WorkerPool implements WorkerPoolLike {
             clearTimeout(drainTimer);
           }
         }
-        if (this.queue.length > 0) {
+        if (this.queue.size > 0) {
           this.rejectQueuedTasks(
             new WorkerTerminatedException(
               `Worker pool "${this.name}" closed before queued tasks could start.`,
@@ -483,6 +503,7 @@ export class WorkerPool implements WorkerPoolLike {
         ),
       );
       this.slots.clear();
+      this.startingSlots.clear();
       this.checkDrained();
 
       try {
@@ -518,7 +539,7 @@ export class WorkerPool implements WorkerPoolLike {
       idleWorkers,
       startingWorkers,
       totalWorkers: this.slots.size,
-      queuedTasks: this.queue.length,
+      queuedTasks: this.queue.size,
       maxQueueSize: this.maxQueueSize,
       completedTasks: this.completedTasks,
       failedTasks: this.failedTasks,
@@ -596,32 +617,21 @@ export class WorkerPool implements WorkerPoolLike {
   }
 
   private enqueueTask(entry: QueuedTask): void {
-    if (
-      this.queue.length === 0 ||
-      this.queue[this.queue.length - 1]!.priority >= entry.priority
-    ) {
-      this.queue.push(entry);
-      return;
-    }
-    let idx = this.queue.length - 1;
-    while (idx > 0 && this.queue[idx - 1]!.priority < entry.priority) {
-      idx -= 1;
-    }
-    this.queue.splice(idx, 0, entry);
+    this.queue.push(entry);
   }
 
   private pump(): void {
-    if (this.queue.length === 0) {
+    if (this.queue.size === 0) {
       return;
     }
 
     // 1. Dispatch to already-idle slots first
     for (const slot of this.slots) {
-      if (this.queue.length === 0) {
+      if (this.queue.size === 0) {
         return;
       }
       if (slot.state === "idle") {
-        const next = this.queue.shift()!;
+        const next = this.queue.pop()!;
         this.dispatchToSlot(slot, next);
       }
     }
@@ -629,9 +639,9 @@ export class WorkerPool implements WorkerPoolLike {
     // 2. Scale up new slots while queue still has waiting tasks
     while (
       !this.closed &&
-      this.queue.length > 0 &&
+      this.queue.size > 0 &&
       this.slots.size < this.maxThreads &&
-      this.countStartingSlots() < this.queue.length
+      this.startingSlots.size < this.queue.size
     ) {
       try {
         this.spawnSlot();
@@ -645,23 +655,17 @@ export class WorkerPool implements WorkerPoolLike {
     }
   }
 
-  private countStartingSlots(): number {
-    let count = 0;
-    for (const slot of this.slots) {
-      if (slot.state === "starting") count += 1;
-    }
-    return count;
-  }
-
   private spawnSlot(): WorkerSlot {
     const workerId = `${this.name}-w${++this.workerSeq}`;
     this.workersSpawned += 1;
 
-    this.emitLifecycle({
-      event: "spawn",
-      pool: this.name,
-      workerId,
-    });
+    if (lifecycleChannel.hasSubscribers) {
+      this.emitLifecycle({
+        event: "spawn",
+        pool: this.name,
+        workerId,
+      });
+    }
 
     const slot = new WorkerSlot(
       {
@@ -681,12 +685,15 @@ export class WorkerPool implements WorkerPoolLike {
       },
       {
         onReady: (readySlot) => {
+          this.startingSlots.delete(readySlot);
           this.consecutiveCrashes = 0;
-          this.emitLifecycle({
-            event: "ready",
-            pool: this.name,
-            workerId: readySlot.workerId,
-          });
+          if (lifecycleChannel.hasSubscribers) {
+            this.emitLifecycle({
+              event: "ready",
+              pool: this.name,
+              workerId: readySlot.workerId,
+            });
+          }
           this.pump();
         },
         onIdle: (idleSlot) => {
@@ -701,17 +708,20 @@ export class WorkerPool implements WorkerPoolLike {
         },
         onCrash: (crashedSlot, err, exitCode) => {
           this.slots.delete(crashedSlot);
+          this.startingSlots.delete(crashedSlot);
           this.workersCrashed += 1;
           this.consecutiveCrashes += 1;
 
-          this.emitLifecycle({
-            event: "crash",
-            pool: this.name,
-            workerId: crashedSlot.workerId,
-            exitCode,
-            tasksExecuted: crashedSlot.tasksExecuted,
-            error: err,
-          });
+          if (lifecycleChannel.hasSubscribers) {
+            this.emitLifecycle({
+              event: "crash",
+              pool: this.name,
+              workerId: crashedSlot.workerId,
+              exitCode,
+              tasksExecuted: crashedSlot.tasksExecuted,
+              error: err,
+            });
+          }
 
           if (this.closed) {
             return;
@@ -727,7 +737,7 @@ export class WorkerPool implements WorkerPoolLike {
             return;
           }
 
-          if (this.queue.length > 0) {
+          if (this.queue.size > 0) {
             this.pump();
           } else if (this.slots.size < this.minThreads) {
             try {
@@ -739,19 +749,27 @@ export class WorkerPool implements WorkerPoolLike {
         },
         onClose: (closedSlot, exitCode) => {
           this.slots.delete(closedSlot);
-          this.emitLifecycle({
-            event: "close",
-            pool: this.name,
-            workerId: closedSlot.workerId,
-            exitCode,
-            tasksExecuted: closedSlot.tasksExecuted,
-          });
+          this.startingSlots.delete(closedSlot);
+          if (lifecycleChannel.hasSubscribers) {
+            this.emitLifecycle({
+              event: "close",
+              pool: this.name,
+              workerId: closedSlot.workerId,
+              exitCode,
+              tasksExecuted: closedSlot.tasksExecuted,
+            });
+          }
           this.checkDrained();
         },
       },
     );
 
-    this.slots.add(slot);
+    if (slot.state !== "closed") {
+      this.slots.add(slot);
+      if (slot.state === "starting") {
+        this.startingSlots.add(slot);
+      }
+    }
     return slot;
   }
 
@@ -767,18 +785,21 @@ export class WorkerPool implements WorkerPoolLike {
     }
 
     const startedAt = performance.now();
-    const queueWaitMs = Math.round((startedAt - entry.enqueuedAt) * 100) / 100;
     this.inFlightCount += 1;
 
-    this.emitDispatch({
-      phase: "start",
-      pool: this.name,
-      task: entry.taskName,
-      taskId: entry.id,
-      workerId: slot.workerId,
-      queueWaitMs,
-      traceparent: entry.traceparent,
-    });
+    if (dispatchChannel.hasSubscribers) {
+      const queueWaitMs =
+        Math.round((startedAt - entry.enqueuedAt) * 100) / 100;
+      this.emitDispatch({
+        phase: "start",
+        pool: this.name,
+        task: entry.taskName,
+        taskId: entry.id,
+        workerId: slot.workerId,
+        queueWaitMs,
+        traceparent: entry.traceparent,
+      });
+    }
 
     let settled = false;
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -811,39 +832,50 @@ export class WorkerPool implements WorkerPoolLike {
       settled = true;
       cleanupTimers();
       this.inFlightCount = Math.max(0, this.inFlightCount - 1);
-      const durationMs = Math.round((performance.now() - startedAt) * 100) / 100;
 
       if (outcome.ok) {
         this.completedTasks += 1;
-        this.emitDispatch({
-          phase: "end",
-          pool: this.name,
-          task: entry.taskName,
-          taskId: entry.id,
-          workerId: slot.workerId,
-          queueWaitMs,
-          durationMs,
-          status: "completed",
-          traceparent: entry.traceparent,
-        });
+        if (dispatchChannel.hasSubscribers) {
+          const queueWaitMs =
+            Math.round((startedAt - entry.enqueuedAt) * 100) / 100;
+          const durationMs =
+            Math.round((performance.now() - startedAt) * 100) / 100;
+          this.emitDispatch({
+            phase: "end",
+            pool: this.name,
+            task: entry.taskName,
+            taskId: entry.id,
+            workerId: slot.workerId,
+            queueWaitMs,
+            durationMs,
+            status: "completed",
+            traceparent: entry.traceparent,
+          });
+        }
         entry.resolve(outcome.value);
       } else {
         if (outcome.status === "timeout") this.timedOutTasks += 1;
         else if (outcome.status === "aborted") this.cancelledTasks += 1;
         else this.failedTasks += 1;
 
-        this.emitDispatch({
-          phase: "error",
-          pool: this.name,
-          task: entry.taskName,
-          taskId: entry.id,
-          workerId: slot.workerId,
-          queueWaitMs,
-          durationMs,
-          status: outcome.status,
-          traceparent: entry.traceparent,
-          error: outcome.err,
-        });
+        if (dispatchChannel.hasSubscribers) {
+          const queueWaitMs =
+            Math.round((startedAt - entry.enqueuedAt) * 100) / 100;
+          const durationMs =
+            Math.round((performance.now() - startedAt) * 100) / 100;
+          this.emitDispatch({
+            phase: "error",
+            pool: this.name,
+            task: entry.taskName,
+            taskId: entry.id,
+            workerId: slot.workerId,
+            queueWaitMs,
+            durationMs,
+            status: outcome.status,
+            traceparent: entry.traceparent,
+            error: outcome.err,
+          });
+        }
         entry.reject(outcome.err);
       }
       this.checkDrained();
@@ -954,19 +986,25 @@ export class WorkerPool implements WorkerPoolLike {
   private recycleSlot(slot: WorkerSlot): void {
     if (!this.slots.has(slot)) return;
     this.slots.delete(slot);
+    this.startingSlots.delete(slot);
     this.workersRecycled += 1;
 
-    this.emitLifecycle({
-      event: "recycle",
-      pool: this.name,
-      workerId: slot.workerId,
-      tasksExecuted: slot.tasksExecuted,
-    });
+    if (lifecycleChannel.hasSubscribers) {
+      this.emitLifecycle({
+        event: "recycle",
+        pool: this.name,
+        workerId: slot.workerId,
+        tasksExecuted: slot.tasksExecuted,
+      });
+    }
 
     void slot.close({ reason: "maxTasksPerWorker reached" });
-    if (!this.closed && (this.queue.length > 0 || this.slots.size < this.minThreads)) {
+    if (
+      !this.closed &&
+      (this.queue.size > 0 || this.slots.size < this.minThreads)
+    ) {
       this.pump();
-      if (this.queue.length === 0 && this.slots.size < this.minThreads) {
+      if (this.queue.size === 0 && this.slots.size < this.minThreads) {
         try {
           this.spawnSlot();
         } catch {
@@ -985,19 +1023,22 @@ export class WorkerPool implements WorkerPoolLike {
       }
       if (slot.state === "idle" && now - slot.lastUsedAt >= this.idleTimeoutMs) {
         this.slots.delete(slot);
-        this.emitLifecycle({
-          event: "evict",
-          pool: this.name,
-          workerId: slot.workerId,
-          tasksExecuted: slot.tasksExecuted,
-        });
+        this.startingSlots.delete(slot);
+        if (lifecycleChannel.hasSubscribers) {
+          this.emitLifecycle({
+            event: "evict",
+            pool: this.name,
+            workerId: slot.workerId,
+            tasksExecuted: slot.tasksExecuted,
+          });
+        }
         void slot.close({ reason: "idle timeout" });
       }
     }
   }
 
   private rejectQueuedTasks(err: Error): void {
-    for (const queued of this.queue.splice(0)) {
+    for (const queued of this.queue.drain()) {
       queued.abortCleanup?.();
       this.failedTasks += 1;
       queued.reject(err);
@@ -1006,7 +1047,7 @@ export class WorkerPool implements WorkerPoolLike {
   }
 
   private checkDrained(): void {
-    if (this.queue.length === 0 && this.inFlightCount === 0) {
+    if (this.queue.size === 0 && this.inFlightCount === 0) {
       for (const resolve of this.drainWaiters.splice(0)) {
         resolve();
       }

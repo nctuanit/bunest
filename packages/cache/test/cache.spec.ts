@@ -32,7 +32,7 @@ import {
  * Minimal in-memory mock implementing `RedisClientLike` (including PX TTLs,
  * SCAN cursor batching, SADD/SMEMBERS tag sets, and quit tracking).
  */
-function createMockRedisClient() {
+function createMockRedisClient(now: () => number = Date.now) {
   const data = new Map<string, { value: string; expiresAt?: number }>();
   const sets = new Map<string, Set<string>>();
   let closed = false;
@@ -40,7 +40,7 @@ function createMockRedisClient() {
   const isAlive = (key: string): boolean => {
     const item = data.get(key);
     if (!item) return false;
-    if (item.expiresAt !== undefined && Date.now() >= item.expiresAt) {
+    if (item.expiresAt !== undefined && now() >= item.expiresAt) {
       data.delete(key);
       return false;
     }
@@ -74,7 +74,7 @@ function createMockRedisClient() {
     async set(key: string, value: string, ...args: unknown[]): Promise<string> {
       let expiresAt: number | undefined;
       if (args[0] === "PX" && typeof args[1] === "number") {
-        expiresAt = Date.now() + args[1];
+        expiresAt = now() + args[1];
       }
       data.set(key, { value, expiresAt });
       return "OK";
@@ -94,7 +94,7 @@ function createMockRedisClient() {
       if (!isAlive(key)) return -2;
       const item = data.get(key);
       if (!item || item.expiresAt === undefined) return -1;
-      return Math.max(0, item.expiresAt - Date.now());
+      return Math.max(0, item.expiresAt - now());
     },
     async mget(...keys: string[]): Promise<Array<string | null>> {
       return keys.map((k) =>
@@ -216,6 +216,53 @@ describe("@bunest/cache", () => {
 
       store.close();
     });
+
+    it("maintains O(1) eviction at maxItems capacity without scanning all entries", () => {
+      let currentTime = 1_000;
+      const store = new MemoryCacheStore({
+        maxItems: 5_000,
+        cleanupIntervalMs: 0,
+        now: () => currentTime,
+      });
+
+      for (let i = 0; i < 5_000; i += 1) {
+        store.set(`k:${i}`, i, 60_000);
+      }
+      expect(store.size).toBe(5_000);
+
+      // 2,000 writes at full capacity must stay strictly bounded and O(1)
+      const start = performance.now();
+      for (let i = 0; i < 2_000; i += 1) {
+        store.set(`hot:${i}`, i, 60_000);
+      }
+      const elapsedMs = performance.now() - start;
+
+      expect(store.size).toBe(5_000);
+      expect(store.has("k:0")).toBe(false);
+      expect(store.has("k:1999")).toBe(false);
+      expect(store.has("k:2000")).toBe(true);
+      expect(store.get("hot:1999")).toBe(1999);
+      // Generous upper bound that fails immediately on O(N*M) full-map scans
+      expect(elapsedMs).toBeLessThan(250);
+
+      // Expired head entries are evicted ahead of live entries when clock advances
+      const small = new MemoryCacheStore({
+        maxItems: 2,
+        cleanupIntervalMs: 0,
+        now: () => currentTime,
+      });
+      small.set("short", 1, 50);
+      small.set("long", 2, 500);
+      small.get("short"); // move "short" after "long" (long is LRU, short is expired)
+      currentTime += 100;
+      small.set("fresh", 3, 500);
+      expect(small.has("short")).toBe(false);
+      expect(small.get("long")).toBe(2);
+      expect(small.get("fresh")).toBe(3);
+
+      store.close();
+      small.close();
+    });
   });
 
   describe("CacheService.wrap() single-flight stampede deduplication", () => {
@@ -223,20 +270,28 @@ describe("@bunest/cache", () => {
       const store = new MemoryCacheStore({ cleanupIntervalMs: 0 });
       const service = new CacheService(store);
       let factoryCalls = 0;
+      let releaseFactory!: () => void;
+      const factoryGate = new Promise<void>((resolve) => {
+        releaseFactory = resolve;
+      });
 
-      const results = await Promise.all(
+      const pending = Promise.all(
         Array.from({ length: 10 }, () =>
           service.wrap(
             "expensive:key",
             async () => {
               factoryCalls += 1;
-              await Bun.sleep(25);
+              await factoryGate;
               return { computed: true, call: factoryCalls };
             },
             5000,
           ),
         ),
       );
+      await Promise.resolve();
+      expect(factoryCalls).toBe(1);
+      releaseFactory();
+      const results = await pending;
 
       expect(factoryCalls).toBe(1);
       for (const r of results) {
@@ -278,11 +333,46 @@ describe("@bunest/cache", () => {
 
       await service.onApplicationShutdown();
     });
+
+    it("skips store.ttl() on L1 wrap() hits when refreshThreshold is not configured", async () => {
+      let ttlCalls = 0;
+      const base = new MemoryCacheStore({ cleanupIntervalMs: 0 });
+      const instrumented = {
+        get: <T>(key: string) => base.get<T>(key),
+        set: <T>(key: string, value: T, opts?: number | { ttlMs?: number; ttl?: number; tags?: readonly string[] }) =>
+          base.set(key, value, opts),
+        del: (key: string) => base.del(key),
+        has: (key: string) => base.has(key),
+        reset: () => base.reset(),
+        ttl: (key: string) => {
+          ttlCalls += 1;
+          return base.ttl(key);
+        },
+        close: () => base.close(),
+      };
+
+      const service = new CacheService(instrumented);
+      await service.wrap("hot-key", () => "v1", 5_000);
+      expect(await service.wrap("hot-key", () => "v2", 5_000)).toBe("v1");
+      expect(ttlCalls).toBe(0);
+
+      // Configuring refreshThreshold opts into TTL inspection on hit
+      expect(
+        await service.wrap("hot-key", () => "v3", {
+          ttl: 5_000,
+          refreshThreshold: 1_000,
+        }),
+      ).toBe("v1");
+      expect(ttlCalls).toBe(1);
+
+      await service.disconnect();
+    });
   });
 
   describe("RedisCacheStore with mock RedisClientLike", () => {
     it("supports keyPrefix, JSON serialization, PX TTL, SCAN deleteByPrefix, tag invalidation, and close()", async () => {
-      const mock = createMockRedisClient();
+      let currentTime = 10_000;
+      const mock = createMockRedisClient(() => currentTime);
       const store = new RedisCacheStore({
         client: mock.client,
         keyPrefix: "app:",
@@ -322,10 +412,10 @@ describe("@bunest/cache", () => {
       expect(await store.has("user:3")).toBe(false);
       expect(await store.has("other:1")).toBe(true);
 
-      // Short PX TTL expires
+      // Short PX TTL expires deterministically via injectable clock
       await store.set("ephemeral", "bye", 20);
       expect(await store.get("ephemeral")).toBe("bye");
-      await Bun.sleep(35);
+      currentTime += 25;
       expect(await store.get("ephemeral")).toBeUndefined();
 
       await store.close();
@@ -554,13 +644,20 @@ describe("@bunest/cache", () => {
         }
       }
 
+      let currentTime = 50_000;
+      const clockStore = new MemoryCacheStore({
+        maxItems: 100,
+        cleanupIntervalMs: 0,
+        now: () => currentTime,
+      });
+
       @Module({
         imports: [
           CacheModule.registerAsync({
             isGlobal: true,
             useFactory: async () => {
-              await Bun.sleep(1);
-              return { ttlMs: 5000, maxItems: 100, cleanupIntervalMs: 0 };
+              await Promise.resolve();
+              return { store: clockStore, ttlMs: 5000 };
             },
           }),
         ],
@@ -605,7 +702,7 @@ describe("@bunest/cache", () => {
           new Request("http://localhost/catalog/flash"),
         );
         expect(await f2.json()).toEqual({ call: 1 });
-        await Bun.sleep(45);
+        currentTime += 35;
         const f3 = await app.fetch(
           new Request("http://localhost/catalog/flash"),
         );
@@ -723,10 +820,17 @@ describe("@bunest/cache", () => {
         ) {}
       }
 
+      let currentTime = 100_000;
+      const clockStore = new MemoryCacheStore({
+        cleanupIntervalMs: 0,
+        now: () => currentTime,
+      });
+
       @Module({
         imports: [
           CacheModule.register({
             isGlobal: true,
+            store: clockStore,
             ttl: 45,
             namespace: "ns1",
             cacheId: "cache-alpha",
@@ -766,11 +870,9 @@ describe("@bunest/cache", () => {
         expect(await consumer.byService.keys()).toEqual(["greeting"]);
 
         const rem = await consumer.byToken.ttl("greeting");
-        expect(rem).not.toBeNull();
-        expect(rem!).toBeGreaterThan(0);
-        expect(rem!).toBeLessThanOrEqual(45);
+        expect(rem).toBe(45);
 
-        await Bun.sleep(60);
+        currentTime += 50;
         expect(await consumer.byToken.get("greeting")).toBeUndefined();
         expect(await consumer.byToken.ttl("greeting")).toBeNull();
 
@@ -831,7 +933,14 @@ describe("@bunest/cache", () => {
       });
 
       const refreshed: Array<{ key: string; value: unknown }> = [];
-      cache.on("refresh", (payload) => refreshed.push(payload));
+      let resolveRefresh!: () => void;
+      const refreshCompleted = new Promise<void>((resolve) => {
+        resolveRefresh = resolve;
+      });
+      cache.on("refresh", (payload) => {
+        refreshed.push(payload);
+        resolveRefresh();
+      });
 
       // Write populates both L1 and L2; deleting L1 reads through L2 and backfills L1
       await cache.set("item", "from-both", 200);
@@ -869,7 +978,7 @@ describe("@bunest/cache", () => {
       );
       // Immediately serves stale v1 while refreshing in background
       expect(staleServed).toBe("v1");
-      await Bun.sleep(10);
+      await refreshCompleted;
 
       expect(refreshed).toEqual([{ key: "swr", value: "v2" }]);
       expect(l1.get("swr")).toBe("v2");
@@ -883,12 +992,15 @@ describe("@bunest/cache", () => {
     it("supports dynamic @CacheTTL(CacheTTLFactory), async @CacheKey(CacheKeyFactory), extraProviders, and subclassable CacheInterceptor hooks", async () => {
       let dynamicCalls = 0;
       let subclassCalls = 0;
+      let isCacheableCalls = 0;
+      let currentTime = 200_000;
       const EXTRA_TOKEN = Symbol("EXTRA_CACHE_PROVIDER");
 
       class CustomCacheInterceptor extends CacheInterceptor {
         protected override isRequestCacheable(
           context: ExecutionContext,
         ): boolean {
+          isCacheableCalls += 1;
           const req = context.switchToHttp().getRequest<Request>();
           if (req.headers.get("x-skip-cache") === "1") {
             return false;
@@ -924,7 +1036,14 @@ describe("@bunest/cache", () => {
       @Injectable()
       class MyCacheConfig implements CacheOptionsFactory {
         createCacheOptions() {
-          return { ttl: 5000, cleanupIntervalMs: 0 };
+          return {
+            store: new MemoryCacheStore({
+              cleanupIntervalMs: 0,
+              now: () => currentTime,
+            }),
+            ttl: 5000,
+            cleanupIntervalMs: 0,
+          };
         }
       }
 
@@ -944,22 +1063,25 @@ describe("@bunest/cache", () => {
       try {
         expect(app.get(EXTRA_TOKEN)).toBe("extra-ready");
 
-        // Dynamic @CacheTTL(fn) returns 25ms for tier=short -> expires quickly
+        // Dynamic @CacheTTL(fn) returns 25ms for tier=short -> expires deterministically
         const s1 = await app.fetch(
           new Request("http://localhost/dyn-cache/adaptive?tier=short"),
         );
         expect(await s1.json()).toEqual({ call: 1 });
+        expect(isCacheableCalls).toBe(1);
         const s2 = await app.fetch(
           new Request("http://localhost/dyn-cache/adaptive?tier=short"),
         );
         expect(s2.headers.get("x-cache")).toBe("HIT");
         expect(await s2.json()).toEqual({ call: 1 });
+        expect(isCacheableCalls).toBe(2);
 
-        await Bun.sleep(45);
+        currentTime += 30;
         const s3 = await app.fetch(
           new Request("http://localhost/dyn-cache/adaptive?tier=short"),
         );
         expect(await s3.json()).toEqual({ call: 2 });
+        expect(isCacheableCalls).toBe(3);
 
         // Custom subclassed CacheInterceptor hook skips cache when x-skip-cache: 1
         const h1 = await app.fetch(
@@ -974,6 +1096,7 @@ describe("@bunest/cache", () => {
         );
         expect(await h1.json()).toEqual({ call: 1 });
         expect(await h2.json()).toEqual({ call: 2 });
+        expect(isCacheableCalls).toBe(5);
       } finally {
         await app.close();
       }

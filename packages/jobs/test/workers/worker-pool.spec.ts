@@ -591,13 +591,21 @@ describe("@bunest/jobs/workers — Bun Runtime Workers", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     const exited = await Promise.race([
       proc.exited,
-      Bun.sleep(5_000).then(() => {
-        proc.kill();
-        return -1;
+      new Promise<number>((resolve) => {
+        timeoutTimer = setTimeout(() => {
+          proc.kill();
+          resolve(-1);
+        }, 3_000);
+        timeoutTimer.unref?.();
       }),
-    ]);
+    ]).finally(() => {
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+      }
+    });
     expect(exited).toBe(0);
   });
 

@@ -1,9 +1,14 @@
 import type {
   CacheMsetTuple,
-  CacheSetOptions,
   CacheStore,
   CacheTtlOrOptions,
 } from "../interfaces/cache.interface";
+
+/**
+ * Maximum number of oldest entries inspected for expiry on capacity eviction
+ * so `set()` stays strictly O(1) even when `maxItems` is very large.
+ */
+const EVICT_EXPIRED_PROBE_LIMIT = 4;
 
 export interface MemoryCacheStoreOptions {
   /**
@@ -35,16 +40,7 @@ export interface MemoryCacheStoreOptions {
 interface CacheEntry {
   value: unknown;
   expiresAt?: number;
-  tags: ReadonlySet<string>;
-}
-
-function normalizeSetOptions(
-  ttlMsOrOptions?: CacheTtlOrOptions,
-): CacheSetOptions {
-  if (typeof ttlMsOrOptions === "number") {
-    return { ttlMs: ttlMsOrOptions };
-  }
-  return ttlMsOrOptions ?? {};
+  tags?: ReadonlySet<string>;
 }
 
 /**
@@ -57,6 +53,8 @@ export class MemoryCacheStore implements CacheStore {
   private readonly maxItems: number;
   private readonly defaultTtlMs: number;
   private readonly now: () => number;
+  private expiringCount = 0;
+  private minExpiresAt = Infinity;
   private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(options: MemoryCacheStoreOptions = {}) {
@@ -69,7 +67,7 @@ export class MemoryCacheStore implements CacheStore {
 
     this.maxItems = maxItems;
     this.defaultTtlMs = options.defaultTtlMs ?? options.ttl ?? 0;
-    this.now = options.now ?? (() => Date.now());
+    this.now = options.now ?? Date.now;
 
     const cleanupIntervalMs = options.cleanupIntervalMs ?? 60_000;
     if (cleanupIntervalMs > 0) {
@@ -91,7 +89,7 @@ export class MemoryCacheStore implements CacheStore {
       return undefined;
     }
 
-    if (this.isExpired(entry)) {
+    if (entry.expiresAt !== undefined && this.now() >= entry.expiresAt) {
       this.deleteEntry(key, entry);
       return undefined;
     }
@@ -107,14 +105,15 @@ export class MemoryCacheStore implements CacheStore {
     if (!entry) {
       return null;
     }
-    if (this.isExpired(entry)) {
-      this.deleteEntry(key, entry);
-      return null;
-    }
     if (entry.expiresAt === undefined) {
       return null;
     }
-    return Math.max(0, entry.expiresAt - this.now());
+    const now = this.now();
+    if (now >= entry.expiresAt) {
+      this.deleteEntry(key, entry);
+      return null;
+    }
+    return entry.expiresAt - now;
   }
 
   set<T>(
@@ -122,8 +121,18 @@ export class MemoryCacheStore implements CacheStore {
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
   ): void {
-    const opts = normalizeSetOptions(ttlMsOrOptions);
-    const effectiveTtl = opts.ttlMs ?? opts.ttl ?? this.defaultTtlMs;
+    let effectiveTtl: number;
+    let rawTags: readonly string[] | undefined;
+
+    if (ttlMsOrOptions === undefined) {
+      effectiveTtl = this.defaultTtlMs;
+    } else if (typeof ttlMsOrOptions === "number") {
+      effectiveTtl = ttlMsOrOptions;
+    } else {
+      effectiveTtl =
+        ttlMsOrOptions.ttlMs ?? ttlMsOrOptions.ttl ?? this.defaultTtlMs;
+      rawTags = ttlMsOrOptions.tags;
+    }
 
     const existing = this.entries.get(key);
     if (existing) {
@@ -134,31 +143,69 @@ export class MemoryCacheStore implements CacheStore {
       return;
     }
 
-    const expiresAt = effectiveTtl > 0 ? this.now() + effectiveTtl : undefined;
-    const tags = new Set(opts.tags ?? []);
-    const entry: CacheEntry = { value, expiresAt, tags };
+    let now: number | undefined;
+    let expiresAt: number | undefined;
+    if (effectiveTtl > 0) {
+      now = this.now();
+      expiresAt = now + effectiveTtl;
+      this.expiringCount += 1;
+      if (expiresAt < this.minExpiresAt) {
+        this.minExpiresAt = expiresAt;
+      }
+    }
+
+    let tags: ReadonlySet<string> | undefined;
+    if (rawTags !== undefined && rawTags.length > 0) {
+      const tagSet = new Set(rawTags);
+      tags = tagSet;
+      for (const tag of tagSet) {
+        let bucket = this.tagIndex.get(tag);
+        if (!bucket) {
+          bucket = new Set<string>();
+          this.tagIndex.set(tag, bucket);
+        }
+        bucket.add(key);
+      }
+    }
+
+    const entry: CacheEntry =
+      tags !== undefined
+        ? { value, expiresAt, tags }
+        : { value, expiresAt };
 
     this.entries.set(key, entry);
-    for (const tag of tags) {
-      let bucket = this.tagIndex.get(tag);
-      if (!bucket) {
-        bucket = new Set<string>();
-        this.tagIndex.set(tag, bucket);
-      }
-      bucket.add(key);
-    }
 
-    // Evict expired first, then least-recently-used entries if over capacity
+    // O(1) capacity enforcement: probe a bounded head window for expired entries
+    // only when at least one entry may have expired, then evict LRU head.
     if (this.entries.size > this.maxItems) {
-      this.pruneExpired();
-    }
-    while (this.entries.size > this.maxItems) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey === undefined) {
-        break;
+      if (this.expiringCount > 0) {
+        const checkNow = now ?? this.now();
+        if (checkNow >= this.minExpiresAt) {
+          let inspected = 0;
+          for (const [candidateKey, candidateEntry] of this.entries) {
+            if (
+              candidateEntry.expiresAt !== undefined &&
+              checkNow >= candidateEntry.expiresAt
+            ) {
+              this.deleteEntry(candidateKey, candidateEntry);
+              if (this.entries.size <= this.maxItems) {
+                break;
+              }
+            }
+            inspected += 1;
+            if (inspected >= EVICT_EXPIRED_PROBE_LIMIT) {
+              break;
+            }
+          }
+        }
       }
-      const oldestEntry = this.entries.get(oldestKey);
-      if (oldestEntry) {
+
+      while (this.entries.size > this.maxItems) {
+        const oldest = this.entries.entries().next();
+        if (oldest.done) {
+          break;
+        }
+        const [oldestKey, oldestEntry] = oldest.value;
         this.deleteEntry(oldestKey, oldestEntry);
       }
     }
@@ -178,7 +225,7 @@ export class MemoryCacheStore implements CacheStore {
     if (!entry) {
       return false;
     }
-    if (this.isExpired(entry)) {
+    if (entry.expiresAt !== undefined && this.now() >= entry.expiresAt) {
       this.deleteEntry(key, entry);
       return false;
     }
@@ -188,6 +235,8 @@ export class MemoryCacheStore implements CacheStore {
   reset(): void {
     this.entries.clear();
     this.tagIndex.clear();
+    this.expiringCount = 0;
+    this.minExpiresAt = Infinity;
   }
 
   keys(prefix?: string): string[] {
@@ -243,14 +292,26 @@ export class MemoryCacheStore implements CacheStore {
   }
 
   pruneExpired(): number {
-    let pruned = 0;
+    if (this.expiringCount === 0) {
+      return 0;
+    }
     const now = this.now();
-    for (const [key, entry] of this.entries.entries()) {
-      if (entry.expiresAt !== undefined && now >= entry.expiresAt) {
-        this.deleteEntry(key, entry);
-        pruned += 1;
+    if (now < this.minExpiresAt) {
+      return 0;
+    }
+    let pruned = 0;
+    let nextMin = Infinity;
+    for (const [key, entry] of this.entries) {
+      if (entry.expiresAt !== undefined) {
+        if (now >= entry.expiresAt) {
+          this.deleteEntry(key, entry);
+          pruned += 1;
+        } else if (entry.expiresAt < nextMin) {
+          nextMin = entry.expiresAt;
+        }
       }
     }
+    this.minExpiresAt = nextMin;
     return pruned;
   }
 
@@ -265,18 +326,22 @@ export class MemoryCacheStore implements CacheStore {
     this.close();
   }
 
-  private isExpired(entry: CacheEntry): boolean {
-    return entry.expiresAt !== undefined && this.now() >= entry.expiresAt;
-  }
-
   private deleteEntry(key: string, entry: CacheEntry): void {
     this.entries.delete(key);
-    for (const tag of entry.tags) {
-      const bucket = this.tagIndex.get(tag);
-      if (bucket) {
-        bucket.delete(key);
-        if (bucket.size === 0) {
-          this.tagIndex.delete(tag);
+    if (entry.expiresAt !== undefined) {
+      this.expiringCount -= 1;
+      if (this.expiringCount === 0) {
+        this.minExpiresAt = Infinity;
+      }
+    }
+    if (entry.tags !== undefined) {
+      for (const tag of entry.tags) {
+        const bucket = this.tagIndex.get(tag);
+        if (bucket) {
+          bucket.delete(key);
+          if (bucket.size === 0) {
+            this.tagIndex.delete(tag);
+          }
         }
       }
     }

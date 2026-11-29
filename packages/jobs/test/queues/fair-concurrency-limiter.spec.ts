@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { BunestFactory, Module } from "@bunest/core";
+import { waitUntil } from "../_helpers";
 import {
   LUA_ACK_JOB,
   LUA_DEQUEUE_FAIR_JOB,
@@ -746,18 +747,6 @@ class FairLuaMockRedisClient implements RedisQueueClientLike {
 
     throw new Error(`Unexpected Lua script: ${script.slice(0, 60)}`);
   }
-}
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 5000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
 }
 
 describe("Tenant-Aware Fair groupConcurrency & Enforced Rate Limiter", () => {

@@ -15,6 +15,7 @@ import {
 import { isJobContract, type JobContract } from "./job-contract";
 import { calculateBackoffDelay } from "./backoff";
 import { MemoryQueueDriver } from "./drivers/memory.driver";
+import { unrefTimer } from "./queue-helpers";
 import type {
   BullMQQueueEventName,
   BulkJobInput,
@@ -134,12 +135,6 @@ export class JobTimeoutError extends Error {
   }
 }
 
-function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  if (typeof (timer as { unref?: () => void }).unref === "function") {
-    (timer as { unref: () => void }).unref();
-  }
-}
-
 /**
  * Managed job queue supporting priority/FIFO scheduling, delayed jobs, idempotency
  * deduplication, concurrency limiting, retries with fixed/exponential backoff,
@@ -158,6 +153,7 @@ export class Queue<TData = unknown, TResult = unknown> {
   private concurrency: number;
   private groupConcurrency?: NormalizedGroupConcurrency;
   private limiter?: NormalizedRateLimiter;
+  private cachedDequeueOptions: QueueDequeueOptions | undefined;
   private clsService?: ClsServiceLike;
   private readonly clsPropagator: ClsContextPropagator;
   private readonly handlers = new Map<string, JobHandler<TData, TResult>>();
@@ -191,6 +187,7 @@ export class Queue<TData = unknown, TResult = unknown> {
     this.concurrency = Math.max(1, Math.floor(config.concurrency ?? 1));
     this.groupConcurrency = normalizeGroupConcurrency(config.groupConcurrency);
     this.limiter = normalizeRateLimiter(config.limiter);
+    this.rebuildDequeueOptions();
     this.clsService = config.clsService;
     this.clsPropagator = new ClsContextPropagator(
       config.clsKeys ? { keys: config.clsKeys } : {},
@@ -257,11 +254,13 @@ export class Queue<TData = unknown, TResult = unknown> {
 
   setGroupConcurrency(groupConcurrency?: GroupConcurrencyOptions): void {
     this.groupConcurrency = normalizeGroupConcurrency(groupConcurrency);
+    this.rebuildDequeueOptions();
     this.triggerPump();
   }
 
   setLimiter(limiter?: QueueRateLimiterOptions): void {
     this.limiter = normalizeRateLimiter(limiter);
+    this.rebuildDequeueOptions();
     this.triggerPump();
   }
 
@@ -864,23 +863,34 @@ export class Queue<TData = unknown, TResult = unknown> {
 
   private async executeJob(job: Job<TData, TResult>): Promise<void> {
     let leaseTimer: ReturnType<typeof setInterval> | undefined;
-    const leaseAbortController = new AbortController();
-    Object.defineProperty(job, "signal", {
-      value: leaseAbortController.signal,
-      enumerable: false,
-      configurable: true,
-    });
-
-    if (
+    const hasLeaseRenewal =
       job.leaseToken !== undefined &&
-      typeof this.driver.renewLease === "function"
-    ) {
+      typeof this.driver.renewLease === "function";
+    const hasTimeout = job.timeoutMs !== undefined && job.timeoutMs > 0;
+    let leaseAbortController: AbortController | undefined;
+
+    if (hasLeaseRenewal || hasTimeout) {
+      leaseAbortController = new AbortController();
+      if ("signal" in job) {
+        (job as { signal?: AbortSignal }).signal = leaseAbortController.signal;
+      } else {
+        Object.defineProperty(job, "signal", {
+          value: leaseAbortController.signal,
+          enumerable: false,
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+
+    if (hasLeaseRenewal) {
       const leaseWindowMs =
         job.leaseExpiresAt !== undefined && job.startedAt !== undefined
           ? Math.max(20, job.leaseExpiresAt - job.startedAt)
           : (this.driver.lockDurationMs ?? 30_000);
       const renewEveryMs = Math.max(10, Math.floor(leaseWindowMs / 2));
-      const token = job.leaseToken;
+      const token = job.leaseToken!;
+      const abortCtrl = leaseAbortController!;
       leaseTimer = setInterval(() => {
         if (this.closed) {
           return;
@@ -897,8 +907,8 @@ export class Queue<TData = unknown, TResult = unknown> {
               const lockErr = new Error(
                 `Lease renewal failed for job "${job.id}" on queue "${this.name}".`,
               );
-              if (!leaseAbortController.signal.aborted) {
-                leaseAbortController.abort(lockErr);
+              if (!abortCtrl.signal.aborted) {
+                abortCtrl.abort(lockErr);
               }
               void this.emitEvent("lockRenewalFailed", job, lockErr);
             }
@@ -907,15 +917,16 @@ export class Queue<TData = unknown, TResult = unknown> {
             void this.emitEvent("error", job, ensureError(rawErr));
           });
       }, renewEveryMs);
-      if (typeof (leaseTimer as { unref?: () => void }).unref === "function") {
-        (leaseTimer as { unref: () => void }).unref();
-      }
+      unrefTimer(leaseTimer);
       this.activeLeaseTimers.add(leaseTimer);
     }
 
     try {
       const handler = this.resolveHandler(job.name);
-      const jobTraceparent = extractJobTraceparent(job);
+      const hasDiagSubscribers = jobsProcessChannel.hasSubscribers;
+      const jobTraceparent = hasDiagSubscribers
+        ? extractJobTraceparent(job)
+        : undefined;
       if (!handler) {
         const missingErr = new Error(
           `No processor registered for job "${job.name}" on queue "${this.name}".`,
@@ -928,20 +939,21 @@ export class Queue<TData = unknown, TResult = unknown> {
               missingErr,
               job.leaseToken,
             )) ?? job;
-          this.publishProcessDiagnostic({
-            phase: "error",
-            queue: this.name,
-            jobId: job.id,
-            jobName: job.name,
-            ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
-            ...(jobTraceparent !== undefined
-              ? { traceparent: jobTraceparent }
-              : {}),
-            attempt: job.attemptsMade + 1,
-            durationMs: 0,
-            status: dlqJob.status,
-            error: missingErr,
-          });
+          if (jobsProcessChannel.hasSubscribers) {
+            const tp = jobTraceparent ?? extractJobTraceparent(job);
+            this.publishProcessDiagnostic({
+              phase: "error",
+              queue: this.name,
+              jobId: job.id,
+              jobName: job.name,
+              ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
+              ...(tp !== undefined ? { traceparent: tp } : {}),
+              attempt: job.attemptsMade + 1,
+              durationMs: 0,
+              status: dlqJob.status,
+              error: missingErr,
+            });
+          }
           await this.emitEvent("dead-letter", dlqJob, missingErr);
         } catch (dlqRawErr) {
           await this.emitEvent("error", job, ensureError(dlqRawErr));
@@ -962,22 +974,25 @@ export class Queue<TData = unknown, TResult = unknown> {
 
       const carrier = extractJobClsCarrier(job);
       const clsToRestore: ClsServiceLike | undefined = this.clsService;
-      const processStartMs = performance.now();
+      const processStartMs = jobsProcessChannel.hasSubscribers
+        ? performance.now()
+        : 0;
       const attemptNumber = job.attemptsMade + 1;
 
       const executeHandler = () => {
-        this.publishProcessDiagnostic({
-          phase: "start",
-          queue: this.name,
-          jobId: job.id,
-          jobName: job.name,
-          ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
-          ...(jobTraceparent !== undefined
-            ? { traceparent: jobTraceparent }
-            : {}),
-          attempt: attemptNumber,
-          status: "active",
-        });
+        if (jobsProcessChannel.hasSubscribers) {
+          const tp = jobTraceparent ?? extractJobTraceparent(job);
+          this.publishProcessDiagnostic({
+            phase: "start",
+            queue: this.name,
+            jobId: job.id,
+            jobName: job.name,
+            ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
+            ...(tp !== undefined ? { traceparent: tp } : {}),
+            attempt: attemptNumber,
+            status: "active",
+          });
+        }
         return this.runWithTimeout(job, handler, leaseAbortController);
       };
 
@@ -996,7 +1011,6 @@ export class Queue<TData = unknown, TResult = unknown> {
         failed = true;
         handlerErr = ensureError(rawErr);
       }
-      const durationMs = Math.max(0, performance.now() - processStartMs);
 
       if (!failed) {
         try {
@@ -1006,19 +1020,24 @@ export class Queue<TData = unknown, TResult = unknown> {
             result as TResult,
             job.leaseToken,
           );
-          this.publishProcessDiagnostic({
-            phase: "end",
-            queue: this.name,
-            jobId: job.id,
-            jobName: job.name,
-            ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
-            ...(jobTraceparent !== undefined
-              ? { traceparent: jobTraceparent }
-              : {}),
-            attempt: attemptNumber,
-            durationMs,
-            status: completedJob?.status ?? "completed",
-          });
+          if (jobsProcessChannel.hasSubscribers) {
+            const tp = jobTraceparent ?? extractJobTraceparent(job);
+            const durationMs =
+              processStartMs > 0
+                ? Math.max(0, performance.now() - processStartMs)
+                : 0;
+            this.publishProcessDiagnostic({
+              phase: "end",
+              queue: this.name,
+              jobId: job.id,
+              jobName: job.name,
+              ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
+              ...(tp !== undefined ? { traceparent: tp } : {}),
+              attempt: attemptNumber,
+              durationMs,
+              status: completedJob?.status ?? "completed",
+            });
+          }
           if (completedJob !== null) {
             await this.emitEvent("completed", completedJob, result);
           }
@@ -1042,20 +1061,25 @@ export class Queue<TData = unknown, TResult = unknown> {
             retryAt,
             job.leaseToken,
           );
-          this.publishProcessDiagnostic({
-            phase: "error",
-            queue: this.name,
-            jobId: job.id,
-            jobName: job.name,
-            ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
-            ...(jobTraceparent !== undefined
-              ? { traceparent: jobTraceparent }
-              : {}),
-            attempt: nextAttempts,
-            durationMs,
-            status: nacked?.status ?? (delayMs > 0 ? "delayed" : "waiting"),
-            error: err,
-          });
+          if (jobsProcessChannel.hasSubscribers) {
+            const tp = jobTraceparent ?? extractJobTraceparent(job);
+            const durationMs =
+              processStartMs > 0
+                ? Math.max(0, performance.now() - processStartMs)
+                : 0;
+            this.publishProcessDiagnostic({
+              phase: "error",
+              queue: this.name,
+              jobId: job.id,
+              jobName: job.name,
+              ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
+              ...(tp !== undefined ? { traceparent: tp } : {}),
+              attempt: nextAttempts,
+              durationMs,
+              status: nacked?.status ?? (delayMs > 0 ? "delayed" : "waiting"),
+              error: err,
+            });
+          }
           if (nacked !== null) {
             await this.emitEvent("failed", nacked, err);
             if (!this.closed && !this.workersClosing && !this.paused) {
@@ -1077,20 +1101,25 @@ export class Queue<TData = unknown, TResult = unknown> {
             err,
             job.leaseToken,
           );
-          this.publishProcessDiagnostic({
-            phase: "error",
-            queue: this.name,
-            jobId: job.id,
-            jobName: job.name,
-            ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
-            ...(jobTraceparent !== undefined
-              ? { traceparent: jobTraceparent }
-              : {}),
-            attempt: nextAttempts,
-            durationMs,
-            status: dlqJob?.status ?? "dead-letter",
-            error: err,
-          });
+          if (jobsProcessChannel.hasSubscribers) {
+            const tp = jobTraceparent ?? extractJobTraceparent(job);
+            const durationMs =
+              processStartMs > 0
+                ? Math.max(0, performance.now() - processStartMs)
+                : 0;
+            this.publishProcessDiagnostic({
+              phase: "error",
+              queue: this.name,
+              jobId: job.id,
+              jobName: job.name,
+              ...(job.groupId !== undefined ? { groupId: job.groupId } : {}),
+              ...(tp !== undefined ? { traceparent: tp } : {}),
+              attempt: nextAttempts,
+              durationMs,
+              status: dlqJob?.status ?? "dead-letter",
+              error: err,
+            });
+          }
           if (dlqJob !== null) {
             await this.emitEvent("failed", dlqJob, err);
             await this.emitEvent("dead-letter", dlqJob, err);
@@ -1115,7 +1144,7 @@ export class Queue<TData = unknown, TResult = unknown> {
   private async runWithTimeout(
     job: Job<TData, TResult>,
     handler: JobHandler<TData, TResult>,
-    abortController: AbortController,
+    abortController: AbortController | undefined,
   ): Promise<TResult> {
     const invoke = handler as (
       job: Job<TData, TResult>,
@@ -1124,9 +1153,10 @@ export class Queue<TData = unknown, TResult = unknown> {
     ) => Promise<TResult> | TResult;
 
     if (!job.timeoutMs || job.timeoutMs <= 0) {
-      return await invoke(job, job.leaseToken, abortController.signal);
+      return await invoke(job, job.leaseToken, abortController?.signal);
     }
 
+    const activeAbort = abortController ?? new AbortController();
     return await new Promise<TResult>((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -1134,8 +1164,8 @@ export class Queue<TData = unknown, TResult = unknown> {
         if (!settled) {
           settled = true;
           const timeoutErr = new JobTimeoutError(job.id, job.timeoutMs!);
-          if (!abortController.signal.aborted) {
-            abortController.abort(timeoutErr);
+          if (!activeAbort.signal.aborted) {
+            activeAbort.abort(timeoutErr);
           }
           reject(timeoutErr);
         }
@@ -1144,7 +1174,7 @@ export class Queue<TData = unknown, TResult = unknown> {
       this.activeJobTimers.add(timer);
 
       Promise.resolve()
-        .then(() => invoke(job, job.leaseToken, abortController.signal))
+        .then(() => invoke(job, job.leaseToken, activeAbort.signal))
         .then(
           (value) => {
             clearTimeout(timer);
@@ -1166,16 +1196,21 @@ export class Queue<TData = unknown, TResult = unknown> {
     });
   }
 
-  private getDequeueOptions(): QueueDequeueOptions | undefined {
+  private rebuildDequeueOptions(): void {
     if (!this.groupConcurrency && !this.limiter) {
-      return undefined;
+      this.cachedDequeueOptions = undefined;
+      return;
     }
-    return {
+    this.cachedDequeueOptions = {
       ...(this.groupConcurrency
         ? { groupConcurrency: this.groupConcurrency }
         : {}),
       ...(this.limiter ? { limiter: this.limiter } : {}),
     };
+  }
+
+  private getDequeueOptions(): QueueDequeueOptions | undefined {
+    return this.cachedDequeueOptions;
   }
 
   private publishProcessDiagnostic(event: JobProcessDiagnosticEvent): void {

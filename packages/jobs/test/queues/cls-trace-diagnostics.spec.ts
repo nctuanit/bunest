@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { waitUntil } from "../_helpers";
 import {
   BunestFactory,
   ClsModule,
@@ -156,18 +157,6 @@ class SimpleRedisMock implements RedisQueueClientLike {
   async get(key: string): Promise<string | null> {
     return this.strings.get(key) ?? null;
   }
-}
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 3000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
 }
 
 describe("Cross-Transport CLS Context, W3C traceparent Propagation & diagnosticsChannel Emission", () => {

@@ -27,8 +27,10 @@ import type {
 } from "./interfaces/cache.interface";
 import { MemoryCacheStore } from "./stores/memory-cache.store";
 
-function isMsetObjectItem(item: unknown): item is CacheMsetItem {
-  return isObject(item) && "key" in item;
+function isMsetObjectItem<T>(
+  item: CacheMsetTuple<T> | CacheMsetItem<T>,
+): item is CacheMsetItem<T> {
+  return !Array.isArray(item) && isObject(item) && "key" in item;
 }
 
 function isWrapOptionsObject<T>(value: unknown): value is CacheWrapOptions<T> {
@@ -167,14 +169,20 @@ export class CacheService extends Cache implements OnApplicationShutdown {
               await backfill;
             }
           }
-          this.emitEvent("get", { key, value });
+          if (this.eventListeners.has("get")) {
+            this.emitEvent("get", { key, value });
+          }
           return value;
         }
       } catch (error) {
-        this.emitEvent("get", { key, error });
+        if (this.eventListeners.has("get")) {
+          this.emitEvent("get", { key, error });
+        }
       }
     }
-    this.emitEvent("get", { key, value: undefined });
+    if (this.eventListeners.has("get")) {
+      this.emitEvent("get", { key, value: undefined });
+    }
     return undefined;
   }
 
@@ -207,10 +215,14 @@ export class CacheService extends Cache implements OnApplicationShutdown {
         value,
         effectiveOptions,
       );
-      this.emitEvent("set", { key, value });
+      if (this.eventListeners.has("set")) {
+        this.emitEvent("set", { key, value });
+      }
       return value;
     } catch (error) {
-      this.emitEvent("set", { key, value, error });
+      if (this.eventListeners.has("set")) {
+        this.emitEvent("set", { key, value, error });
+      }
       throw error;
     }
   }
@@ -223,16 +235,22 @@ export class CacheService extends Cache implements OnApplicationShutdown {
         void Promise.all(this.stores.slice(1).map((s) => s.del(fullKey))).catch(
           () => {},
         );
-        this.emitEvent("del", { key });
+        if (this.eventListeners.has("del")) {
+          this.emitEvent("del", { key });
+        }
         return primary;
       }
       const results = await Promise.all(
         this.stores.map((store) => store.del(fullKey)),
       );
-      this.emitEvent("del", { key });
+      if (this.eventListeners.has("del")) {
+        this.emitEvent("del", { key });
+      }
       return results.some(Boolean);
     } catch (error) {
-      this.emitEvent("del", { key, error });
+      if (this.eventListeners.has("del")) {
+        this.emitEvent("del", { key, error });
+      }
       throw error;
     }
   }
@@ -261,10 +279,14 @@ export class CacheService extends Cache implements OnApplicationShutdown {
       } else {
         await Promise.all(this.stores.map((store) => store.reset()));
       }
-      this.emitEvent("clear");
+      if (this.eventListeners.has("clear")) {
+        this.emitEvent("clear");
+      }
       return true;
     } catch (error) {
-      this.emitEvent("clear", error);
+      if (this.eventListeners.has("clear")) {
+        this.emitEvent("clear", error);
+      }
       throw error;
     }
   }
@@ -288,7 +310,9 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     keys: readonly string[],
   ): Promise<Array<T | undefined>> {
     if (keys.length === 0) {
-      this.emitEvent("mget", { keys: [], value: [] });
+      if (this.eventListeners.has("mget")) {
+        this.emitEvent("mget", { keys: [], value: [] });
+      }
       return [];
     }
 
@@ -321,12 +345,14 @@ export class CacheService extends Cache implements OnApplicationShutdown {
       }
     }
 
-    this.emitEvent("mget", { keys: [...keys], value: result });
+    if (this.eventListeners.has("mget")) {
+      this.emitEvent("mget", { keys: [...keys], value: result });
+    }
     return result;
   }
 
   override async mset<T>(entries: CacheMsetInput<T>): Promise<void> {
-    const normalizedTuples: CacheMsetTuple[] = entries.map((entry) => {
+    const normalizedTuples: Array<CacheMsetTuple<T>> = entries.map((entry) => {
       if (isMsetObjectItem(entry)) {
         return [
           this.formatKey(entry.key),
@@ -334,20 +360,8 @@ export class CacheService extends Cache implements OnApplicationShutdown {
           this.applyDefaultTtl(entry.ttl),
         ] as const;
       }
-      const [key, value, opts] = entry as CacheMsetTuple;
+      const [key, value, opts] = entry;
       return [this.formatKey(key), value, this.applyDefaultTtl(opts)] as const;
-    });
-
-    const emitList = entries.map((entry) => {
-      if (isMsetObjectItem(entry)) {
-        return { key: entry.key, value: entry.value, ttl: entry.ttl };
-      }
-      const [key, value, opts] = entry as CacheMsetTuple;
-      return {
-        key,
-        value,
-        ttl: isNumber(opts) ? opts : opts?.ttlMs,
-      };
     });
 
     try {
@@ -369,9 +383,16 @@ export class CacheService extends Cache implements OnApplicationShutdown {
       } else {
         await Promise.all(this.stores.map((s) => writeStore(s)));
       }
-      this.emitEvent("mset", { list: emitList });
+      if (this.eventListeners.has("mset")) {
+        this.emitEvent("mset", { list: this.buildMsetEmitList(entries) });
+      }
     } catch (error) {
-      this.emitEvent("mset", { list: emitList, error });
+      if (this.eventListeners.has("mset")) {
+        this.emitEvent("mset", {
+          list: this.buildMsetEmitList(entries),
+          error,
+        });
+      }
       throw error;
     }
   }
@@ -399,14 +420,18 @@ export class CacheService extends Cache implements OnApplicationShutdown {
       void Promise.all(
         this.stores.slice(1).map((s) => deleteFromStore(s)),
       ).catch(() => {});
-      this.emitEvent("mdel", { keys: [...keys] });
+      if (this.eventListeners.has("mdel")) {
+        this.emitEvent("mdel", { keys: [...keys] });
+      }
       return primaryCount;
     }
 
     const counts = await Promise.all(
       this.stores.map((store) => deleteFromStore(store)),
     );
-    this.emitEvent("mdel", { keys: [...keys] });
+    if (this.eventListeners.has("mdel")) {
+      this.emitEvent("mdel", { keys: [...keys] });
+    }
     return Math.max(0, ...counts);
   }
 
@@ -464,7 +489,6 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     // Resolve hit across layered stores, tracking which tier served the hit
     let hitValue: T | undefined;
     let hitStoreIndex = -1;
-    let remainingTtl: number | null = null;
 
     for (let i = 0; i < this.stores.length; i += 1) {
       const store = this.stores[i]!;
@@ -473,83 +497,67 @@ export class CacheService extends Cache implements OnApplicationShutdown {
         if (value !== undefined) {
           hitValue = value;
           hitStoreIndex = i;
-          if (typeof store.ttl === "function") {
-            try {
-              remainingTtl = await store.ttl(fullKey);
-            } catch {
-              remainingTtl = null;
-            }
-          }
           break;
         }
       } catch (error) {
-        this.emitEvent("get", { key, error });
+        if (this.eventListeners.has("get")) {
+          this.emitEvent("get", { key, error });
+        }
       }
     }
 
-    const resolveSetOptions = (computed: T): CacheTtlOrOptions | undefined => {
-      if (typeof ttlOrOptions === "function") {
-        return this.applyDefaultTtl(ttlOrOptions(computed));
-      }
-      if (typeof ttlOrOptions === "number") {
-        return ttlOrOptions;
-      }
-      if (isWrapOptionsObject<T>(ttlOrOptions)) {
-        const rawTtl =
-          typeof ttlOrOptions.ttl === "function"
-            ? ttlOrOptions.ttl(computed)
-            : (ttlOrOptions.ttl ?? ttlOrOptions.ttlMs);
-        const setOpts: CacheSetOptions = definedOnly({
-          ttlMs: rawTtl,
-          tags: ttlOrOptions.tags,
-        });
-        return this.applyDefaultTtl(setOpts);
-      }
-      return this.applyDefaultTtl(undefined);
-    };
-
-    const resolveRefreshThreshold = (value: T): number | undefined => {
-      const candidate =
+    if (hitValue !== undefined) {
+      const thresholdCandidate =
         isWrapOptionsObject<T>(ttlOrOptions) &&
         ttlOrOptions.refreshThreshold !== undefined
           ? ttlOrOptions.refreshThreshold
           : refreshThresholdArg;
-      if (typeof candidate === "function") {
-        return candidate(value);
-      }
-      return candidate ?? this.defaultRefreshThreshold;
-    };
+      const threshold =
+        typeof thresholdCandidate === "function"
+          ? thresholdCandidate(hitValue)
+          : (thresholdCandidate ?? this.defaultRefreshThreshold);
 
-    if (hitValue !== undefined) {
-      const threshold = resolveRefreshThreshold(hitValue);
-      const shouldRefresh =
-        threshold !== undefined &&
-        threshold > 0 &&
-        remainingTtl !== null &&
-        remainingTtl < threshold;
+      const needsRefreshCheck = threshold !== undefined && threshold > 0;
+      const needsBackfill = hitStoreIndex > 0;
 
-      if (shouldRefresh) {
-        this.scheduleBackgroundRefresh(
-          key,
-          fullKey,
-          hitValue,
-          hitStoreIndex,
-          factory,
-          resolveSetOptions,
-        );
-      } else if (hitStoreIndex > 0) {
-        const backfillOpts =
-          remainingTtl !== null && remainingTtl > 0
-            ? remainingTtl
-            : resolveSetOptions(hitValue);
-        const backfill = this.writeAcrossStores(
-          this.stores.slice(0, hitStoreIndex),
-          fullKey,
-          hitValue,
-          backfillOpts,
-        ).catch(() => {});
-        if (!this.nonBlocking) {
-          await backfill;
+      if (needsRefreshCheck || needsBackfill) {
+        let remainingTtl: number | null = null;
+        const hitStore = this.stores[hitStoreIndex]!;
+        if (typeof hitStore.ttl === "function") {
+          try {
+            remainingTtl = await hitStore.ttl(fullKey);
+          } catch {
+            remainingTtl = null;
+          }
+        }
+
+        if (
+          needsRefreshCheck &&
+          remainingTtl !== null &&
+          remainingTtl < threshold
+        ) {
+          this.scheduleBackgroundRefresh(
+            key,
+            fullKey,
+            hitValue,
+            hitStoreIndex,
+            factory,
+            ttlOrOptions,
+          );
+        } else if (needsBackfill) {
+          const backfillOpts =
+            remainingTtl !== null && remainingTtl > 0
+              ? remainingTtl
+              : this.resolveWrapSetOptions(ttlOrOptions, hitValue);
+          const backfill = this.writeAcrossStores(
+            this.stores.slice(0, hitStoreIndex),
+            fullKey,
+            hitValue,
+            backfillOpts,
+          ).catch(() => {});
+          if (!this.nonBlocking) {
+            await backfill;
+          }
         }
       }
 
@@ -569,11 +577,15 @@ export class CacheService extends Cache implements OnApplicationShutdown {
             this.stores,
             fullKey,
             computed,
-            resolveSetOptions(computed),
+            this.resolveWrapSetOptions(ttlOrOptions, computed),
           );
-          this.emitEvent("set", { key, value: computed });
+          if (this.eventListeners.has("set")) {
+            this.emitEvent("set", { key, value: computed });
+          }
         } catch (error) {
-          this.emitEvent("set", { key, value: computed, error });
+          if (this.eventListeners.has("set")) {
+            this.emitEvent("set", { key, value: computed, error });
+          }
         }
       }
       return computed;
@@ -605,13 +617,60 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     await this.disconnect();
   }
 
+  private resolveWrapSetOptions<T>(
+    ttlOrOptions:
+      | CacheTtlOrOptions
+      | ((value: T) => number)
+      | CacheWrapOptions<T>
+      | undefined,
+    computed: T,
+  ): CacheTtlOrOptions | undefined {
+    if (typeof ttlOrOptions === "function") {
+      return this.applyDefaultTtl(ttlOrOptions(computed));
+    }
+    if (typeof ttlOrOptions === "number") {
+      return ttlOrOptions;
+    }
+    if (isWrapOptionsObject<T>(ttlOrOptions)) {
+      const rawTtl =
+        typeof ttlOrOptions.ttl === "function"
+          ? ttlOrOptions.ttl(computed)
+          : (ttlOrOptions.ttl ?? ttlOrOptions.ttlMs);
+      const setOpts: CacheSetOptions = definedOnly({
+        ttlMs: rawTtl,
+        tags: ttlOrOptions.tags,
+      });
+      return this.applyDefaultTtl(setOpts);
+    }
+    return this.applyDefaultTtl(undefined);
+  }
+
+  private buildMsetEmitList<T>(
+    entries: CacheMsetInput<T>,
+  ): Array<{ key: string; value: T; ttl?: number }> {
+    return entries.map((entry) => {
+      if (isMsetObjectItem(entry)) {
+        return { key: entry.key, value: entry.value, ttl: entry.ttl };
+      }
+      const [key, value, opts] = entry;
+      return {
+        key,
+        value,
+        ttl: isNumber(opts) ? opts : opts?.ttlMs,
+      };
+    });
+  }
+
   private scheduleBackgroundRefresh<T>(
     key: string,
     fullKey: string,
     previousValue: T,
     hitStoreIndex: number,
     factory: () => T | Promise<T>,
-    resolveSetOptions: (computed: T) => CacheTtlOrOptions | undefined,
+    ttlOrOptions?:
+      | CacheTtlOrOptions
+      | ((value: T) => number)
+      | CacheWrapOptions<T>,
   ): void {
     if (this.inFlightRefresh.has(fullKey)) {
       return;
@@ -629,12 +688,16 @@ export class CacheService extends Cache implements OnApplicationShutdown {
             targetStores,
             fullKey,
             fresh,
-            resolveSetOptions(fresh),
+            this.resolveWrapSetOptions(ttlOrOptions, fresh),
           );
-          this.emitEvent("refresh", { key, value: fresh });
+          if (this.eventListeners.has("refresh")) {
+            this.emitEvent("refresh", { key, value: fresh });
+          }
         }
       } catch (error) {
-        this.emitEvent("refresh", { key, value: previousValue, error });
+        if (this.eventListeners.has("refresh")) {
+          this.emitEvent("refresh", { key, value: previousValue, error });
+        }
       } finally {
         this.inFlightRefresh.delete(fullKey);
       }

@@ -21,17 +21,76 @@ import type {
   CacheTtlMetadataValue,
 } from "./interfaces/cache.interface";
 
-function hasCacheControlDirective(
-  headerValue: string | null | undefined,
-  directive: string,
-): boolean {
+const CC_NO_STORE = 1;
+const CC_NO_CACHE = 2;
+const CC_PRIVATE = 4;
+
+function parseCacheControlFlags(headerValue: string | null | undefined): number {
   if (!headerValue) {
-    return false;
+    return 0;
   }
-  return headerValue
-    .toLowerCase()
-    .split(",")
-    .some((part) => part.trim().split("=")[0]?.trim() === directive);
+  let flags = 0;
+  const len = headerValue.length;
+  let i = 0;
+  while (i < len) {
+    let comma = headerValue.indexOf(",", i);
+    if (comma === -1) {
+      comma = len;
+    }
+    let start = i;
+    while (start < comma && headerValue.charCodeAt(start) <= 32) {
+      start += 1;
+    }
+    const eq = headerValue.indexOf("=", start);
+    let end = eq !== -1 && eq < comma ? eq : comma;
+    while (end > start && headerValue.charCodeAt(end - 1) <= 32) {
+      end -= 1;
+    }
+    const tokenLen = end - start;
+    if (tokenLen === 8) {
+      const token = headerValue.slice(start, end).toLowerCase();
+      if (token === "no-store") {
+        flags |= CC_NO_STORE;
+      } else if (token === "no-cache") {
+        flags |= CC_NO_CACHE;
+      }
+    } else if (tokenLen === 7) {
+      if (headerValue.slice(start, end).toLowerCase() === "private") {
+        flags |= CC_PRIVATE;
+      }
+    }
+    i = comma + 1;
+  }
+  return flags;
+}
+
+function extractPathAndQuery(rawUrl: string): string {
+  const schemeEnd = rawUrl.indexOf("://");
+  if (schemeEnd !== -1) {
+    const authorityStart = schemeEnd + 3;
+    const hashIdx = rawUrl.indexOf("#", authorityStart);
+    const end = hashIdx === -1 ? rawUrl.length : hashIdx;
+    const pathStart = rawUrl.indexOf("/", authorityStart);
+    const queryStart = rawUrl.indexOf("?", authorityStart);
+
+    if (
+      pathStart !== -1 &&
+      pathStart < end &&
+      (queryStart === -1 || pathStart < queryStart)
+    ) {
+      return rawUrl.slice(pathStart, end);
+    }
+    if (queryStart !== -1 && queryStart < end) {
+      return `/${rawUrl.slice(queryStart, end)}`;
+    }
+    return "/";
+  }
+  if (rawUrl.charCodeAt(0) === 47 /* '/' */) {
+    const hashIdx = rawUrl.indexOf("#");
+    return hashIdx === -1 ? rawUrl : rawUrl.slice(0, hashIdx);
+  }
+  const url = new URL(rawUrl);
+  return `${url.pathname}${url.search}`;
 }
 
 function hasSetCookieHeader(headers: Headers | undefined): boolean {
@@ -113,27 +172,51 @@ export class CacheInterceptor implements BunestInterceptor {
     }
 
     const isHttp = context.getType() === "http";
+    let request: Request | undefined;
     let responseContext: ResponseContext | undefined;
     let bypassRead = false;
 
     if (isHttp) {
       const http = context.switchToHttp();
-      const request = http.getRequest<Request>();
+      request = http.getRequest<Request>();
       responseContext = http.getResponse<ResponseContext>();
 
       if (!request || !this.isRequestCacheable(context)) {
         return await next.handle();
       }
 
-      const reqCacheControl = request.headers.get("cache-control");
-      if (hasCacheControlDirective(reqCacheControl, "no-store")) {
+      const reqCcFlags = parseCacheControlFlags(
+        request.headers.get("cache-control"),
+      );
+      if ((reqCcFlags & CC_NO_STORE) !== 0) {
         return await next.handle();
       }
 
-      bypassRead = hasCacheControlDirective(reqCacheControl, "no-cache");
+      bypassRead = (reqCcFlags & CC_NO_CACHE) !== 0;
     }
 
-    const cacheKey = await this.trackBy(context);
+    let cacheKey: string | undefined | null;
+    if (this.trackBy !== CacheInterceptor.prototype.trackBy) {
+      cacheKey = await this.trackBy(context);
+    } else {
+      const customKey = this.reflector.getAllAndOverride<CacheKeyMetadataValue>(
+        CACHE_KEY_METADATA,
+        targets,
+      );
+      if (typeof customKey === "function") {
+        cacheKey = await customKey(context);
+      } else if (typeof customKey === "string" && customKey.length > 0) {
+        cacheKey = customKey;
+      } else if (!isHttp || !request) {
+        cacheKey = undefined;
+      } else if (
+        this.resolveCacheKey === CacheInterceptor.prototype.resolveCacheKey
+      ) {
+        cacheKey = extractPathAndQuery(request.url);
+      } else {
+        cacheKey = this.resolveCacheKey(context, request);
+      }
+    }
     if (!cacheKey) {
       return await next.handle();
     }
@@ -175,14 +258,15 @@ export class CacheInterceptor implements BunestInterceptor {
     const responseHeaders = responseContext?.getHeaders?.();
 
     const explicitStatus = responseContext?.getStatus?.();
-    const resHeaderCacheControl = responseHeaders?.get("cache-control");
+    const resCcFlags = parseCacheControlFlags(
+      responseHeaders?.get("cache-control"),
+    );
 
     if (
       (explicitStatus !== undefined &&
         (explicitStatus < 200 || explicitStatus >= 300)) ||
       hasSetCookieHeader(responseHeaders) ||
-      hasCacheControlDirective(resHeaderCacheControl, "no-store") ||
-      hasCacheControlDirective(resHeaderCacheControl, "private")
+      (resCcFlags & (CC_NO_STORE | CC_PRIVATE)) !== 0
     ) {
       return result;
     }
@@ -216,6 +300,9 @@ export class CacheInterceptor implements BunestInterceptor {
       return undefined;
     }
 
+    if (this.resolveCacheKey === CacheInterceptor.prototype.resolveCacheKey) {
+      return extractPathAndQuery(request.url);
+    }
     return this.resolveCacheKey(context, request);
   }
 
@@ -224,7 +311,11 @@ export class CacheInterceptor implements BunestInterceptor {
     if (!request) {
       return false;
     }
-    return this.allowedMethods.includes(request.method.toUpperCase());
+    const method = request.method;
+    return (
+      this.allowedMethods.includes(method) ||
+      this.allowedMethods.includes(method.toUpperCase())
+    );
   }
 
   protected setHeadersWhenHttp(
@@ -256,7 +347,6 @@ export class CacheInterceptor implements BunestInterceptor {
       return customKey;
     }
 
-    const url = new URL(request.url);
-    return `${url.pathname}${url.search}`;
+    return extractPathAndQuery(request.url);
   }
 }

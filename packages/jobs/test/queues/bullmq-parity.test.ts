@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { Inject, Injectable, Module, Scope } from "@bunest/core";
 import { Test } from "@bunest/testing";
+import { waitUntil } from "../_helpers";
 import {
   BULL_CONFIG_DEFAULT_TOKEN,
   BullMQModule,
@@ -37,18 +38,6 @@ import {
   type RegisterQueueOptionsFactory,
   type SharedBullConfigurationFactory,
 } from "../../src/queues/index";
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 2500,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
-}
 
 describe("@bunest/queues — NestJS @nestjs/bullmq v12 Parity", () => {
   afterEach(() => {

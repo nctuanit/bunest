@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { Injectable } from "@bunest/core";
 import { Test } from "@bunest/testing";
+import { waitUntil } from "../_helpers";
 import {
   BullMQModule,
   BullMQQueueDriver,
@@ -554,18 +555,6 @@ class MockLuaRedisClient implements RedisQueueClientLike {
   async quit(): Promise<void> {
     this.quitCalled = true;
   }
-}
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 2500,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
 }
 
 describe("RedisQueueDriver Atomic Lua Scripts & Stalled-Job Recovery", () => {

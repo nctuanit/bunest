@@ -1,55 +1,85 @@
-import { isString } from "@bunest/core/common";
+import { BinaryHeap } from "../binary-heap";
 import type {
+  GroupConcurrencyOptions,
   Job,
   JobStatus,
   QueueCounts,
   QueueDequeueOptions,
   QueueDriver,
+  QueueRateLimiterOptions,
 } from "../interfaces";
+import { formatError } from "../queue-helpers";
 import {
   normalizeGroupConcurrency,
   normalizeRateLimiter,
   resolveGroupCap,
+  type NormalizedGroupConcurrency,
+  type NormalizedRateLimiter,
 } from "../queue-policy";
 
+type StoredJob = Job<unknown, unknown>;
+
 interface WaitingEntry {
-  readonly id: string;
+  readonly job: StoredJob;
   readonly priority: number;
   readonly seq: number;
 }
 
+interface DelayedEntry {
+  readonly job: StoredJob;
+  readonly processAfter: number;
+  readonly seq: number;
+}
+
+function isWaitingBefore(a: WaitingEntry, b: WaitingEntry): boolean {
+  return a.priority > b.priority || (a.priority === b.priority && a.seq < b.seq);
+}
+
+function isDelayedBefore(a: DelayedEntry, b: DelayedEntry): boolean {
+  return (
+    a.processAfter < b.processAfter ||
+    (a.processAfter === b.processAfter && a.seq < b.seq)
+  );
+}
+
+function isCacheableGroupInput(
+  raw: GroupConcurrencyOptions | undefined,
+): boolean {
+  return (
+    raw === undefined ||
+    typeof raw === "number" ||
+    (Object.isFrozen(raw) &&
+      (raw.overrides === undefined || Object.isFrozen(raw.overrides)))
+  );
+}
+
 interface QueueBucket {
-  readonly jobs: Map<string, Job<any, any>>;
-  readonly idempotencyMap: Map<string, Job<any, any>>;
-  readonly waiting: WaitingEntry[];
-  readonly delayed: Set<string>;
+  readonly jobs: Map<string, StoredJob>;
+  readonly idempotencyMap: Map<string, StoredJob>;
+  readonly waiting: BinaryHeap<WaitingEntry>;
+  readonly delayedHeap: BinaryHeap<DelayedEntry>;
+  readonly delayedSet: Set<string>;
   readonly active: Set<string>;
   readonly activeByGroup: Map<string, number>;
   readonly groupLastServed: Map<string, number>;
-  readonly rateLimitTimestamps: number[];
-  readonly deadLetter: string[];
+  rateLimitTimestamps: number[];
+  rateLimitHead: number;
+  readonly deadLetter: Set<string>;
+  lastRawLimiter?: QueueRateLimiterOptions;
+  lastNormalizedLimiter?: NormalizedRateLimiter;
+  lastRawGroupConcurrency?: GroupConcurrencyOptions;
+  lastNormalizedGroupPolicy?: NormalizedGroupConcurrency;
   completedCount: number;
   failedCount: number;
   seq: number;
+  delayedSeq: number;
   rrTick: number;
 }
 
-function formatError(error: Error | string): {
-  message: string;
-  stack?: string;
-} {
-  if (isString(error)) {
-    return { message: error };
-  }
-  return {
-    message: error.message || String(error),
-    stack: error.stack,
-  };
-}
-
 /**
- * In-memory `QueueDriver` supporting priority + FIFO ordering, delayed jobs,
- * idempotency key deduplication, retries, and Dead-Letter Queue (DLQ) management.
+ * In-memory `QueueDriver` supporting O(log N) priority + FIFO scheduling,
+ * O(log N) delayed job promotion, idempotency key deduplication, retries,
+ * and O(1) Dead-Letter Queue (DLQ) management.
  */
 export class MemoryQueueDriver implements QueueDriver {
   private readonly buckets = new Map<string, QueueBucket>();
@@ -60,16 +90,19 @@ export class MemoryQueueDriver implements QueueDriver {
       bucket = {
         jobs: new Map(),
         idempotencyMap: new Map(),
-        waiting: [],
-        delayed: new Set(),
+        waiting: new BinaryHeap<WaitingEntry>(isWaitingBefore),
+        delayedHeap: new BinaryHeap<DelayedEntry>(isDelayedBefore),
+        delayedSet: new Set(),
         active: new Set(),
         activeByGroup: new Map(),
         groupLastServed: new Map(),
         rateLimitTimestamps: [],
-        deadLetter: [],
+        rateLimitHead: 0,
+        deadLetter: new Set(),
         completedCount: 0,
         failedCount: 0,
         seq: 0,
+        delayedSeq: 0,
         rrTick: 0,
       };
       this.buckets.set(queueName, bucket);
@@ -97,18 +130,19 @@ export class MemoryQueueDriver implements QueueDriver {
       return existingById as Job<TData, TResult>;
     }
 
-    bucket.jobs.set(job.id, job);
+    const storedJob = job as StoredJob;
+    bucket.jobs.set(job.id, storedJob);
     if (job.idempotencyKey !== undefined) {
-      bucket.idempotencyMap.set(job.idempotencyKey, job);
+      bucket.idempotencyMap.set(job.idempotencyKey, storedJob);
     }
 
     const now = Date.now();
     if (job.processAfter > now) {
       job.status = "delayed";
-      bucket.delayed.add(job.id);
+      this.insertDelayed(bucket, storedJob);
     } else {
       job.status = "waiting";
-      this.insertWaiting(bucket, job);
+      this.insertWaiting(bucket, storedJob);
     }
 
     return job;
@@ -122,76 +156,93 @@ export class MemoryQueueDriver implements QueueDriver {
     const bucket = this.getBucket(queueName);
     this.promoteReadyDelayedJobs(bucket, now);
 
-    const limiter = normalizeRateLimiter(options?.limiter);
+    const limiter = this.resolveLimiter(bucket, options?.limiter);
     if (limiter) {
       this.pruneRateLimitWindow(bucket, now, limiter.durationMs);
-      if (bucket.rateLimitTimestamps.length >= limiter.max) {
+      if (bucket.rateLimitTimestamps.length - bucket.rateLimitHead >= limiter.max) {
         return null;
       }
     }
 
-    const groupPolicy = normalizeGroupConcurrency(options?.groupConcurrency);
-    let selectedJob: Job<any, any> | undefined;
+    const groupPolicy = this.resolveGroupPolicy(
+      bucket,
+      options?.groupConcurrency,
+    );
+    let selectedJob: StoredJob | undefined;
 
     if (!groupPolicy) {
-      while (bucket.waiting.length > 0) {
-        const entry = bucket.waiting.shift()!;
-        const job = bucket.jobs.get(entry.id);
-        if (!job || job.status !== "waiting") {
+      while (!bucket.waiting.isEmpty()) {
+        const entry = bucket.waiting.pop()!;
+        const job = entry.job;
+        if (job.status !== "waiting") {
           continue;
         }
         selectedJob = job;
         break;
       }
     } else {
-      const seenGroup = new Set<string>();
+      const items = bucket.waiting.items;
+      const blockedGroups = new Set<string>();
+      const allowedGroups = new Set<string>();
       let bestIndex = -1;
-      let bestJob: Job<any, any> | undefined;
+      let bestEntry: WaitingEntry | undefined;
+      let bestJob: StoredJob | undefined;
       let bestGroupKey = "";
       let bestLastServed = Infinity;
+      let staleCount = 0;
 
-      for (let i = 0; i < bucket.waiting.length; i++) {
-        const entry = bucket.waiting[i]!;
-        const candidate = bucket.jobs.get(entry.id);
-        if (!candidate || candidate.status !== "waiting") {
-          bucket.waiting.splice(i, 1);
-          i--;
+      for (let i = 0; i < items.length; i += 1) {
+        const entry = items[i]!;
+        const candidate = entry.job;
+        if (candidate.status !== "waiting") {
+          staleCount += 1;
           continue;
         }
 
         const groupKey = candidate.groupId ?? "";
-        if (seenGroup.has(groupKey)) {
-          continue;
-        }
-        seenGroup.add(groupKey);
-
         if (groupKey !== "") {
-          const cap = resolveGroupCap(groupPolicy, groupKey);
-          const activeCount = bucket.activeByGroup.get(groupKey) ?? 0;
-          if (activeCount >= cap) {
+          if (blockedGroups.has(groupKey)) {
             continue;
+          }
+          if (!allowedGroups.has(groupKey)) {
+            const cap = resolveGroupCap(groupPolicy, groupKey);
+            const activeCount = bucket.activeByGroup.get(groupKey) ?? 0;
+            if (activeCount >= cap) {
+              blockedGroups.add(groupKey);
+              continue;
+            }
+            allowedGroups.add(groupKey);
           }
         }
 
         const lastServed = bucket.groupLastServed.get(groupKey) ?? 0;
-        if (lastServed < bestLastServed) {
+        if (
+          lastServed < bestLastServed ||
+          (lastServed === bestLastServed &&
+            bestEntry !== undefined &&
+            isWaitingBefore(entry, bestEntry))
+        ) {
           bestLastServed = lastServed;
           bestIndex = i;
+          bestEntry = entry;
           bestJob = candidate;
           bestGroupKey = groupKey;
-          if (lastServed === 0) {
-            break;
-          }
         }
       }
 
-      if (bestIndex === -1 || !bestJob) {
-        return null;
+      if (bestIndex !== -1 && bestJob) {
+        bucket.waiting.removeAt(bestIndex);
+        bucket.groupLastServed.set(bestGroupKey, ++bucket.rrTick);
+        selectedJob = bestJob;
       }
 
-      bucket.waiting.splice(bestIndex, 1);
-      bucket.groupLastServed.set(bestGroupKey, ++bucket.rrTick);
-      selectedJob = bestJob;
+      if (staleCount > 0) {
+        this.compactStaleWaiting(bucket);
+      }
+
+      if (!selectedJob) {
+        return null;
+      }
     }
 
     if (!selectedJob) {
@@ -218,19 +269,19 @@ export class MemoryQueueDriver implements QueueDriver {
     now: number = Date.now(),
     options?: QueueDequeueOptions,
   ): Promise<number | null> {
-    const limiter = normalizeRateLimiter(options?.limiter);
-    if (!limiter) {
-      return null;
-    }
     const bucket = this.buckets.get(queueName);
     if (!bucket) {
       return null;
     }
-    this.pruneRateLimitWindow(bucket, now, limiter.durationMs);
-    if (bucket.rateLimitTimestamps.length < limiter.max) {
+    const limiter = this.resolveLimiter(bucket, options?.limiter);
+    if (!limiter) {
       return null;
     }
-    return bucket.rateLimitTimestamps[0]! + limiter.durationMs;
+    this.pruneRateLimitWindow(bucket, now, limiter.durationMs);
+    if (bucket.rateLimitTimestamps.length - bucket.rateLimitHead < limiter.max) {
+      return null;
+    }
+    return bucket.rateLimitTimestamps[bucket.rateLimitHead]! + limiter.durationMs;
   }
 
   async ack<TData = unknown, TResult = unknown>(
@@ -281,7 +332,7 @@ export class MemoryQueueDriver implements QueueDriver {
       job.processAfter = retryAt;
       if (retryAt > Date.now()) {
         job.status = "delayed";
-        bucket.delayed.add(job.id);
+        this.insertDelayed(bucket, job);
       } else {
         job.status = "waiting";
         this.insertWaiting(bucket, job);
@@ -302,7 +353,7 @@ export class MemoryQueueDriver implements QueueDriver {
   ): Promise<Job<TData, TResult> | null> {
     const bucket = this.getBucket(queueName);
     this.releaseActive(bucket, jobId);
-    bucket.delayed.delete(jobId);
+    bucket.delayedSet.delete(jobId);
 
     const job = bucket.jobs.get(jobId);
     if (!job) {
@@ -317,9 +368,7 @@ export class MemoryQueueDriver implements QueueDriver {
     job.stacktrace.push(formatted.stack ?? formatted.message);
     bucket.failedCount++;
 
-    if (!bucket.deadLetter.includes(jobId)) {
-      bucket.deadLetter.push(jobId);
-    }
+    bucket.deadLetter.add(jobId);
 
     return job as Job<TData, TResult>;
   }
@@ -350,12 +399,12 @@ export class MemoryQueueDriver implements QueueDriver {
 
     this.promoteReadyDelayedJobs(bucket, Date.now());
     return {
-      waiting: bucket.waiting.length,
-      delayed: bucket.delayed.size,
+      waiting: bucket.waiting.size,
+      delayed: bucket.delayedSet.size,
       active: bucket.active.size,
       completed: bucket.completedCount,
       failed: bucket.failedCount,
-      deadLetter: bucket.deadLetter.length,
+      deadLetter: bucket.deadLetter.size,
     };
   }
 
@@ -381,22 +430,15 @@ export class MemoryQueueDriver implements QueueDriver {
     jobId: string,
   ): Promise<Job<TData, TResult> | null> {
     const bucket = this.buckets.get(queueName);
-    if (!bucket) {
-      return null;
-    }
-
-    const dlqIdx = bucket.deadLetter.indexOf(jobId);
-    if (dlqIdx === -1) {
+    if (!bucket || !bucket.deadLetter.delete(jobId)) {
       return null;
     }
 
     const job = bucket.jobs.get(jobId);
     if (!job) {
-      bucket.deadLetter.splice(dlqIdx, 1);
       return null;
     }
 
-    bucket.deadLetter.splice(dlqIdx, 1);
     job.attemptsMade = 0;
     job.failedReason = undefined;
     job.finishedAt = undefined;
@@ -461,22 +503,68 @@ export class MemoryQueueDriver implements QueueDriver {
 
   async getNextDelayedTimestamp(queueName: string): Promise<number | null> {
     const bucket = this.buckets.get(queueName);
-    if (!bucket || bucket.delayed.size === 0) {
+    if (!bucket || bucket.delayedSet.size === 0) {
       return null;
     }
-    let earliest: number | null = null;
-    for (const id of bucket.delayed) {
-      const job = bucket.jobs.get(id);
-      if (!job) continue;
-      if (earliest === null || job.processAfter < earliest) {
-        earliest = job.processAfter;
+    while (!bucket.delayedHeap.isEmpty()) {
+      const top = bucket.delayedHeap.peek()!;
+      const job = top.job;
+      if (
+        !bucket.delayedSet.has(job.id) ||
+        job.status !== "delayed" ||
+        job.processAfter !== top.processAfter
+      ) {
+        bucket.delayedHeap.pop();
+        if (job.status !== "delayed") {
+          bucket.delayedSet.delete(job.id);
+        }
+        continue;
       }
+      return top.processAfter;
     }
-    return earliest;
+    return null;
   }
 
   close(): void {
     this.buckets.clear();
+  }
+
+  private resolveLimiter(
+    bucket: QueueBucket,
+    raw: QueueRateLimiterOptions | undefined,
+  ): NormalizedRateLimiter | undefined {
+    if (raw === undefined) {
+      return undefined;
+    }
+    const cacheable = Object.isFrozen(raw);
+    if (cacheable && raw === bucket.lastRawLimiter) {
+      return bucket.lastNormalizedLimiter;
+    }
+    const normalized = normalizeRateLimiter(raw);
+    if (cacheable) {
+      bucket.lastRawLimiter = raw;
+      bucket.lastNormalizedLimiter = normalized;
+    }
+    return normalized;
+  }
+
+  private resolveGroupPolicy(
+    bucket: QueueBucket,
+    raw: GroupConcurrencyOptions | undefined,
+  ): NormalizedGroupConcurrency | undefined {
+    if (raw === undefined) {
+      return undefined;
+    }
+    const cacheable = isCacheableGroupInput(raw);
+    if (cacheable && raw === bucket.lastRawGroupConcurrency) {
+      return bucket.lastNormalizedGroupPolicy;
+    }
+    const normalized = normalizeGroupConcurrency(raw);
+    if (cacheable) {
+      bucket.lastRawGroupConcurrency = raw;
+      bucket.lastNormalizedGroupPolicy = normalized;
+    }
+    return normalized;
   }
 
   private releaseActive(bucket: QueueBucket, jobId: string): void {
@@ -501,60 +589,74 @@ export class MemoryQueueDriver implements QueueDriver {
   ): void {
     const cutoff = now - durationMs;
     const timestamps = bucket.rateLimitTimestamps;
-    let firstValid = 0;
-    while (firstValid < timestamps.length && timestamps[firstValid]! <= cutoff) {
-      firstValid++;
+    let head = bucket.rateLimitHead;
+    const len = timestamps.length;
+    while (head < len && timestamps[head]! <= cutoff) {
+      head += 1;
     }
-    if (firstValid > 0) {
-      timestamps.splice(0, firstValid);
+    if (head === len) {
+      timestamps.length = 0;
+      bucket.rateLimitHead = 0;
+    } else {
+      bucket.rateLimitHead = head;
+      if (head >= 64 && head * 2 >= len) {
+        bucket.rateLimitTimestamps = timestamps.slice(head);
+        bucket.rateLimitHead = 0;
+      }
     }
   }
 
+  private insertDelayed(bucket: QueueBucket, job: StoredJob): void {
+    bucket.delayedSet.add(job.id);
+    bucket.delayedHeap.push({
+      job,
+      processAfter: job.processAfter,
+      seq: ++bucket.delayedSeq,
+    });
+  }
+
   private promoteReadyDelayedJobs(bucket: QueueBucket, now: number): void {
-    if (bucket.delayed.size === 0) {
+    if (bucket.delayedSet.size === 0) {
       return;
     }
-    const ready: Job<any, any>[] = [];
-    for (const id of bucket.delayed) {
-      const job = bucket.jobs.get(id);
-      if (!job) {
-        bucket.delayed.delete(id);
+    while (!bucket.delayedHeap.isEmpty()) {
+      const top = bucket.delayedHeap.peek()!;
+      if (top.processAfter > now) {
+        break;
+      }
+      bucket.delayedHeap.pop();
+      const job = top.job;
+      if (!bucket.delayedSet.has(job.id)) {
         continue;
       }
-      if (job.processAfter <= now) {
-        bucket.delayed.delete(id);
-        job.status = "waiting";
-        ready.push(job);
+      if (job.status !== "delayed") {
+        bucket.delayedSet.delete(job.id);
+        continue;
       }
-    }
-    ready.sort((a, b) => a.processAfter - b.processAfter);
-    for (const job of ready) {
+      if (job.processAfter !== top.processAfter) {
+        continue;
+      }
+      bucket.delayedSet.delete(job.id);
+      job.status = "waiting";
       this.insertWaiting(bucket, job);
     }
   }
 
-  private insertWaiting(bucket: QueueBucket, job: Job<any, any>): void {
-    const entry: WaitingEntry = {
-      id: job.id,
+  private insertWaiting(bucket: QueueBucket, job: StoredJob): void {
+    bucket.waiting.push({
+      job,
       priority: job.priority,
       seq: ++bucket.seq,
-    };
+    });
+  }
 
-    // Binary insert keeping descending priority, then ascending seq (FIFO)
-    let low = 0;
-    let high = bucket.waiting.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      const cur = bucket.waiting[mid]!;
-      const shouldGoBefore =
-        entry.priority > cur.priority ||
-        (entry.priority === cur.priority && entry.seq < cur.seq);
-      if (shouldGoBefore) {
-        high = mid;
-      } else {
-        low = mid + 1;
+  private compactStaleWaiting(bucket: QueueBucket): void {
+    const prev = bucket.waiting.drain();
+    for (let i = 0; i < prev.length; i += 1) {
+      const entry = prev[i]!;
+      if (entry.job.status === "waiting") {
+        bucket.waiting.push(entry);
       }
     }
-    bucket.waiting.splice(low, 0, entry);
   }
 }

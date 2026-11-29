@@ -10,11 +10,13 @@
 export interface RedisQueueClientLike {
   hset(key: string, field: string, value: string): Promise<number>;
   hget(key: string, field: string): Promise<string | null>;
+  hmget?(key: string, ...fields: string[]): Promise<Array<string | null>>;
   hdel(key: string, ...fields: string[]): Promise<number>;
   hvals?(key: string): Promise<string[]>;
   hincrby?(key: string, field: string, increment: number): Promise<number>;
   zadd(key: string, score: number, member: string): Promise<number>;
   zrange(key: string, start: number, stop: number): Promise<string[]>;
+  zrangeWithScores?(key: string, start: number, stop: number): Promise<string[]>;
   zrangebyscore(
     key: string,
     min: number | string,
@@ -64,6 +66,12 @@ export function createBunRedisQueueClient(
       Number(await native.send("HSET", [key, field, value])),
     hget: async (key, field) =>
       (await native.send("HGET", [key, field])) as string | null,
+    hmget: async (key, ...fields) =>
+      fields.length === 0
+        ? []
+        : (((await native.send("HMGET", [key, ...fields])) as Array<
+            string | null
+          > | null) ?? []),
     hdel: async (key, ...fields) =>
       Number(await native.send("HDEL", [key, ...fields])),
     hvals: async (key) =>
@@ -78,6 +86,13 @@ export function createBunRedisQueueClient(
         String(start),
         String(stop),
       ])) as string[],
+    zrangeWithScores: async (key, start, stop) =>
+      ((await native.send("ZRANGE", [
+        key,
+        String(start),
+        String(stop),
+        "WITHSCORES",
+      ])) as string[] | null) ?? [],
     zrangebyscore: async (key, min, max) =>
       (await native.send("ZRANGEBYSCORE", [
         key,

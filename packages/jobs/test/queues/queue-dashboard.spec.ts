@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { waitUntil } from "../_helpers";
 import {
   Injectable,
   Module,
@@ -18,18 +19,6 @@ import {
   type QueueDashboardJobsResponse,
   type QueueDashboardQueuesResponse,
 } from "../../src/queues";
-
-async function waitUntil(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 2000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
-}
 
 describe("QueueDashboardModule (Zero-Dep Queue Admin Dashboard UI & JSON API)", () => {
   it("serves self-contained dark HTML UI and full JSON admin API (queues, jobs, retry, pause, resume)", async () => {

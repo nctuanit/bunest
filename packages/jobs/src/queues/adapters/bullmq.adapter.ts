@@ -21,7 +21,7 @@ import {
   type Provider,
   type Type,
 } from "@bunest/core";
-import { isFunction, isObject, isString } from "@bunest/core/common";
+import { isString } from "@bunest/core/common";
 import { MemoryQueueDriver } from "../drivers/memory.driver";
 import { FlowProducer } from "../flow-producer";
 import { QueueEvents, QueueEventsHost } from "../hosts/queue-events-host.class";
@@ -65,6 +65,12 @@ import type {
   WorkerEventMetadata,
 } from "../interfaces";
 import { Queue } from "../queue";
+import {
+  bindQueueToQueueEvents,
+  createQueueWorkerHandle,
+  getAllLoadedWrappers,
+  resolveWrapperMetatype,
+} from "../queue-helpers";
 import { QueueRegistry } from "../queue.module";
 import {
   BULLMQ_DRIVER,
@@ -149,30 +155,11 @@ async function normalizeBullJob<TData, TResult>(
     statusOverride === undefined && typeof bullJob.getState === "function"
       ? await bullJob.getState()
       : undefined;
-  const createdAt = bullJob.timestamp ?? Date.now();
-  const delay = Math.max(0, bullJob.opts?.delay ?? 0);
-
-  return {
-    id: String(bullJob.id ?? bullJob.opts?.jobId ?? ""),
+  return normalizeBullJobSync(
     queueName,
-    name: bullJob.name,
-    data: bullJob.data,
-    priority: bullJob.opts?.priority ?? 0,
-    maxAttempts: Math.max(1, bullJob.opts?.attempts ?? 1),
-    attemptsMade: bullJob.attemptsMade ?? 0,
-    status: statusOverride ?? mapBullState(rawState, bullJob),
-    backoff: mapBullBackoff(bullJob.opts?.backoff),
-    removeOnComplete: Boolean(bullJob.opts?.removeOnComplete),
-    createdAt,
-    processAfter: createdAt + delay,
-    startedAt: bullJob.processedOn,
-    finishedAt: bullJob.finishedOn,
-    returnValue: bullJob.returnvalue,
-    failedReason: bullJob.failedReason,
-    stacktrace: Array.isArray(bullJob.stacktrace)
-      ? [...bullJob.stacktrace]
-      : [],
-  };
+    bullJob,
+    statusOverride ?? mapBullState(rawState, bullJob),
+  );
 }
 
 function normalizeBullJobSync<TData, TResult>(
@@ -204,58 +191,6 @@ function normalizeBullJobSync<TData, TResult>(
       ? [...bullJob.stacktrace]
       : [],
   };
-}
-
-function collectMergedClassArray<T>(key: symbol, target: Function): T[] {
-  const chain: Function[] = [];
-  let cursor: Function | null = target;
-  while (cursor && cursor !== Function.prototype && cursor !== Object) {
-    chain.push(cursor);
-    const parent = Object.getPrototypeOf(cursor);
-    cursor = typeof parent === "function" ? parent : null;
-  }
-  chain.reverse();
-
-  const merged: T[] = [];
-  for (const ctor of chain) {
-    const own = MetadataRegistry.getOwn<readonly T[]>(key, ctor);
-    if (own) {
-      merged.push(...own);
-    }
-  }
-  return merged;
-}
-
-function getAllLoadedWrappers(
-  discoveryService: DiscoveryService | undefined,
-): InstanceWrapper[] {
-  if (!discoveryService) {
-    return [];
-  }
-  const seen = new Set<InstanceWrapper>();
-  const wrappers: InstanceWrapper[] = [];
-  for (const wrapper of [
-    ...discoveryService.getProviders(),
-    ...discoveryService.getControllers(),
-  ]) {
-    if (!seen.has(wrapper)) {
-      seen.add(wrapper);
-      wrappers.push(wrapper);
-    }
-  }
-  return wrappers;
-}
-
-function resolveWrapperMetatype(
-  wrapper: InstanceWrapper,
-): Function | undefined {
-  if (isObject(wrapper.instance)) {
-    const ctor = (wrapper.instance as { constructor?: unknown }).constructor;
-    if (isFunction(ctor)) {
-      return ctor;
-    }
-  }
-  return isFunction(wrapper.metatype) ? wrapper.metatype : undefined;
 }
 
 function extractBullJobId(rawJob: BullMQJobLike | string | undefined): string {
@@ -293,12 +228,6 @@ function toBullEventJob(
   };
 }
 
-function extractFailedReason(job: Job<unknown, unknown>, err: unknown): string {
-  return err instanceof Error
-    ? err.message
-    : (job.failedReason ?? String(err ?? ""));
-}
-
 function instantiateFlowProducer(
   customClass: Type<unknown> | undefined,
   merged: RegisterFlowProducerOptions,
@@ -324,129 +253,6 @@ function isAdvancedProcessor(
     "callback" in proc &&
     typeof proc.callback === "function"
   );
-}
-
-function createNativeWorkerHandle(
-  queue: Queue<unknown, unknown>,
-): BullMQWorkerLike<unknown, unknown> {
-  return {
-    name: queue.name,
-    on(event: string, listener: (...args: any[]) => void) {
-      queue.on(event, listener);
-      return this;
-    },
-    off(event: string, listener: (...args: any[]) => void) {
-      queue.off(event, listener);
-      return this;
-    },
-    async pause() {
-      queue.pause();
-    },
-    resume() {
-      queue.resume();
-    },
-    async waitUntilReady() {
-      return;
-    },
-    async close() {
-      await queue.close();
-    },
-  };
-}
-
-function bridgeQueueToQueueEvents(
-  queue: Queue<unknown, unknown>,
-  queueEvents: QueueEvents,
-): () => void {
-  let seq = 0;
-  const nextId = () => `${Date.now()}-${++seq}`;
-  const unbinders: Array<() => void> = [];
-
-  unbinders.push(
-    queue.on("added", (job) => {
-      queueEvents.emit("added", { jobId: job.id, name: job.name }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("delayed", (job, delay) => {
-      queueEvents.emit(
-        "delayed",
-        {
-          jobId: job.id,
-          delay: typeof delay === "number" ? delay : job.processAfter,
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("active", (job) => {
-      queueEvents.emit("active", { jobId: job.id, prev: "waiting" }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("completed", (job, result) => {
-      queueEvents.emit(
-        "completed",
-        {
-          jobId: job.id,
-          returnvalue: result ?? job.returnValue,
-          prev: "active",
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("failed", (job, err) => {
-      queueEvents.emit(
-        "failed",
-        {
-          jobId: job.id,
-          failedReason: extractFailedReason(job, err),
-          prev: "active",
-        },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("stalled", (job) => {
-      queueEvents.emit("stalled", { jobId: job.id }, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("dead-letter", (job, err) => {
-      queueEvents.emit(
-        "dead-letter",
-        { jobId: job.id, failedReason: extractFailedReason(job, err) },
-        nextId(),
-      );
-    }),
-  );
-  unbinders.push(
-    queue.on("paused", () => {
-      queueEvents.emit("paused", {}, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("resumed", () => {
-      queueEvents.emit("resumed", {}, nextId());
-    }),
-  );
-  unbinders.push(
-    queue.on("drained", () => {
-      queueEvents.emit("drained", nextId());
-    }),
-  );
-
-  const cleanup = () => {
-    for (const unbind of unbinders.splice(0)) {
-      unbind();
-    }
-  };
-  queueEvents._trackUnbinder(cleanup);
-  return cleanup;
 }
 
 /**
@@ -989,11 +795,11 @@ export class BullMQExplorer implements OnApplicationBootstrap, OnModuleDestroy {
 
     const queue = this.registry.get(listenerMeta.queueName);
     if (queue && !this.driver?.hasWorkerFactory(listenerMeta.queueName)) {
-      const unbind = bridgeQueueToQueueEvents(queue, queueEvents);
+      const unbind = bindQueueToQueueEvents(queue, queueEvents);
       this.detachHandlers.push(unbind);
     }
 
-    const eventMetas = collectMergedClassArray<QueueEventMetadata>(
+    const eventMetas = MetadataRegistry.getMergedClassArray<QueueEventMetadata>(
       QUEUE_EVENT_METADATA,
       ctor,
     );
@@ -1034,7 +840,7 @@ export class BullMQExplorer implements OnApplicationBootstrap, OnModuleDestroy {
       wrapper.scope === Scope.REQUEST ||
       processorMeta.scope === Scope.REQUEST;
 
-    const processMetas = collectMergedClassArray<ProcessMethodMetadata>(
+    const processMetas = MetadataRegistry.getMergedClassArray<ProcessMethodMetadata>(
       QUEUE_PROCESS_METADATA,
       ctor,
     );
@@ -1154,7 +960,7 @@ export class BullMQExplorer implements OnApplicationBootstrap, OnModuleDestroy {
 
     if (instance && typeof instance === "object") {
       // Legacy @OnQueueEvent on @Processor
-      for (const meta of collectMergedClassArray<QueueEventMetadata>(
+      for (const meta of MetadataRegistry.getMergedClassArray<QueueEventMetadata>(
         QUEUE_EVENT_METADATA,
         ctor,
       )) {
@@ -1174,7 +980,7 @@ export class BullMQExplorer implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       // BullMQ v5/v6 @OnWorkerEvent on @Processor
-      for (const meta of collectMergedClassArray<WorkerEventMetadata>(
+      for (const meta of MetadataRegistry.getMergedClassArray<WorkerEventMetadata>(
         QUEUE_WORKER_EVENT_METADATA,
         ctor,
       )) {
@@ -1376,7 +1182,7 @@ export class BullMQExplorer implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
 
-    const nativeHandle = createNativeWorkerHandle(queue);
+    const nativeHandle = createQueueWorkerHandle(queue);
     boundWorker = nativeHandle;
     if (instance instanceof WorkerHost) {
       (instance as unknown as { _worker?: BullMQWorkerLike })._worker =
