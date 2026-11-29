@@ -40,3 +40,12 @@ export const SSE_ABORT_CONTROLLER = Symbol.for(
  * redundant second-pass deep key scanning.
  */
 export const BODY_SANITIZED_SYMBOL = Symbol.for("bunest:http:body_sanitized");
+
+/**
+ * Internal symbol method implemented by built-in pipes (e.g. `ValidationPipe`)
+ * allowing `@bunest/core/http` to execute synchronous validation without
+ * allocating a Promise while preserving `Promise`-returning public `.transform()`.
+ */
+export const PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL = Symbol.for(
+  "bunest:pipe:transform_maybe_sync",
+);

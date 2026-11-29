@@ -1,371 +1,36 @@
-import { HttpStatus } from "../enums/scope.enum";
-import {
-  BadGatewayException,
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  GatewayTimeoutException,
-  GoneException,
-  InternalServerErrorException,
-  MethodNotAllowedException,
-  NotFoundException,
-  NotImplementedException,
-  PayloadTooLargeException,
-  ServiceUnavailableException,
-  TooManyRequestsException,
-  UnauthorizedException,
-  UnprocessableEntityException,
-  UnsupportedMediaTypeException,
-  type HttpExceptionInput,
-} from "../exceptions/built-in.exceptions";
-import {
-  HttpException,
-  type HttpExceptionOptions,
-  type ValidationErrorDetail,
-  type ValidationErrorResponse,
-} from "../exceptions/http.exception";
 import type {
   TransformerPackage,
   ValidationError,
   ValidatorPackage,
 } from "../interfaces/validation.interface";
+import { flattenValidationErrors } from "../validation/utils/error-formatter.util";
+import {
+  HTTP_STATUS_REASON_PHRASES,
+  createStatusHttpException,
+  createValidationHttpException,
+  getHttpReasonPhrase,
+} from "../validation/utils/http-status.util";
+import {
+  DANGEROUS_PROTOTYPE_KEYS,
+  buildDangerousKeyValidationErrors,
+  findDangerousKeys,
+  isNonTraversableObject,
+  type DangerousKeyViolation,
+  type DangerousPrototypeKey,
+} from "../validation/utils/sanitize.util";
 
-type BuiltInHttpExceptionCtor = new (
-  objectOrError?: HttpExceptionInput,
-  descriptionOrOptions?: string | HttpExceptionOptions,
-) => HttpException;
-
-export const HTTP_STATUS_REASON_PHRASES: Readonly<Record<number, string>> = {
-  [HttpStatus.CONTINUE]: "Continue",
-  [HttpStatus.SWITCHING_PROTOCOLS]: "Switching Protocols",
-  [HttpStatus.PROCESSING]: "Processing",
-  [HttpStatus.EARLYHINTS]: "Early Hints",
-  [HttpStatus.OK]: "OK",
-  [HttpStatus.CREATED]: "Created",
-  [HttpStatus.ACCEPTED]: "Accepted",
-  [HttpStatus.NON_AUTHORITATIVE_INFORMATION]: "Non-Authoritative Information",
-  [HttpStatus.NO_CONTENT]: "No Content",
-  [HttpStatus.RESET_CONTENT]: "Reset Content",
-  [HttpStatus.PARTIAL_CONTENT]: "Partial Content",
-  [HttpStatus.AMBIGUOUS]: "Multiple Choices",
-  [HttpStatus.MOVED_PERMANENTLY]: "Moved Permanently",
-  [HttpStatus.FOUND]: "Found",
-  [HttpStatus.SEE_OTHER]: "See Other",
-  [HttpStatus.NOT_MODIFIED]: "Not Modified",
-  [HttpStatus.TEMPORARY_REDIRECT]: "Temporary Redirect",
-  [HttpStatus.PERMANENT_REDIRECT]: "Permanent Redirect",
-  [HttpStatus.BAD_REQUEST]: "Bad Request",
-  [HttpStatus.UNAUTHORIZED]: "Unauthorized",
-  [HttpStatus.PAYMENT_REQUIRED]: "Payment Required",
-  [HttpStatus.FORBIDDEN]: "Forbidden",
-  [HttpStatus.NOT_FOUND]: "Not Found",
-  [HttpStatus.METHOD_NOT_ALLOWED]: "Method Not Allowed",
-  [HttpStatus.NOT_ACCEPTABLE]: "Not Acceptable",
-  [HttpStatus.PROXY_AUTHENTICATION_REQUIRED]: "Proxy Authentication Required",
-  [HttpStatus.REQUEST_TIMEOUT]: "Request Timeout",
-  [HttpStatus.CONFLICT]: "Conflict",
-  [HttpStatus.GONE]: "Gone",
-  [HttpStatus.LENGTH_REQUIRED]: "Length Required",
-  [HttpStatus.PRECONDITION_FAILED]: "Precondition Failed",
-  [HttpStatus.PAYLOAD_TOO_LARGE]: "Payload Too Large",
-  [HttpStatus.URI_TOO_LONG]: "URI Too Long",
-  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: "Unsupported Media Type",
-  [HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE]: "Range Not Satisfiable",
-  [HttpStatus.EXPECTATION_FAILED]: "Expectation Failed",
-  [HttpStatus.I_AM_A_TEAPOT]: "I'm a Teapot",
-  [HttpStatus.MISDIRECTED]: "Misdirected Request",
-  [HttpStatus.UNPROCESSABLE_ENTITY]: "Unprocessable Entity",
-  [HttpStatus.FAILED_DEPENDENCY]: "Failed Dependency",
-  [HttpStatus.PRECONDITION_REQUIRED]: "Precondition Required",
-  [HttpStatus.TOO_MANY_REQUESTS]: "Too Many Requests",
-  [HttpStatus.INTERNAL_SERVER_ERROR]: "Internal Server Error",
-  [HttpStatus.NOT_IMPLEMENTED]: "Not Implemented",
-  [HttpStatus.BAD_GATEWAY]: "Bad Gateway",
-  [HttpStatus.SERVICE_UNAVAILABLE]: "Service Unavailable",
-  [HttpStatus.GATEWAY_TIMEOUT]: "Gateway Timeout",
-  [HttpStatus.HTTP_VERSION_NOT_SUPPORTED]: "HTTP Version Not Supported",
+export {
+  DANGEROUS_PROTOTYPE_KEYS,
+  HTTP_STATUS_REASON_PHRASES,
+  buildDangerousKeyValidationErrors,
+  createStatusHttpException,
+  createValidationHttpException,
+  findDangerousKeys,
+  flattenValidationErrors as flattenValidationErrorDetails,
+  getHttpReasonPhrase,
+  type DangerousKeyViolation,
+  type DangerousPrototypeKey,
 };
-
-const HTTP_EXCEPTION_BY_STATUS: Readonly<
-  Record<number, BuiltInHttpExceptionCtor>
-> = {
-  [HttpStatus.BAD_REQUEST]: BadRequestException,
-  [HttpStatus.UNAUTHORIZED]: UnauthorizedException,
-  [HttpStatus.FORBIDDEN]: ForbiddenException,
-  [HttpStatus.NOT_FOUND]: NotFoundException,
-  [HttpStatus.METHOD_NOT_ALLOWED]: MethodNotAllowedException,
-  [HttpStatus.CONFLICT]: ConflictException,
-  [HttpStatus.GONE]: GoneException,
-  [HttpStatus.PAYLOAD_TOO_LARGE]: PayloadTooLargeException,
-  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: UnsupportedMediaTypeException,
-  [HttpStatus.UNPROCESSABLE_ENTITY]: UnprocessableEntityException,
-  [HttpStatus.TOO_MANY_REQUESTS]: TooManyRequestsException,
-  [HttpStatus.INTERNAL_SERVER_ERROR]: InternalServerErrorException,
-  [HttpStatus.NOT_IMPLEMENTED]: NotImplementedException,
-  [HttpStatus.BAD_GATEWAY]: BadGatewayException,
-  [HttpStatus.SERVICE_UNAVAILABLE]: ServiceUnavailableException,
-  [HttpStatus.GATEWAY_TIMEOUT]: GatewayTimeoutException,
-};
-
-export function getHttpReasonPhrase(statusCode: number): string {
-  return HTTP_STATUS_REASON_PHRASES[statusCode] ?? "Http Exception";
-}
-
-export function createValidationHttpException(
-  details: ValidationErrorDetail[],
-  statusCode: number = HttpStatus.BAD_REQUEST,
-  disableErrorMessages = false,
-): HttpException {
-  const error = getHttpReasonPhrase(statusCode);
-  const ExceptionCtor = HTTP_EXCEPTION_BY_STATUS[statusCode];
-
-  if (disableErrorMessages) {
-    const body = {
-      statusCode,
-      error,
-      message: error,
-    };
-    if (ExceptionCtor) {
-      return new ExceptionCtor(body, error);
-    }
-    return new HttpException(body, statusCode, { description: error });
-  }
-
-  const body: ValidationErrorResponse = {
-    statusCode,
-    error,
-    message: "Validation failed",
-    details,
-  };
-
-  if (ExceptionCtor) {
-    return new ExceptionCtor(body as unknown as Record<string, unknown>, error);
-  }
-
-  return new HttpException(
-    body as unknown as Record<string, unknown>,
-    statusCode,
-    { description: error },
-  );
-}
-
-export function createStatusHttpException(
-  body: Record<string, unknown>,
-  statusCode: number = HttpStatus.BAD_REQUEST,
-): HttpException {
-  const error = getHttpReasonPhrase(statusCode);
-  const ExceptionCtor = HTTP_EXCEPTION_BY_STATUS[statusCode];
-  if (ExceptionCtor) {
-    return new ExceptionCtor(body, error);
-  }
-  return new HttpException(body, statusCode, { description: error });
-}
-
-const ARRAY_INDEX_REGEX = /^\d+$/;
-
-function buildFieldPath(
-  parentPath: string,
-  property: string | undefined,
-  parentIsDefinitelyNonArray: boolean,
-): string {
-  const prop = typeof property === "string" ? property : "";
-  if (prop.length === 0) {
-    return parentPath;
-  }
-  if (parentPath.length === 0) {
-    return prop;
-  }
-  if (!parentIsDefinitelyNonArray && ARRAY_INDEX_REGEX.test(prop)) {
-    return `${parentPath}[${prop}]`;
-  }
-  return `${parentPath}.${prop}`;
-}
-
-export function flattenValidationErrorDetails(
-  errors: readonly ValidationError[],
-  parentPath = "",
-  parentIsDefinitelyNonArray = false,
-): ValidationErrorDetail[] {
-  const details: ValidationErrorDetail[] = [];
-
-  for (const error of errors) {
-    const fieldPath = buildFieldPath(
-      parentPath,
-      error.property,
-      parentIsDefinitelyNonArray,
-    );
-
-    if (error.constraints && Object.keys(error.constraints).length > 0) {
-      const normalizedConstraints: Record<string, string> = {};
-      for (const [constraintKey, message] of Object.entries(
-        error.constraints,
-      )) {
-        normalizedConstraints[constraintKey] =
-          typeof message === "string" ? message : String(message ?? "");
-      }
-      details.push({
-        field: fieldPath,
-        constraints: normalizedConstraints,
-        messages: Object.values(normalizedConstraints),
-      });
-    }
-
-    if (error.children && error.children.length > 0) {
-      const childParentNonArray =
-        error.value !== undefined && !Array.isArray(error.value);
-      details.push(
-        ...flattenValidationErrorDetails(
-          error.children,
-          fieldPath,
-          childParentNonArray,
-        ),
-      );
-    }
-  }
-
-  return details;
-}
-
-export const DANGEROUS_PROTOTYPE_KEYS = Object.freeze([
-  "__proto__",
-  "constructor",
-  "prototype",
-] as const);
-
-export type DangerousPrototypeKey = (typeof DANGEROUS_PROTOTYPE_KEYS)[number];
-
-export interface DangerousKeyViolation {
-  readonly path: string;
-  readonly key: DangerousPrototypeKey;
-  readonly segments: readonly (string | number)[];
-}
-
-function isNonTraversableObject(value: object): boolean {
-  if (
-    value instanceof Date ||
-    value instanceof RegExp ||
-    value instanceof ArrayBuffer ||
-    ArrayBuffer.isView(value) ||
-    value instanceof Map ||
-    value instanceof Set ||
-    value instanceof WeakMap ||
-    value instanceof WeakSet
-  ) {
-    return true;
-  }
-
-  if (typeof Blob !== "undefined" && value instanceof Blob) {
-    return true;
-  }
-  if (typeof URL !== "undefined" && value instanceof URL) {
-    return true;
-  }
-  if (
-    typeof ReadableStream !== "undefined" &&
-    value instanceof ReadableStream
-  ) {
-    return true;
-  }
-  if (typeof Response !== "undefined" && value instanceof Response) {
-    return true;
-  }
-  if (typeof Request !== "undefined" && value instanceof Request) {
-    return true;
-  }
-
-  return false;
-}
-
-function appendSegment(parentPath: string, segment: string | number): string {
-  if (typeof segment === "number") {
-    return `${parentPath}[${segment}]`;
-  }
-  return parentPath.length > 0 ? `${parentPath}.${segment}` : segment;
-}
-
-export function findDangerousKeys(value: unknown): DangerousKeyViolation[] {
-  const violations: DangerousKeyViolation[] = [];
-  const activeAncestors = new Set<object>();
-
-  const walk = (
-    current: unknown,
-    currentPath: string,
-    segments: readonly (string | number)[],
-  ): void => {
-    if (typeof current !== "object" || current === null) {
-      return;
-    }
-
-    if (activeAncestors.has(current)) {
-      return;
-    }
-
-    activeAncestors.add(current);
-    try {
-      for (const dangerousKey of DANGEROUS_PROTOTYPE_KEYS) {
-        if (Object.hasOwn(current, dangerousKey)) {
-          violations.push({
-            path: appendSegment(currentPath, dangerousKey),
-            key: dangerousKey,
-            segments: [...segments, dangerousKey],
-          });
-        }
-      }
-
-      if (isNonTraversableObject(current)) {
-        return;
-      }
-
-      if (Array.isArray(current)) {
-        for (let i = 0; i < current.length; i += 1) {
-          walk(current[i], appendSegment(currentPath, i), [...segments, i]);
-        }
-        return;
-      }
-
-      const record = current as Record<string, unknown>;
-      for (const key of Object.keys(record)) {
-        if (
-          key === "__proto__" ||
-          key === "constructor" ||
-          key === "prototype"
-        ) {
-          continue;
-        }
-        walk(record[key], appendSegment(currentPath, key), [...segments, key]);
-      }
-    } finally {
-      activeAncestors.delete(current);
-    }
-  };
-
-  walk(value, "", []);
-  return violations;
-}
-
-export function buildDangerousKeyValidationErrors(
-  violations: readonly DangerousKeyViolation[],
-): ValidationError[] {
-  return violations.map((violation) => {
-    const leaf: ValidationError = {
-      property: violation.key,
-      children: [],
-      constraints: {
-        forbiddenKey: `property ${violation.key} is not allowed`,
-      },
-    };
-
-    let current: ValidationError = leaf;
-    for (let i = violation.segments.length - 2; i >= 0; i -= 1) {
-      current = {
-        property: String(violation.segments[i]),
-        children: [current],
-      };
-    }
-
-    return current;
-  });
-}
 
 const NATIVE_VALIDATOR_ENGINE_SYMBOL = Symbol.for(
   "bunest:class-validator:engine",
@@ -402,6 +67,7 @@ export interface ValidationMetadataLike {
 }
 
 export interface ValidationMetadataStorageLike {
+  readonly epoch?: number;
   getTargetValidationMetadatas(
     targetConstructor: Function,
     targetSchema: string,
@@ -437,22 +103,32 @@ let cachedUpstreamTransformerPkg: TransformerPackage | null | undefined;
 let triedLoadingNativeValidator = false;
 let triedLoadingNativeTransformer = false;
 
+const OPTIONAL_PKG_NOT_FOUND = Symbol("bunest:optional_pkg_not_found");
+const optionalPackageCache = new Map<string, unknown>();
+
 function tryLoadOptionalPackage<T>(
   segments: readonly string[],
   separator = "-",
 ): T | undefined {
   const pkgName = segments.join(separator);
+  if (optionalPackageCache.has(pkgName)) {
+    const cached = optionalPackageCache.get(pkgName);
+    return cached === OPTIONAL_PKG_NOT_FOUND ? undefined : (cached as T);
+  }
   const bases = [import.meta.dir, process.cwd()];
   for (let i = 0; i < bases.length; i++) {
     const base = bases[i];
     if (!base) continue;
     try {
       const resolved = Bun.resolveSync(pkgName, base);
-      return require(resolved) as T;
+      const loaded = require(resolved) as T;
+      optionalPackageCache.set(pkgName, loaded);
+      return loaded;
     } catch {
       // Try next resolution root
     }
   }
+  optionalPackageCache.set(pkgName, OPTIONAL_PKG_NOT_FOUND);
   return undefined;
 }
 
@@ -605,25 +281,39 @@ function hasNativeTransformerMetadataFor(target: Function | undefined): boolean 
   return Boolean(storage?.hasMetadataFor?.(target));
 }
 
+interface UpstreamTransformerStorageLike {
+  _typeMetadatas?: Map<Function, unknown>;
+  _exposeMetadatas?: Map<Function, unknown>;
+  _excludeMetadatas?: Map<Function, unknown>;
+  _transformMetadatas?: Map<Function, unknown>;
+}
+
+let cachedUpstreamTransformerStorages:
+  | readonly UpstreamTransformerStorageLike[]
+  | undefined;
+
+function getUpstreamTransformerStorages(): readonly UpstreamTransformerStorageLike[] {
+  if (cachedUpstreamTransformerStorages !== undefined) {
+    return cachedUpstreamTransformerStorages;
+  }
+  const storages: UpstreamTransformerStorageLike[] = [];
+  for (const variant of ["cjs", "esm5"]) {
+    const mod = tryLoadOptionalPackage<{
+      defaultMetadataStorage?: UpstreamTransformerStorageLike;
+    }>(["class-transformer", variant, "storage"], "/");
+    if (mod?.defaultMetadataStorage) {
+      storages.push(mod.defaultMetadataStorage);
+    }
+  }
+  cachedUpstreamTransformerStorages = storages;
+  return storages;
+}
+
 function hasUpstreamTransformerMetadataFor(
   target: Function | undefined,
 ): boolean {
   if (typeof target !== "function") return false;
-  const ctStorages: Array<{
-    _typeMetadatas?: Map<Function, unknown>;
-    _exposeMetadatas?: Map<Function, unknown>;
-    _excludeMetadatas?: Map<Function, unknown>;
-    _transformMetadatas?: Map<Function, unknown>;
-  }> = [];
-  for (const variant of ["cjs", "esm5"]) {
-    const mod = tryLoadOptionalPackage<{ defaultMetadataStorage?: any }>(
-      ["class-transformer", variant, "storage"],
-      "/",
-    );
-    if (mod?.defaultMetadataStorage) {
-      ctStorages.push(mod.defaultMetadataStorage);
-    }
-  }
+  const ctStorages = getUpstreamTransformerStorages();
   if (ctStorages.length === 0) return false;
   let cur: Function | null = target;
   while (

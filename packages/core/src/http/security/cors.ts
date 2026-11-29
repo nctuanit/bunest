@@ -15,6 +15,10 @@ export interface NormalizedCorsOptions {
   readonly preflightContinue: boolean;
   readonly optionsSuccessStatus: number;
   readonly delegate?: CorsOptionsDelegate;
+  /** `true` when non-preflight CORS headers can be resolved synchronously without Promises. */
+  readonly isStatic?: boolean;
+  /** Precomputed header tuples when `origin === "*"` and `credentials === false`. */
+  readonly staticWildcardHeaders?: ReadonlyArray<readonly [string, string]>;
 }
 
 export interface CorsEvaluationResult {
@@ -36,6 +40,28 @@ function joinHeaderList(
   return value;
 }
 
+const WILDCARD_ONLY_HEADERS: ReadonlyArray<readonly [string, string]> =
+  /* @__PURE__ */ Object.freeze([
+    /* @__PURE__ */ Object.freeze(["Access-Control-Allow-Origin", "*"] as const),
+  ]);
+
+function buildStaticWildcardHeaders(
+  origin: CorsOrigin,
+  credentials: boolean,
+  exposedHeaders: string | undefined,
+): ReadonlyArray<readonly [string, string]> | undefined {
+  if (origin !== "*" || credentials) {
+    return undefined;
+  }
+  if (!exposedHeaders) {
+    return WILDCARD_ONLY_HEADERS;
+  }
+  return Object.freeze([
+    Object.freeze(["Access-Control-Allow-Origin", "*"] as const),
+    Object.freeze(["Access-Control-Expose-Headers", exposedHeaders] as const),
+  ]);
+}
+
 export function normalizeCorsOptions(
   cors: boolean | CorsOptions | CorsOptionsDelegate | undefined,
 ): NormalizedCorsOptions | undefined {
@@ -50,6 +76,7 @@ export function normalizeCorsOptions(
       preflightContinue: false,
       optionsSuccessStatus: 204,
       delegate: cors,
+      isStatic: false,
     };
   }
 
@@ -59,18 +86,29 @@ export function normalizeCorsOptions(
       credentials: false,
       preflightContinue: false,
       optionsSuccessStatus: 204,
+      isStatic: true,
+      staticWildcardHeaders: WILDCARD_ONLY_HEADERS,
     };
   }
 
+  const origin = cors.origin ?? "*";
+  const credentials = cors.credentials ?? false;
+  const exposedHeaders = joinHeaderList(cors.exposedHeaders);
   return {
-    origin: cors.origin ?? "*",
+    origin,
     methods: joinHeaderList(cors.methods),
     allowedHeaders: joinHeaderList(cors.allowedHeaders),
-    exposedHeaders: joinHeaderList(cors.exposedHeaders),
-    credentials: cors.credentials ?? false,
+    exposedHeaders,
+    credentials,
     maxAge: cors.maxAge,
     preflightContinue: cors.preflightContinue ?? false,
     optionsSuccessStatus: cors.optionsSuccessStatus ?? 204,
+    isStatic: typeof origin !== "function",
+    staticWildcardHeaders: buildStaticWildcardHeaders(
+      origin,
+      credentials,
+      exposedHeaders,
+    ),
   };
 }
 
@@ -100,12 +138,11 @@ function appendVary(headers: Headers, token: string): void {
   }
 }
 
-async function resolveAllowedOrigin(
+function resolveAllowedOriginSync(
   originOption: CorsOrigin,
   requestOrigin: string | null,
-  req: Request,
   credentials: boolean,
-): Promise<{ value: string | null; varyOrigin: boolean }> {
+): { value: string | null; varyOrigin: boolean } {
   if (originOption === false) {
     return { value: null, varyOrigin: false };
   }
@@ -149,7 +186,8 @@ async function resolveAllowedOrigin(
     if (!requestOrigin) {
       return { value: null, varyOrigin: true };
     }
-    for (const rule of originOption) {
+    for (let i = 0; i < originOption.length; i++) {
+      const rule = originOption[i];
       if (typeof rule === "string") {
         if (rule === "*" && !credentials) {
           return { value: "*", varyOrigin: false };
@@ -164,6 +202,55 @@ async function resolveAllowedOrigin(
     return { value: null, varyOrigin: true };
   }
 
+  return { value: null, varyOrigin: false };
+}
+
+/**
+ * Synchronously applies CORS response headers for non-preflight requests when
+ * `options.isStatic` is `true` (zero Promise / intermediate `Headers` allocation).
+ */
+export function applySyncCorsHeaders(
+  target: Headers,
+  req: Request,
+  options: NormalizedCorsOptions,
+): void {
+  const precomputed = options.staticWildcardHeaders;
+  if (precomputed !== undefined) {
+    for (let i = 0; i < precomputed.length; i++) {
+      const entry = precomputed[i]!;
+      target.set(entry[0], entry[1]);
+    }
+    return;
+  }
+
+  const requestOrigin = req.headers.get("origin");
+  const { value: allowedOrigin, varyOrigin } = resolveAllowedOriginSync(
+    options.origin,
+    requestOrigin,
+    options.credentials,
+  );
+
+  if (varyOrigin) {
+    appendVary(target, "Origin");
+  }
+
+  if (allowedOrigin !== null) {
+    target.set("Access-Control-Allow-Origin", allowedOrigin);
+    if (options.credentials && allowedOrigin !== "*") {
+      target.set("Access-Control-Allow-Credentials", "true");
+    }
+    if (options.exposedHeaders) {
+      target.set("Access-Control-Expose-Headers", options.exposedHeaders);
+    }
+  }
+}
+
+async function resolveAllowedOrigin(
+  originOption: CorsOrigin,
+  requestOrigin: string | null,
+  req: Request,
+  credentials: boolean,
+): Promise<{ value: string | null; varyOrigin: boolean }> {
   if (typeof originOption === "function") {
     const decision = await originOption(requestOrigin, req);
     if (typeof decision === "string") {
@@ -175,7 +262,7 @@ async function resolveAllowedOrigin(
     return { value: null, varyOrigin: true };
   }
 
-  return { value: null, varyOrigin: false };
+  return resolveAllowedOriginSync(originOption, requestOrigin, credentials);
 }
 
 async function resolveCorsDelegate(

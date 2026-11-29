@@ -40,8 +40,10 @@ import type {
 import { assertBodySizeHeader } from "../parsers/body-parser";
 import type { ScannedRoute } from "../scanner/controller-scanner";
 import {
+  applySyncCorsHeaders,
   createPreflightResponse,
   evaluateCors,
+  isCorsPreflightRequest,
   mergeCorsHeaders,
   type NormalizedCorsOptions,
 } from "../security/cors";
@@ -49,7 +51,7 @@ import type { CompiledCsrfProtection } from "../security/csrf-protection";
 import {
   applySecurityHeaders,
   type CompiledSecurityHeaders,
-} from "../security/security-headers";
+} from "../security/security-headers.apply";
 import {
   type CompiledExceptionFilter,
   type DefaultExceptionFilter,
@@ -60,6 +62,7 @@ import {
 import {
   type CompiledParameter,
   hasStandardSchemaValidationPipe,
+  invokePipeMaybeSync,
   resolveRouteArguments,
   runInlineStandardSchema,
 } from "./param-extractor";
@@ -107,6 +110,8 @@ export interface CompiledRoute {
   readonly isStandardResponse?: boolean;
   readonly defaultStatus?: number;
   readonly hasCustomParam?: boolean;
+  readonly singletonSharedHasStandardSchemaPipe?: boolean;
+  readonly singletonParamHasStandardSchemaPipe?: readonly boolean[];
 }
 
 export interface PipelineRuntimeConfig {
@@ -200,7 +205,11 @@ function serializeFastOrFull(
       (status < 100 || status >= 200)
     ) {
       try {
-        return Response.json(value, FAST_JSON_STATUS[status] ?? { status });
+        const res = Response.json(value, FAST_JSON_STATUS[status] ?? { status });
+        if (runtime?.cors?.isStatic) {
+          applySyncCorsHeaders(res.headers, ctx.request, runtime.cors);
+        }
+        return res;
       } catch (err) {
         throw new InternalServerErrorException(
           "Failed to serialize response body",
@@ -208,6 +217,9 @@ function serializeFastOrFull(
         );
       }
     }
+  }
+  if (runtime?.cors?.isStatic && !ctx.hasCorsHeaders()) {
+    applySyncCorsHeaders(ctx.corsHeaders, ctx.request, runtime.cors);
   }
   const out = serializeResponseMaybeAsync(value, compiled.route, ctx);
   if (runtime && isThenable(out)) {
@@ -222,6 +234,9 @@ function handleFastError(
   ctx: RequestContext,
   runtime: PipelineRuntimeConfig,
 ): Promise<Response> {
+  if (runtime.cors?.isStatic && !ctx.hasCorsHeaders()) {
+    applySyncCorsHeaders(ctx.corsHeaders, ctx.request, runtime.cors);
+  }
   const mappedError = runtime.mapException
     ? runtime.mapException(error)
     : error;
@@ -240,6 +255,54 @@ function handleFastError(
   );
 }
 
+async function runSingleArgResumeAsync(
+  pendingValue: PromiseLike<unknown>,
+  sharedStartIndex: number,
+  paramStartIndex: number,
+  param: CompiledParameter,
+  sharedPipes: readonly PipeTransform[],
+  paramPipes: readonly PipeTransform[],
+  compiled: CompiledRoute,
+  ctx: RequestContext,
+  runtime: PipelineRuntimeConfig,
+): Promise<Response> {
+  try {
+    let val = await pendingValue;
+
+    if (!param.skipHigherScopePipes && sharedStartIndex < sharedPipes.length) {
+      for (let i = sharedStartIndex; i < sharedPipes.length; i++) {
+        const pipe = sharedPipes[i];
+        if (pipe) {
+          const transformed = invokePipeMaybeSync(pipe, val, param.metadata);
+          val = isThenable(transformed) ? await transformed : transformed;
+        }
+      }
+    }
+
+    if (paramStartIndex < paramPipes.length) {
+      for (let i = paramStartIndex; i < paramPipes.length; i++) {
+        const pipe = paramPipes[i];
+        if (pipe) {
+          const transformed = invokePipeMaybeSync(pipe, val, param.metadata);
+          val = isThenable(transformed) ? await transformed : transformed;
+        }
+      }
+    }
+
+    let result = compiled.singletonHandler!.call(
+      compiled.singletonController,
+      val,
+    );
+    if (isThenable(result)) {
+      result = await result;
+    }
+
+    return await serializeFastOrFull(result, compiled, ctx, runtime);
+  } catch (err) {
+    return handleFastError(err, compiled, ctx, runtime);
+  }
+}
+
 async function runSingleArgAsync(
   extracted: unknown,
   param: CompiledParameter,
@@ -253,20 +316,31 @@ async function runSingleArgAsync(
     let val = isThenable(extracted) ? await extracted : extracted;
 
     if (!(val instanceof HttpResponseContext)) {
-      const delegatedToPipe =
-        (!param.skipHigherScopePipes &&
-          hasStandardSchemaValidationPipe(sharedPipes)) ||
-        hasStandardSchemaValidationPipe(paramPipes);
-
-      if (param.schema && !delegatedToPipe) {
-        val = await runInlineStandardSchema(param.schema, val, param.metadata);
+      if (param.schema) {
+        const sharedHasStd =
+          compiled.singletonSharedHasStandardSchemaPipe !== undefined
+            ? compiled.singletonSharedHasStandardSchemaPipe
+            : hasStandardSchemaValidationPipe(sharedPipes);
+        const paramHasStd =
+          compiled.singletonParamHasStandardSchemaPipe !== undefined
+            ? Boolean(compiled.singletonParamHasStandardSchemaPipe[0])
+            : hasStandardSchemaValidationPipe(paramPipes);
+        const delegatedToPipe =
+          (!param.skipHigherScopePipes && sharedHasStd) || paramHasStd;
+        if (!delegatedToPipe) {
+          val = await runInlineStandardSchema(
+            param.schema,
+            val,
+            param.metadata,
+          );
+        }
       }
 
       if (!param.skipHigherScopePipes && sharedPipes.length > 0) {
         for (let i = 0; i < sharedPipes.length; i++) {
           const pipe = sharedPipes[i];
           if (pipe) {
-            const transformed = pipe.transform(val, param.metadata);
+            const transformed = invokePipeMaybeSync(pipe, val, param.metadata);
             val = isThenable(transformed) ? await transformed : transformed;
           }
         }
@@ -276,7 +350,7 @@ async function runSingleArgAsync(
         for (let i = 0; i < paramPipes.length; i++) {
           const pipe = paramPipes[i];
           if (pipe) {
-            const transformed = pipe.transform(val, param.metadata);
+            const transformed = invokePipeMaybeSync(pipe, val, param.metadata);
             val = isThenable(transformed) ? await transformed : transformed;
           }
         }
@@ -321,6 +395,8 @@ async function runMultiArgAsync(
         compiled.singletonParamPipes!,
         ctx,
         execCtx,
+        compiled.singletonSharedHasStandardSchemaPipe,
+        compiled.singletonParamHasStandardSchemaPipe,
       );
     } catch (paramErr) {
       await ctx.cleanupUploadedDiskFiles();
@@ -343,7 +419,7 @@ async function runMultiArgAsync(
 
 /**
  * Ultra-lean hot path for pure singleton routes with zero middleware, zero guards,
- * zero interceptors, and CORS disabled. Preserves full `AsyncLocalStorage` propagation,
+ * zero interceptors, and CORS disabled or static. Preserves full `AsyncLocalStorage` propagation,
  * body-limit enforcement, pipes, and exception filter handling while eliminating
  * unnecessary Promises, `Headers`, `HttpResponseContext`, and `HttpExecutionContext` allocations.
  */
@@ -351,7 +427,21 @@ export function executeFastSingletonRoute(
   compiled: CompiledRoute,
   ctx: RequestContext,
   runtime: PipelineRuntimeConfig,
+  allowedMethodsForPath?: string,
 ): Response | Promise<Response> {
+  if (
+    runtime.cors &&
+    ctx.request.method === "OPTIONS" &&
+    isCorsPreflightRequest(ctx.request)
+  ) {
+    return executeFullCompiledRoute(
+      compiled,
+      ctx,
+      runtime,
+      allowedMethodsForPath,
+    );
+  }
+
   return requestContextStorage.run(ctx, () => {
     try {
       if (shouldEnforceBodyLimitHeader(ctx.request, runtime)) {
@@ -404,15 +494,67 @@ export function executeFastSingletonRoute(
 
         const extracted = p0.extract(ctx, execCtx);
 
-        if (
-          !p0.isAsync &&
-          !isThenable(extracted) &&
-          (p0.skipHigherScopePipes || sharedPipes.length === 0) &&
-          p0Pipes.length === 0
-        ) {
+        if (!p0.isAsync && !isThenable(extracted) && !p0.schema) {
+          let val = extracted;
+          if (!(val instanceof HttpResponseContext)) {
+            if (!p0.skipHigherScopePipes && sharedPipes.length > 0) {
+              for (let i = 0; i < sharedPipes.length; i++) {
+                const pipe = sharedPipes[i];
+                if (pipe) {
+                  const transformed = invokePipeMaybeSync(
+                    pipe,
+                    val,
+                    p0.metadata,
+                  );
+                  if (isThenable(transformed)) {
+                    return runSingleArgResumeAsync(
+                      transformed,
+                      i + 1,
+                      0,
+                      p0,
+                      sharedPipes,
+                      p0Pipes,
+                      compiled,
+                      ctx,
+                      runtime,
+                    );
+                  }
+                  val = transformed;
+                }
+              }
+            }
+
+            if (p0Pipes.length > 0) {
+              for (let i = 0; i < p0Pipes.length; i++) {
+                const pipe = p0Pipes[i];
+                if (pipe) {
+                  const transformed = invokePipeMaybeSync(
+                    pipe,
+                    val,
+                    p0.metadata,
+                  );
+                  if (isThenable(transformed)) {
+                    return runSingleArgResumeAsync(
+                      transformed,
+                      sharedPipes.length,
+                      i + 1,
+                      p0,
+                      sharedPipes,
+                      p0Pipes,
+                      compiled,
+                      ctx,
+                      runtime,
+                    );
+                  }
+                  val = transformed;
+                }
+              }
+            }
+          }
+
           const result = compiled.singletonHandler!.call(
             compiled.singletonController,
-            extracted,
+            val,
           );
           if (isThenable(result)) {
             if (
@@ -427,7 +569,7 @@ export function executeFastSingletonRoute(
               );
             }
             return Promise.resolve(result)
-              .then((val) => serializeFastOrFull(val, compiled, ctx, runtime))
+              .then((v) => serializeFastOrFull(v, compiled, ctx, runtime))
               .catch((err) => handleFastError(err, compiled, ctx, runtime));
           }
           return serializeFastOrFull(result, compiled, ctx, runtime);
@@ -596,7 +738,12 @@ export function executeCompiledRoute(
     ctx.enableSseSignal();
   }
   if (compiled.isFastSingleton) {
-    return executeFastSingletonRoute(compiled, ctx, runtime);
+    return executeFastSingletonRoute(
+      compiled,
+      ctx,
+      runtime,
+      allowedMethodsForPath,
+    );
   }
   return executeFullCompiledRoute(
     compiled,
@@ -606,7 +753,9 @@ export function executeCompiledRoute(
   );
 }
 
-function toRequestMethodEnum(method: RouteHttpMethod): RequestMethod {
+export function routeMethodToRequestMethod(
+  method: RouteHttpMethod,
+): RequestMethod {
   switch (method) {
     case "GET":
       return RequestMethod.GET;
@@ -761,7 +910,9 @@ async function executeFullCompiledRoute(
     let activeFilters: readonly CompiledExceptionFilter[] =
       compiled.singletonFilters ?? runtime.globalFilters;
 
+    let finalized = false;
     const finalizeResponse = async (res: Response): Promise<Response> => {
+      finalized = true;
       const secured = runtime.securityHeaders
         ? applySecurityHeaders(res, runtime.securityHeaders)
         : res;
@@ -821,16 +972,20 @@ async function executeFullCompiledRoute(
       // Stage 3: Security / CORS Pre-Processing
       if (runtime.onErrorTrace) ctx.traceStage = "security";
       if (runtime.cors) {
-        const corsResult = await evaluateCors(
-          ctx.request,
-          runtime.cors,
-          allowedMethodsForPath,
-        );
-        mergeCorsHeaders(ctx.corsHeaders, corsResult.headers);
+        if (runtime.cors.isStatic && !isCorsPreflightRequest(ctx.request)) {
+          applySyncCorsHeaders(ctx.corsHeaders, ctx.request, runtime.cors);
+        } else {
+          const corsResult = await evaluateCors(
+            ctx.request,
+            runtime.cors,
+            allowedMethodsForPath,
+          );
+          mergeCorsHeaders(ctx.corsHeaders, corsResult.headers);
 
-        if (corsResult.isPreflight && !runtime.cors.preflightContinue) {
-          const preflight = createPreflightResponse(corsResult, runtime.cors);
-          return await finalizeResponse(preflight);
+          if (corsResult.isPreflight && !runtime.cors.preflightContinue) {
+            const preflight = createPreflightResponse(corsResult, runtime.cors);
+            return await finalizeResponse(preflight);
+          }
         }
       }
 
@@ -1002,6 +1157,12 @@ async function executeFullCompiledRoute(
               paramPipesList,
               ctx,
               executionContext,
+              compiled.requiresRequestScope
+                ? undefined
+                : compiled.singletonSharedHasStandardSchemaPipe,
+              compiled.requiresRequestScope
+                ? undefined
+                : compiled.singletonParamHasStandardSchemaPipe,
             );
           } catch (paramErr) {
             await ctx.cleanupUploadedDiskFiles();
@@ -1011,7 +1172,7 @@ async function executeFullCompiledRoute(
           // Stage 9: Invoke controller handler (+ optional onRouteTriggered hook)
           if (runtime.onRouteTriggered) {
             runtime.onRouteTriggered(
-              toRequestMethodEnum(route.method),
+              routeMethodToRequestMethod(route.method),
               route.fullPath,
             );
           }
@@ -1139,7 +1300,7 @@ async function executeFullCompiledRoute(
         }
         return await finalizeResponse(response);
       });
-      return runtime.securityHeaders
+      return !finalized && runtime.securityHeaders
         ? applySecurityHeaders(mwResponse, runtime.securityHeaders)
         : mwResponse;
       };

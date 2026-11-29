@@ -52,7 +52,13 @@ export interface PromiseTimeoutOptions {
   readonly onTimeout?: (timeoutMs: number) => Error;
 }
 
-function isAsyncIterable<T>(value: unknown): value is AsyncIterable<T> {
+/**
+ * Returns `true` when `value` implements the `AsyncIterable` protocol
+ * (`typeof value[Symbol.asyncIterator] === "function"`).
+ */
+export function isAsyncIterable<T = unknown>(
+  value: unknown,
+): value is AsyncIterable<T> {
   return (
     isNotNull(value) &&
     isTypeof(value, ["object", "function"]) &&

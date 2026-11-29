@@ -737,6 +737,7 @@ export {
   unflattenObject,
   unique,
   uniqueBy,
+  unrefTimer,
   unwrapOptionOr,
   unwrapResult,
   unwrapResultOr,
@@ -848,6 +849,7 @@ export {
 
 // Async Stream Interceptor Helpers
 export {
+  isAsyncIterable,
   mapAsyncIterable,
   tapAsyncIterable,
   withTimeout,
@@ -888,9 +890,11 @@ export {
   type ValidationPipeOptions,
 } from "./pipes/validation.pipe";
 export {
-  StandardSchemaValidationPipe,
   formatStandardSchemaIssues,
   formatStandardSchemaPath,
+} from "./pipes/standard-schema-format.util";
+export {
+  StandardSchemaValidationPipe,
   type StandardSchemaValidationPipeOptions,
 } from "./pipes/standard-schema-validation.pipe";
 export {

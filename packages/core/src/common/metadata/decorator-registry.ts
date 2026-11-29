@@ -22,6 +22,9 @@ interface DecoratorRegistryStore {
 }
 
 const REGISTRY_SYMBOL = Symbol.for("bunest:decorator_registry:v1");
+export const INTERNAL_CLASS_MARKER_SYMBOL = Symbol.for(
+  "bunest:decorator_registry:internal",
+);
 
 function getStore(): DecoratorRegistryStore {
   const g = globalThis as Record<PropertyKey, unknown>;
@@ -65,7 +68,7 @@ export class DecoratorRegistry {
     const store = getStore();
     if (
       (kind === "controller" || kind === "injectable") &&
-      store.internals.has(cls)
+      DecoratorRegistry.isInternal(cls)
     ) {
       return;
     }
@@ -176,7 +179,13 @@ export class DecoratorRegistry {
   }
 
   static isInternal(cls: Function): boolean {
-    return getStore().internals.has(cls);
+    return (
+      getStore().internals.has(cls) ||
+      (Object.hasOwn(cls, INTERNAL_CLASS_MARKER_SYMBOL) &&
+        (cls as unknown as Record<PropertyKey, unknown>)[
+          INTERNAL_CLASS_MARKER_SYMBOL
+        ] === true)
+    );
   }
 
   /**

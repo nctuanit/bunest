@@ -50,6 +50,27 @@ export function isPromiseFulfilled(promise: Promise<unknown>): boolean {
 }
 
 /**
+ * Calls `.unref()` on a timer handle when supported by the runtime so the timer
+ * does not keep the event loop alive during graceful shutdown. Safe no-op on
+ * WinterTC/browser runtimes where timer handles are numeric IDs.
+ */
+export function unrefTimer(
+  timer:
+    | ReturnType<typeof setTimeout>
+    | ReturnType<typeof setInterval>
+    | { unref?: () => void }
+    | null
+    | undefined,
+): void {
+  if (
+    timer &&
+    typeof (timer as { unref?: () => void }).unref === "function"
+  ) {
+    (timer as { unref: () => void }).unref();
+  }
+}
+
+/**
  * Maps `items` asynchronously with bounded concurrency while preserving input order.
  */
 export async function mapLimit<T, R>(

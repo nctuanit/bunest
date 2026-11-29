@@ -1,7 +1,10 @@
-import { BODY_SANITIZED_SYMBOL } from "../constants/tokens";
+import {
+  BODY_SANITIZED_SYMBOL,
+  PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL,
+} from "../constants/tokens";
 import { Inject, Injectable, Optional } from "../decorators/core.decorators";
 import { hasEntitySchema } from "../decorators/entity-schema.decorators";
-import { DecoratorRegistry } from "../metadata/decorator-registry";
+import { INTERNAL_CLASS_MARKER_SYMBOL } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
 import {
   transformEntityWithPipe,
@@ -25,7 +28,7 @@ import type {
 } from "../interfaces/validation.interface";
 import { stripProtoKeys as stripProtoKeysUtil } from "../utils/common.utils";
 import { ternaryFor } from "../utils/ternary.util";
-import { isFunction, isString } from "../utils/type-guards.util";
+import { isFunction, isPromiseLike, isString } from "../utils/type-guards.util";
 import {
   OMITTED_ERRORS_MESSAGE,
   resolveMaxErrorMessagesLength,
@@ -37,6 +40,8 @@ import {
   findDangerousKeys,
   flattenValidationErrorDetails,
   getHttpReasonPhrase,
+  getNativeValidatorStorage,
+  getUpstreamValidatorStorage,
   getValidationMetadatasForTarget,
   loadDefaultTransformerPackage,
   loadDefaultValidatorPackage,
@@ -44,6 +49,44 @@ import {
   resolveValidatorPackageFor,
   type NativeValidatorEngineLike,
 } from "./validation-http.util";
+
+const DEFAULT_CUSTOM_METADATA: ArgumentMetadata = /* @__PURE__ */ Object.freeze(
+  { type: "custom" },
+);
+
+const nestedValidationCache = /* @__PURE__ */ new WeakMap<
+  Function,
+  { readonly epoch: number; readonly hasNested: boolean }
+>();
+
+function getValidationStorageEpoch(): number {
+  const nativeEpoch = getNativeValidatorStorage()?.epoch ?? 0;
+  const upstreamStorage = getUpstreamValidatorStorage() as
+    | { validationMetadatas?: unknown[] }
+    | undefined;
+  const upstreamCount = Array.isArray(upstreamStorage?.validationMetadatas)
+    ? upstreamStorage.validationMetadatas.length
+    : 0;
+  return nativeEpoch * 1_000_003 + upstreamCount;
+}
+
+function hasNestedValidationRulesForTarget(target: Function): boolean {
+  const epoch = getValidationStorageEpoch();
+  const cached = nestedValidationCache.get(target);
+  if (cached !== undefined && cached.epoch === epoch) {
+    return cached.hasNested;
+  }
+  const metas = getValidationMetadatasForTarget(target, false, false);
+  let hasNested = false;
+  for (let i = 0; i < metas.length; i++) {
+    if (metas[i]?.type === "nestedValidation") {
+      hasNested = true;
+      break;
+    }
+  }
+  nestedValidationCache.set(target, { epoch, hasNested });
+  return hasNested;
+}
 
 export const VALIDATION_PIPE_OPTIONS = Symbol.for(
   "bunest:validation:validation_pipe_options",
@@ -335,6 +378,7 @@ function closeSparseArrayGaps(
  */
 @Injectable()
 export class ValidationPipe implements PipeTransform<unknown, unknown> {
+  static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
   protected isTransformEnabled: boolean;
   protected isDetailedOutputDisabled: boolean;
   protected isFlattenErrorMessagesDisabled: boolean;
@@ -467,11 +511,42 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
     return this.resolvedTransformerPkg;
   }
 
-  async transform(
+  transform(
     value: unknown,
     metadata?: ArgumentMetadata,
   ): Promise<unknown> {
-    const effectiveMeta: ArgumentMetadata = metadata ?? { type: "custom" };
+    try {
+      const result = this.transformMaybeSync(value, metadata);
+      return result instanceof Promise ? result : Promise.resolve(result);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  /**
+   * @internal Synchronous-when-possible entry invoked by `@bunest/core/http`
+   * when `transform()` has not been overridden by a subclass.
+   */
+  [PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL](
+    value: unknown,
+    metadata?: ArgumentMetadata,
+  ): unknown | Promise<unknown> {
+    if (this.transform !== ValidationPipe.prototype.transform) {
+      return this.transform(value, metadata);
+    }
+    return this.transformMaybeSync(value, metadata);
+  }
+
+  /**
+   * Executes validation synchronously whenever the transformer & validator
+   * complete synchronously (avoiding Promise/microtask allocations on hot DTO routes),
+   * falling back seamlessly to a Promise for async validators or entity hooks.
+   */
+  private transformMaybeSync(
+    value: unknown,
+    metadata?: ArgumentMetadata,
+  ): unknown | Promise<unknown> {
+    const effectiveMeta: ArgumentMetadata = metadata ?? DEFAULT_CUSTOM_METADATA;
     if (effectiveMeta.type === "custom" && !this.validateCustomDecorators) {
       return value;
     }
@@ -490,13 +565,11 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       );
     }
 
-    if (
-      !metatype ||
-      !this.toValidate({
-        ...effectiveMeta,
-        metatype,
-      })
-    ) {
+    const metaForCheck =
+      this.expectedType !== undefined
+        ? { ...effectiveMeta, metatype }
+        : effectiveMeta;
+    if (!metatype || !this.toValidate(metaForCheck)) {
       if (
         typeof value === "object" &&
         value !== null &&
@@ -515,50 +588,11 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       Array.isArray(value) ||
       isNonDtoPayloadObject(value)
     ) {
-      const hasRules = await this.hasValidationRules(metatype as Type<unknown>);
-      if (
-        !hasRules &&
-        (this.isBinary(value) ||
-          this.validatorOptions.forbidUnknownValues !== true)
-      ) {
-        return value;
-      }
-
-      if (hasRules && this.isBinary(value) && this.errorFormat !== "bunest") {
-        const useDynamicTransformer =
-          !this.transformerPackageOverride &&
-          this.loadTransformer === ValidationPipe.prototype.loadTransformer;
-        const transformerPkg = useDynamicTransformer
-          ? resolveTransformerPackageFor(metatype)
-          : await this.loadTransformer();
-        const emptyEntity = transformerPkg.plainToInstance
-          ? transformerPkg.plainToInstance(
-              metatype as Type<unknown>,
-              {},
-              this.transformOptions,
-            )
-          : new (metatype as Type<unknown>)();
-        const validatorPkg = this.validatorPackageOverride
-          ? await this.loadValidator()
-          : resolveValidatorPackageFor(metatype);
-        const binaryRuleErrors = await validatorPkg.validate(
-          emptyEntity,
-          this.validatorOptions,
-        );
-        if (binaryRuleErrors.length > 0) {
-          throw this.exceptionFactory(binaryRuleErrors);
-        }
-      }
-
-      const fieldName = effectiveMeta.data ?? effectiveMeta.type ?? "value";
-      const rootError: ValidationError = {
-        property: fieldName,
-        children: [],
-        constraints: {
-          isObject: "Validation failed (object is expected)",
-        },
-      };
-      throw this.exceptionFactory([rootError]);
+      return this.handleNonObjectPayload(
+        value,
+        effectiveMeta,
+        metatype as Type<unknown>,
+      );
     }
 
     // Guard 2: Reject dangerous prototype-pollution keys before plainToInstance (ADR-009).
@@ -584,9 +618,86 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
     const useDynamicTransformer =
       !this.transformerPackageOverride &&
       this.loadTransformer === ValidationPipe.prototype.loadTransformer;
-    const transformerPkg = useDynamicTransformer
+    const maybeTransformerPkg = useDynamicTransformer
       ? resolveTransformerPackageFor(metatype)
-      : await this.loadTransformer();
+      : this.loadTransformer();
+
+    if (isPromiseLike(maybeTransformerPkg)) {
+      return maybeTransformerPkg.then((transformerPkg) =>
+        this.transformWithLoadedTransformer(
+          transformerPkg,
+          value,
+          effectiveMeta,
+          metatype as Type<unknown>,
+        ),
+      );
+    }
+
+    return this.transformWithLoadedTransformer(
+      maybeTransformerPkg,
+      value,
+      effectiveMeta,
+      metatype as Type<unknown>,
+    );
+  }
+
+  private async handleNonObjectPayload(
+    value: unknown,
+    effectiveMeta: ArgumentMetadata,
+    metatype: Type<unknown>,
+  ): Promise<unknown> {
+    const hasRules = await this.hasValidationRules(metatype);
+    if (
+      !hasRules &&
+      (this.isBinary(value) ||
+        this.validatorOptions.forbidUnknownValues !== true)
+    ) {
+      return value;
+    }
+
+    if (hasRules && this.isBinary(value) && this.errorFormat !== "bunest") {
+      const useDynamicTransformer =
+        !this.transformerPackageOverride &&
+        this.loadTransformer === ValidationPipe.prototype.loadTransformer;
+      const transformerPkg = useDynamicTransformer
+        ? resolveTransformerPackageFor(metatype)
+        : await this.loadTransformer();
+      const emptyEntity = transformerPkg.plainToInstance
+        ? transformerPkg.plainToInstance(
+            metatype,
+            {},
+            this.transformOptions,
+          )
+        : new metatype();
+      const validatorPkg = this.validatorPackageOverride
+        ? await this.loadValidator()
+        : resolveValidatorPackageFor(metatype);
+      const binaryRuleErrors = await validatorPkg.validate(
+        emptyEntity,
+        this.validatorOptions,
+      );
+      if (binaryRuleErrors.length > 0) {
+        throw this.exceptionFactory(binaryRuleErrors);
+      }
+    }
+
+    const fieldName = effectiveMeta.data ?? effectiveMeta.type ?? "value";
+    const rootError: ValidationError = {
+      property: fieldName,
+      children: [],
+      constraints: {
+        isObject: "Validation failed (object is expected)",
+      },
+    };
+    throw this.exceptionFactory([rootError]);
+  }
+
+  private transformWithLoadedTransformer(
+    transformerPkg: TransformerPackage,
+    value: unknown,
+    effectiveMeta: ArgumentMetadata,
+    metatype: Type<unknown>,
+  ): unknown | Promise<unknown> {
     const plainToInstanceFn = transformerPkg.plainToInstance;
     if (typeof plainToInstanceFn !== "function") {
       throw new Error(
@@ -594,11 +705,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       );
     }
 
-    const entity = plainToInstanceFn(
-      metatype as Type<unknown>,
-      value,
-      this.transformOptions,
-    );
+    const entity = plainToInstanceFn(metatype, value, this.transformOptions);
 
     if (typeof entity !== "object" || entity === null) {
       const fieldName = effectiveMeta.data ?? effectiveMeta.type ?? "value";
@@ -612,18 +719,22 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       throw this.exceptionFactory([rootError]);
     }
 
-    if (!this.validatorPackageOverride) {
+    if (
+      !this.validatorPackageOverride &&
+      (this.findNestedBinaryValues !==
+        ValidationPipe.prototype.findNestedBinaryValues ||
+        hasNestedValidationRulesForTarget(metatype))
+    ) {
       const nestedBinaryErrors = this.findNestedBinaryValues(
         entity,
         new Map(),
-        metatype as Type<unknown>,
+        metatype,
       );
       if (nestedBinaryErrors.length > 0) {
         throw this.exceptionFactory(nestedBinaryErrors);
       }
     }
 
-    let errors: ValidationError[];
     const useDynamicValidator =
       !this.validatorPackageOverride &&
       this.loadValidator === ValidationPipe.prototype.loadValidator &&
@@ -638,20 +749,36 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
           entity,
           this.validatorOptions,
         );
-        errors = Array.isArray(maybeErrors) ? maybeErrors : await maybeErrors;
-      } else if (
+        if (Array.isArray(maybeErrors)) {
+          return this.finalizeValidatedEntity(maybeErrors, entity, value);
+        }
+        return maybeErrors.then((errors) =>
+          this.finalizeValidatedEntity(errors, entity, value),
+        );
+      }
+      if (
         typeof validatorPkg.canValidateSynchronously === "function" &&
         typeof validatorPkg.validateSync === "function" &&
         validatorPkg.canValidateSynchronously(metatype, this.validatorOptions)
       ) {
-        errors = validatorPkg.validateSync(entity, this.validatorOptions);
-      } else {
-        errors = await validatorPkg.validate(entity, this.validatorOptions);
+        const errors = validatorPkg.validateSync(entity, this.validatorOptions);
+        return this.finalizeValidatedEntity(errors, entity, value);
       }
-    } else {
-      errors = await this.validate(entity, this.validatorOptions);
+      return Promise.resolve(
+        validatorPkg.validate(entity, this.validatorOptions),
+      ).then((errors) => this.finalizeValidatedEntity(errors, entity, value));
     }
 
+    return Promise.resolve(this.validate(entity, this.validatorOptions)).then(
+      (errors) => this.finalizeValidatedEntity(errors, entity, value),
+    );
+  }
+
+  private finalizeValidatedEntity(
+    errors: ValidationError[],
+    entity: unknown,
+    value: unknown,
+  ): unknown {
     if (errors.length > 0) {
       throw this.exceptionFactory(errors);
     }
@@ -1213,5 +1340,3 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
     return out;
   }
 }
-
-DecoratorRegistry.markInternal(ValidationPipe);

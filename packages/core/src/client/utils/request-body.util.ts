@@ -40,3 +40,37 @@ export function isReplayableBody(body: HttpRequestBody): boolean {
     ] !== "function"
   );
 }
+
+/**
+ * Returns `true` when `value` is a raw fetch body (string, FormData,
+ * URLSearchParams, Blob, ArrayBuffer/TypedArray, ReadableStream, or AsyncIterable)
+ * rather than a plain JSON-serializable payload.
+ */
+export function isRawFetchBody(value: unknown): value is HttpRequestBody {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return true;
+  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
+  if (
+    typeof URLSearchParams !== "undefined" &&
+    value instanceof URLSearchParams
+  ) {
+    return true;
+  }
+  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return true;
+  if (
+    typeof ReadableStream !== "undefined" &&
+    value instanceof ReadableStream
+  ) {
+    return true;
+  }
+  if (
+    typeof value === "object" &&
+    Symbol.asyncIterator in value &&
+    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
+      "function"
+  ) {
+    return true;
+  }
+  return false;
+}

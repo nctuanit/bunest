@@ -7,8 +7,29 @@
   "sideEffects": [
     "./src/common/metadata/reflect-shim.ts",
     "./src/common/metadata/reflect-shim.edge.ts",
-    "./dist/index-*.js"
+    "./dist/reflect-shim.js",
+    "./dist/reflect-shim.edge.js"
   ],
+  "imports": {
+    "#metadata/reflect-shim": {
+      "workerd": "./dist/reflect-shim.edge.js",
+      "browser": "./dist/reflect-shim.edge.js",
+      "edge-light": "./dist/reflect-shim.edge.js",
+      "default": "./dist/reflect-shim.js"
+    },
+    "#runtime/fs-runtime": {
+      "workerd": "./dist/runtime/fs-runtime.edge.js",
+      "browser": "./dist/runtime/fs-runtime.edge.js",
+      "edge-light": "./dist/runtime/fs-runtime.edge.js",
+      "default": "./dist/runtime/fs-runtime.js"
+    },
+    "#runtime/async-context": {
+      "workerd": "./dist/runtime/async-context.edge.js",
+      "browser": "./dist/runtime/async-context.edge.js",
+      "edge-light": "./dist/runtime/async-context.edge.js",
+      "default": "./dist/runtime/async-context.js"
+    }
+  },
   "engines": {
     "bun": ">=1.4.5"
   },
@@ -82,7 +103,7 @@
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/index.ts ./src/common/index.ts ./src/http/index.ts ./src/config/index.ts ./src/client/index.ts ./src/client/typed-client-entry.ts ./src/ws/index.ts ./src/i18n/index.ts ./src/serverless/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting",
+    "build": "bun ./scripts/build.ts",
     "test": "bun test",
     "typecheck": "bun check"
   },

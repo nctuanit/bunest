@@ -28,7 +28,7 @@ export const AMBIENT_CLS_STORE_GETTER_SYMBOL = Symbol.for(
 );
 
 /** Default CLS keys propagated across HTTP, WebSocket, Queue, and RPC boundaries. */
-export const DEFAULT_CLS_PROPAGATION_KEYS = Object.freeze([
+export const DEFAULT_CLS_PROPAGATION_KEYS = /* @__PURE__ */ Object.freeze([
   "requestId",
   "tenantId",
   "userId",

@@ -18,6 +18,7 @@ import {
 import {
   buildDangerousKeyValidationErrors,
   findDangerousKeys,
+  isNonRecordBuiltIn,
 } from "./utils/sanitize.util";
 
 export interface ValidationPipeInternal {
@@ -44,40 +45,6 @@ interface ClassValidatorPropertyInfo {
   readonly properties: Set<string>;
   readonly optionalProperties: Set<string>;
   readonly hasRules: boolean;
-}
-
-function isNonRecordBuiltIn(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
-  if (proto === Object.prototype || proto === null) {
-    return false;
-  }
-  if (
-    value instanceof Date ||
-    value instanceof RegExp ||
-    value instanceof Map ||
-    value instanceof Set ||
-    value instanceof WeakMap ||
-    value instanceof WeakSet ||
-    value instanceof Promise ||
-    value instanceof Error ||
-    value instanceof ArrayBuffer ||
-    ArrayBuffer.isView(value)
-  ) {
-    return true;
-  }
-  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
-  if (typeof URL !== "undefined" && value instanceof URL) return true;
-  if (typeof Request !== "undefined" && value instanceof Request) return true;
-  if (typeof Response !== "undefined" && value instanceof Response) return true;
-  if (typeof Headers !== "undefined" && value instanceof Headers) return true;
-  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
-  if (
-    typeof ReadableStream !== "undefined" &&
-    value instanceof ReadableStream
-  ) {
-    return true;
-  }
-  return false;
 }
 
 function extractClassValidatorPropertyInfo(
@@ -327,10 +294,3 @@ export async function transformEntityWithPipe(
 
   return value;
 }
-
-/**
- * Retained as an idempotent no-op for API compatibility.
- * `@Entity()` single-source-of-truth schema validation is integrated directly
- * and lazily inside `ValidationPipe`.
- */
-export function registerEntityValidationPipeHook(): void {}

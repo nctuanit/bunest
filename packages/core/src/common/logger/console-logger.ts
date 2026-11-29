@@ -448,7 +448,6 @@ export class ConsoleLogger implements LoggerService {
   private readonly redactPaths?: readonly string[][];
   private readonly redactCensor: string = "[REDACTED]";
   private redactor?: Redactor;
-  private resolvedDefaultLevels?: LogLevel[];
 
   constructor();
   constructor(context: string);

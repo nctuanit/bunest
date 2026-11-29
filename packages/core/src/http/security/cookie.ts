@@ -10,13 +10,13 @@ const VALID_COOKIE_PATH_RE = /^[\x20-\x3a\x3c-\x7e]*$/;
 const VALID_COOKIE_DOMAIN_RE =
   /^\.?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
-const SAME_SITE_MAP = new Map<string, "Strict" | "Lax" | "None">([
+const SAME_SITE_MAP = /* @__PURE__ */ new Map<string, "Strict" | "Lax" | "None">([
   ["strict", "Strict"],
   ["lax", "Lax"],
   ["none", "None"],
 ]);
 
-const PRIORITY_MAP = new Map<string, "Low" | "Medium" | "High">([
+const PRIORITY_MAP = /* @__PURE__ */ new Map<string, "Low" | "Medium" | "High">([
   ["low", "Low"],
   ["medium", "Medium"],
   ["high", "High"],

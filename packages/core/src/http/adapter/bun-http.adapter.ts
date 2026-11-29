@@ -41,7 +41,10 @@ import {
   type VersionValue,
   type ViewEngineRenderer,
 } from "../../common/index";
-import { RequestContext } from "../context/request-context";
+import {
+  RequestContext,
+  type RequestContextConfig,
+} from "../context/request-context";
 import { HttpResponseContext } from "../context/response-context";
 import type {
   BunHttpAdapterOptions,
@@ -61,6 +64,7 @@ import {
   executeFallbackException,
   type MiddlewareEntry,
   type PipelineRuntimeConfig,
+  routeMethodToRequestMethod,
   runAdapterOnRequestHook,
 } from "../pipeline/execution-pipeline";
 import { mergeHeadersOntoNativeResponse } from "../pipeline/response-serializer";
@@ -98,10 +102,13 @@ import {
   type CompiledCsrfProtection,
 } from "../security/csrf-protection";
 import {
-  applySecurityHeaders,
   compileSecurityHeaders,
-  type CompiledSecurityHeaders,
 } from "../security/security-headers";
+import {
+  applySecurityHeaders,
+  isCompiledSecurityHeaders,
+  type CompiledSecurityHeaders,
+} from "../security/security-headers.apply";
 import { isDangerousKey } from "../security/prototype-sanitizer";
 import {
   createStaticAssetsMount,
@@ -218,45 +225,6 @@ function resolveLogger(option: BunHttpAdapterOptions["logger"]): LoggerService {
     return new Logger("BunHttpAdapter", { levels: option });
   }
   return option;
-}
-
-function routeMethodToRequestMethod(method: RouteHttpMethod): RequestMethod {
-  switch (method) {
-    case "GET":
-      return RequestMethod.GET;
-    case "POST":
-      return RequestMethod.POST;
-    case "PUT":
-      return RequestMethod.PUT;
-    case "DELETE":
-      return RequestMethod.DELETE;
-    case "PATCH":
-      return RequestMethod.PATCH;
-    case "OPTIONS":
-      return RequestMethod.OPTIONS;
-    case "HEAD":
-      return RequestMethod.HEAD;
-    case "SEARCH":
-      return RequestMethod.SEARCH;
-    case "PROPFIND":
-      return RequestMethod.PROPFIND;
-    case "PROPPATCH":
-      return RequestMethod.PROPPATCH;
-    case "MKCOL":
-      return RequestMethod.MKCOL;
-    case "COPY":
-      return RequestMethod.COPY;
-    case "MOVE":
-      return RequestMethod.MOVE;
-    case "LOCK":
-      return RequestMethod.LOCK;
-    case "UNLOCK":
-      return RequestMethod.UNLOCK;
-    case "QUERY":
-      return RequestMethod.QUERY;
-    default:
-      return RequestMethod.ALL;
-  }
 }
 
 function normalizeRawRoutePath(rawPath: string): {
@@ -647,9 +615,45 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     return this;
   }
 
-  useSecurityHeaders(options: HttpSecurityHeadersOptions = {}): this {
-    this.securityHeaders = compileSecurityHeaders(options);
+  useSecurityHeaders(
+    options: HttpSecurityHeadersOptions | CompiledSecurityHeaders = {},
+  ): this {
+    this.securityHeaders = isCompiledSecurityHeaders(options)
+      ? options
+      : compileSecurityHeaders(options);
     return this;
+  }
+
+  setSecurityHeaders(compiled: CompiledSecurityHeaders | undefined): this {
+    this.securityHeaders = compiled;
+    return this;
+  }
+
+  private cachedRequestContextConfig?: RequestContextConfig;
+
+  private getRequestContextConfig(): RequestContextConfig {
+    const c = this.cachedRequestContextConfig;
+    if (
+      c !== undefined &&
+      c.trustProxy === this.trustProxy &&
+      c.maxBodyBytes === this.bodyLimit &&
+      c.bodyParser === this.bodyParserEnabled &&
+      c.captureRawBody === this.rawBodyEnabled &&
+      c.multipart === this.multipartOptions &&
+      c.cookieSecrets === this.cookieSecrets
+    ) {
+      return c;
+    }
+    const next: RequestContextConfig = {
+      trustProxy: this.trustProxy,
+      maxBodyBytes: this.bodyLimit,
+      bodyParser: this.bodyParserEnabled,
+      captureRawBody: this.rawBodyEnabled,
+      multipart: this.multipartOptions,
+      cookieSecrets: this.cookieSecrets,
+    };
+    this.cachedRequestContextConfig = next;
+    return next;
   }
 
   setCookiesOptions(options: CookiesOptions): this {
@@ -1733,20 +1737,16 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
 
       if (!resCtx || !ctx) {
         resCtx = this.createResponseContextForRaw();
-        ctx = new RequestContext({
-          request: req,
+        ctx = RequestContext.fromConfig(
+          req,
+          this.getRequestContextConfig(),
           server,
           params,
-          paramsPreSanitized: true,
+          true,
           pathname,
-          trustProxy: this.trustProxy,
-          maxBodyBytes: this.bodyLimit,
-          bodyParser: this.bodyParserEnabled,
-          captureRawBody: this.rawBodyEnabled,
-          multipart: this.multipartOptions,
-          cookieSecrets: this.cookieSecrets,
-          responseContext: resCtx,
-        });
+          undefined,
+          resCtx,
+        );
       }
 
       try {
@@ -1915,17 +1915,14 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
       const pathname = extractPathname(req.url);
 
       if (hasMalformedPercentEncoding(pathname)) {
-        const ctx = new RequestContext({
-          request: req,
+        const ctx = RequestContext.fromConfig(
+          req,
+          this.getRequestContextConfig(),
           server,
+          undefined,
+          undefined,
           pathname,
-          trustProxy: this.trustProxy,
-          maxBodyBytes: this.bodyLimit,
-          bodyParser: this.bodyParserEnabled,
-          captureRawBody: this.rawBodyEnabled,
-          multipart: this.multipartOptions,
-          cookieSecrets: this.cookieSecrets,
-        });
+        );
         return executeFallbackException(
           new BadRequestException("Failed to decode param"),
           ctx,
@@ -1986,17 +1983,14 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     const pathname = extractPathname(req.url);
 
     if (hasMalformedPercentEncoding(pathname)) {
-      const ctx = new RequestContext({
-        request: req,
+      const ctx = RequestContext.fromConfig(
+        req,
+        this.getRequestContextConfig(),
         server,
+        undefined,
+        undefined,
         pathname,
-        trustProxy: this.trustProxy,
-        maxBodyBytes: this.bodyLimit,
-        bodyParser: this.bodyParserEnabled,
-        captureRawBody: this.rawBodyEnabled,
-        multipart: this.multipartOptions,
-        cookieSecrets: this.cookieSecrets,
-      });
+      );
       return executeFallbackException(
         new BadRequestException("Failed to decode param"),
         ctx,
@@ -2156,18 +2150,16 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     }
 
     const resCtx = this.createResponseContextForRaw();
-    const ctx = new RequestContext({
-      request: req,
+    const ctx = RequestContext.fromConfig(
+      req,
+      this.getRequestContextConfig(),
       server,
+      undefined,
+      undefined,
       pathname,
-      trustProxy: this.trustProxy,
-      maxBodyBytes: this.bodyLimit,
-      bodyParser: this.bodyParserEnabled,
-      captureRawBody: this.rawBodyEnabled,
-      multipart: this.multipartOptions,
-      cookieSecrets: this.cookieSecrets,
-      responseContext: resCtx,
-    });
+      undefined,
+      resCtx,
+    );
 
     const invokeMiddleware = async (index: number): Promise<Response | null> => {
       if (index >= matchingMiddlewares.length) {
@@ -2293,19 +2285,15 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     }
 
     if (fallbackHit.kind === "matched") {
-      const ctx = new RequestContext({
-        request: req,
+      const ctx = RequestContext.fromConfig(
+        req,
+        this.getRequestContextConfig(),
         server,
-        params: fallbackHit.params,
-        hostParams: fallbackHit.hostParams,
+        fallbackHit.params,
+        undefined,
         pathname,
-        trustProxy: this.trustProxy,
-        maxBodyBytes: this.bodyLimit,
-        bodyParser: this.bodyParserEnabled,
-        captureRawBody: this.rawBodyEnabled,
-        multipart: this.multipartOptions,
-        cookieSecrets: this.cookieSecrets,
-      });
+        fallbackHit.hostParams,
+      );
       return executeCompiledRoute(
         fallbackHit.route,
         ctx,
@@ -2344,18 +2332,15 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
         }
       }
 
-      const ctx = new RequestContext({
-        request: req,
+      const ctx = RequestContext.fromConfig(
+        req,
+        this.getRequestContextConfig(),
         server,
-        hostParams: fallbackHit.hostParams,
+        undefined,
+        undefined,
         pathname,
-        trustProxy: this.trustProxy,
-        maxBodyBytes: this.bodyLimit,
-        bodyParser: this.bodyParserEnabled,
-        captureRawBody: this.rawBodyEnabled,
-        multipart: this.multipartOptions,
-        cookieSecrets: this.cookieSecrets,
-      });
+        fallbackHit.hostParams,
+      );
       return executeFallbackException(
         new MethodNotAllowedException(
           `Method ${reqMethod} not allowed for ${pathname}`,
@@ -2434,18 +2419,16 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
           : false;
       if (prefixMatches && !isExcluded) {
         const resCtx = this.createResponseContextForRaw();
-        const ctx = new RequestContext({
-          request: req,
+        const ctx = RequestContext.fromConfig(
+          req,
+          this.getRequestContextConfig(),
           server,
+          undefined,
+          undefined,
           pathname,
-          trustProxy: this.trustProxy,
-          maxBodyBytes: this.bodyLimit,
-          bodyParser: this.bodyParserEnabled,
-          captureRawBody: this.rawBodyEnabled,
-          multipart: this.multipartOptions,
-          cookieSecrets: this.cookieSecrets,
-          responseContext: resCtx,
-        });
+          undefined,
+          resCtx,
+        );
         let nextCalled = false;
         const result = await handler(req, resCtx, () => {
           nextCalled = true;
@@ -2479,17 +2462,14 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     }
 
     // 6. 404 Not Found through Global Exception Filters with CORS headers (ADR-011 §3.5)
-    const ctx = new RequestContext({
-      request: req,
+    const ctx = RequestContext.fromConfig(
+      req,
+      this.getRequestContextConfig(),
       server,
+      undefined,
+      undefined,
       pathname,
-      trustProxy: this.trustProxy,
-      maxBodyBytes: this.bodyLimit,
-      bodyParser: this.bodyParserEnabled,
-      captureRawBody: this.rawBodyEnabled,
-      multipart: this.multipartOptions,
-      cookieSecrets: this.cookieSecrets,
-    });
+    );
     if (this.csrfProtection) {
       try {
         this.csrfProtection.evaluate(req, pathname);
@@ -2546,11 +2526,14 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     for (const [path, handler] of Object.entries(table.bunRoutes)) {
       const safeHandler = (req: Request, server: BunServerLike) => {
         const rawUrl = req.url;
-        if (rawUrl.includes("#") || rawUrl.includes("%")) {
-          const pathname = extractPathname(rawUrl);
-          if (rawUrl.includes("#") || hasMalformedPercentEncoding(pathname)) {
-            return this.fetch(req, server);
-          }
+        if (rawUrl.indexOf("#") !== -1) {
+          return this.fetch(req, server);
+        }
+        if (
+          rawUrl.indexOf("%") !== -1 &&
+          hasMalformedPercentEncoding(extractPathname(rawUrl))
+        ) {
+          return this.fetch(req, server);
         }
         return handler(req, server);
       };

@@ -131,8 +131,10 @@ export class ApplicationConfig {
     return [...this.globalPipes];
   }
 
-  addGlobalRequestPipe(wrapper: InstanceWrapper<PipeTransform>): void {
-    this.globalRequestPipes.push(wrapper);
+  addGlobalRequestPipe(
+    wrapper: InstanceWrapper<PipeTransform> | InstanceWrapper<unknown>,
+  ): void {
+    this.globalRequestPipes.push(wrapper as InstanceWrapper<PipeTransform>);
   }
 
   getGlobalRequestPipes(): InstanceWrapper<PipeTransform>[] {
@@ -158,8 +160,10 @@ export class ApplicationConfig {
     return [...this.globalFilters];
   }
 
-  addGlobalRequestFilter(wrapper: InstanceWrapper<ExceptionFilter>): void {
-    this.globalRequestFilters.push(wrapper);
+  addGlobalRequestFilter(
+    wrapper: InstanceWrapper<ExceptionFilter> | InstanceWrapper<unknown>,
+  ): void {
+    this.globalRequestFilters.push(wrapper as InstanceWrapper<ExceptionFilter>);
   }
 
   getGlobalRequestFilters(): InstanceWrapper<ExceptionFilter>[] {
@@ -185,8 +189,12 @@ export class ApplicationConfig {
     return [...this.globalInterceptors];
   }
 
-  addGlobalRequestInterceptor(wrapper: InstanceWrapper<NestInterceptor>): void {
-    this.globalRequestInterceptors.push(wrapper);
+  addGlobalRequestInterceptor(
+    wrapper: InstanceWrapper<NestInterceptor> | InstanceWrapper<unknown>,
+  ): void {
+    this.globalRequestInterceptors.push(
+      wrapper as InstanceWrapper<NestInterceptor>,
+    );
   }
 
   getGlobalRequestInterceptors(): InstanceWrapper<NestInterceptor>[] {
@@ -212,8 +220,10 @@ export class ApplicationConfig {
     return [...this.globalGuards];
   }
 
-  addGlobalRequestGuard(wrapper: InstanceWrapper<CanActivate>): void {
-    this.globalRequestGuards.push(wrapper);
+  addGlobalRequestGuard(
+    wrapper: InstanceWrapper<CanActivate> | InstanceWrapper<unknown>,
+  ): void {
+    this.globalRequestGuards.push(wrapper as InstanceWrapper<CanActivate>);
   }
 
   getGlobalRequestGuards(): InstanceWrapper<CanActivate>[] {

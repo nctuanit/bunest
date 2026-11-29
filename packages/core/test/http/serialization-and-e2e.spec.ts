@@ -232,7 +232,10 @@ describe("ADR-010 Response Serialization Matrix", () => {
             data: "line1\nline2",
           };
           yield { id: "2", data: { count: 2 } };
-          await new Promise((resolve) => setTimeout(resolve, 2000));
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 250);
+            (timer as { unref?: () => void }).unref?.();
+          });
           yield { id: "3", data: "never-reached" };
         } finally {
           generatorCleanedUp = true;

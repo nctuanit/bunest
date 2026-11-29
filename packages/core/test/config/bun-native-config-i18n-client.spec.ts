@@ -125,8 +125,9 @@ describe("Wave 3 — Config (JSON5/Secrets), i18n (JSON5/Embedded), HttpClient (
 
   it("JsonI18nLoader loads .json5 from disk and enforces strict embeddedFiles fallback edge cases", async () => {
     // 1. Load real .json5 from disk (cleaned up in finally)
+    const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const dir = join(
-      "/tmp",
+      tmpBase,
       `bunest-i18n-json5-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await Bun.write(
@@ -206,9 +207,10 @@ describe("Wave 3 — Config (JSON5/Secrets), i18n (JSON5/Embedded), HttpClient (
     });
 
     // 2. Unix socket server
+    const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const sockPath = join(
-      "/tmp",
-      `bunest-httpclient-${Date.now()}-${Math.random().toString(16).slice(2)}.sock`,
+      tmpBase,
+      `bunest-hc-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.sock`,
     );
     const unixServer = Bun.serve({
       unix: sockPath,

@@ -46,6 +46,7 @@ export class RequestContainer implements RequestScopeContainer {
   private readonly scopedInstances = new Map<string, unknown>();
   private readonly inFlightInstances = new Map<string, Promise<unknown>>();
   private readonly instantiationOrder: unknown[] = [];
+  private readonly trackedInstances = new Set<object>();
   private contextId?: ContextId;
   private readonly durable: boolean;
   private destroyed = false;
@@ -152,8 +153,9 @@ export class RequestContainer implements RequestScopeContainer {
     if (
       typeof instance === "object" &&
       instance !== null &&
-      !this.instantiationOrder.includes(instance)
+      !this.trackedInstances.has(instance)
     ) {
+      this.trackedInstances.add(instance);
       this.instantiationOrder.push(instance);
     }
   }
@@ -193,6 +195,7 @@ export class RequestContainer implements RequestScopeContainer {
       this.inFlightInstances.clear();
       this.requestValues.clear();
       this.instantiationOrder.length = 0;
+      this.trackedInstances.clear();
     }
 
     if (errors.length === 1) {

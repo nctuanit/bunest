@@ -178,4 +178,49 @@ describe("Phase 1: WinterTC / Edge Runtime Compatibility Layer (ADR-021)", () =>
     expect(await r1.json()).toEqual({ apiKey: "tenant-a" });
     expect(await r2.json()).toEqual({ apiKey: "tenant-b" });
   });
+
+  it("async-context.edge.ts supports runtime AsyncLocalStorage and pure-browser stack fallback without static node:async_hooks", async () => {
+    const edgeMod = await import("../../src/common/runtime/async-context.edge");
+    const storage = new edgeMod.ContextStorage<{ reqId: string }>();
+    expect(storage.getStore()).toBeUndefined();
+    const out = await storage.run({ reqId: "r-1" }, async () => {
+      await Promise.resolve();
+      return storage.getStore()?.reqId;
+    });
+    expect(out).toBe("r-1");
+    expect(storage.getStore()).toBeUndefined();
+
+    // Verify pure TC39 AsyncContext.Variable path when provided on globalThis
+    const g = globalThis as Record<PropertyKey, unknown>;
+    const prevAsyncContext = g.AsyncContext;
+    class FakeVariable<T> {
+      private current: T | undefined;
+      get(): T | undefined {
+        return this.current;
+      }
+      run<R>(value: T | undefined, fn: () => R): R {
+        const prev = this.current;
+        this.current = value;
+        try {
+          return fn();
+        } finally {
+          this.current = prev;
+        }
+      }
+    }
+    g.AsyncContext = { Variable: FakeVariable };
+    try {
+      const tc39Storage = new edgeMod.ContextStorage<string>();
+      expect(tc39Storage.run("edge-val", () => tc39Storage.getStore())).toBe(
+        "edge-val",
+      );
+      expect(tc39Storage.getStore()).toBeUndefined();
+    } finally {
+      if (prevAsyncContext === undefined) {
+        delete g.AsyncContext;
+      } else {
+        g.AsyncContext = prevAsyncContext;
+      }
+    }
+  });
 });

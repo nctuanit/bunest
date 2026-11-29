@@ -480,7 +480,7 @@ export interface PlatformPath {
   extname(p: string): string;
 }
 
-export const posixPath: PlatformPath = Object.freeze({
+export const posixPath: PlatformPath = /* @__PURE__ */ Object.freeze({
   sep: "/",
   isAbsolute: posixIsAbsolute,
   normalize: posixNormalize,
@@ -492,7 +492,7 @@ export const posixPath: PlatformPath = Object.freeze({
   extname: posixExtname,
 });
 
-export const win32Path: PlatformPath = Object.freeze({
+export const win32Path: PlatformPath = /* @__PURE__ */ Object.freeze({
   sep: "\\",
   isAbsolute: win32IsAbsolute,
   normalize: win32Normalize,

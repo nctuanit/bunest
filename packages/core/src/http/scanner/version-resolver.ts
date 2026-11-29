@@ -11,7 +11,7 @@ import {
 
 export type NormalizedVersionToken = string | typeof VERSION_NEUTRAL;
 
-const EMPTY_VERSIONS: readonly string[] = Object.freeze([]);
+const EMPTY_VERSIONS: readonly string[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
  * Returns `true` when versioning requires per-request runtime resolution

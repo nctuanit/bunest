@@ -21,7 +21,11 @@ import {
   type NamespacedConfigFactory,
 } from "./interfaces/config.interface";
 import { isNamespacedConfigFactory } from "./register-as";
-import { validateConfiguration } from "./validator";
+import {
+  isClassConstructor,
+  redactRejectedValueInMessage,
+  validateConfiguration,
+} from "./validator";
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -62,11 +66,6 @@ export interface LoadConfigOptions<T extends object = ConfigObject>
   schema?: StandardSchemaV1<Record<string, unknown>, T>;
 }
 
-function isClassConstructor(fn: Function): fn is Type<object> {
-  const source = Function.prototype.toString.call(fn).trimStart();
-  return source.startsWith("class ") || source.startsWith("class{");
-}
-
 function isClassInstance(value: unknown): value is object {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
@@ -87,31 +86,6 @@ function defineSafeProp(
     writable: true,
     configurable: true,
   });
-}
-
-function redactRejectedValueInMessage(
-  message: string,
-  field: string,
-  rawConfig: Record<string, unknown>,
-): string {
-  const rawVal =
-    field !== "<env>" && Object.prototype.hasOwnProperty.call(rawConfig, field)
-      ? rawConfig[field]
-      : undefined;
-  if (typeof rawVal !== "string" || rawVal.length === 0) {
-    return message;
-  }
-  let sanitized = message;
-  for (const quote of ['"', "'", "`"]) {
-    const quoted = `${quote}${rawVal}${quote}`;
-    if (sanitized.includes(quoted)) {
-      sanitized = sanitized.split(quoted).join("[redacted]");
-    }
-  }
-  if (sanitized.includes(rawVal)) {
-    sanitized = sanitized.split(rawVal).join("[redacted]");
-  }
-  return sanitized;
 }
 
 /** Type guard checking whether `value` was produced by `loadConfig()`. */

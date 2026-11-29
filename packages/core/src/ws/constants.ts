@@ -1,7 +1,7 @@
 /**
  * Namespaced Symbol metadata keys & DI tokens for `@bunest/core/ws`.
  */
-export const WS_METADATA_KEYS = Object.freeze({
+export const WS_METADATA_KEYS = /* @__PURE__ */ Object.freeze({
   GATEWAY: Symbol.for("bunest:ws:gateway"),
   MESSAGE_HANDLERS: Symbol.for("bunest:ws:message_handlers"),
   MESSAGE_PARAMS: Symbol.for("bunest:ws:message_params"),

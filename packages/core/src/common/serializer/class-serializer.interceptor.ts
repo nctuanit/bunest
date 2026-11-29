@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from "../decorators/core.decorators";
 import { StreamableFile } from "../http/streamable-file";
-import { DecoratorRegistry } from "../metadata/decorator-registry";
+import { INTERNAL_CLASS_MARKER_SYMBOL } from "../metadata/decorator-registry";
 import type {
   BunestInterceptor,
   CallHandler,
@@ -89,6 +89,7 @@ function isPassthroughValue(value: unknown): boolean {
  */
 @Injectable()
 export class ClassSerializerInterceptor implements BunestInterceptor {
+  static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
   protected readonly reflector: Reflector;
   protected readonly defaultOptions: ClassSerializerInterceptorOptions;
   private resolvedTransformerPkg?: TransformerPackageLike;
@@ -274,5 +275,3 @@ export class ClassSerializerInterceptor implements BunestInterceptor {
     };
   }
 }
-
-DecoratorRegistry.markInternal(ClassSerializerInterceptor);

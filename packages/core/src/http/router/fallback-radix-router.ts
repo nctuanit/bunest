@@ -56,8 +56,44 @@ type SegmentKind =
   | { readonly kind: "mid-wildcard" }
   | { readonly kind: "trailing-wildcard"; readonly name?: string };
 
+type CompiledHostRule =
+  | { readonly kind: "regexp"; readonly regex: RegExp }
+  | { readonly kind: "exact"; readonly value: string }
+  | {
+      readonly kind: "pattern";
+      readonly labels: readonly string[];
+      readonly paramNames: readonly (string | undefined)[];
+    };
+
 interface HostMatcher {
-  readonly rules: ReadonlyArray<string | RegExp>;
+  readonly rules: readonly CompiledHostRule[];
+}
+
+function compileHostRules(
+  host: string | RegExp | ReadonlyArray<string | RegExp>,
+): HostMatcher {
+  const rawList = Array.isArray(host) ? host : [host];
+  const rules: CompiledHostRule[] = new Array(rawList.length);
+  for (let i = 0; i < rawList.length; i++) {
+    const rule = rawList[i]!;
+    if (rule instanceof RegExp) {
+      rules[i] = { kind: "regexp", regex: rule };
+      continue;
+    }
+    const normalized = rule.toLowerCase();
+    if (!normalized.includes(":")) {
+      rules[i] = { kind: "exact", value: normalized };
+      continue;
+    }
+    const labels = normalized.split(".");
+    const paramNames: Array<string | undefined> = new Array(labels.length);
+    for (let j = 0; j < labels.length; j++) {
+      const lbl = labels[j]!;
+      paramNames[j] = lbl.startsWith(":") ? lbl.slice(1) || undefined : undefined;
+    }
+    rules[i] = { kind: "pattern", labels, paramNames };
+  }
+  return { rules };
 }
 
 interface RouteSlot {
@@ -427,46 +463,42 @@ function extractHostname(req: Request): string {
   }
 }
 
+const EMPTY_HOST_PARAMS: Record<string, string> = {};
+
 function matchSingleHostRule(
-  rule: string | RegExp,
+  rule: CompiledHostRule,
   hostname: string,
 ): Record<string, string> | null {
-  if (rule instanceof RegExp) {
-    const match = rule.exec(hostname);
+  if (rule.kind === "exact") {
+    return rule.value === hostname ? EMPTY_HOST_PARAMS : null;
+  }
+
+  if (rule.kind === "regexp") {
+    const match = rule.regex.exec(hostname);
     if (!match) return null;
+    if (!match.groups) return EMPTY_HOST_PARAMS;
     const params: Record<string, string> = {};
-    if (match.groups) {
-      for (const [k, v] of Object.entries(match.groups)) {
-        if (v !== undefined) {
-          params[k] = v;
-        }
+    for (const [k, v] of Object.entries(match.groups)) {
+      if (v !== undefined) {
+        params[k] = v;
       }
     }
     return params;
   }
 
-  const normalizedRule = rule.toLowerCase();
-  if (!normalizedRule.includes(":")) {
-    return normalizedRule === hostname ? {} : null;
-  }
-
-  const ruleLabels = normalizedRule.split(".");
   const hostLabels = hostname.split(".");
-  if (ruleLabels.length !== hostLabels.length) {
+  if (rule.labels.length !== hostLabels.length) {
     return null;
   }
 
   const params: Record<string, string> = {};
-  for (let i = 0; i < ruleLabels.length; i++) {
-    const rLabel = ruleLabels[i];
+  for (let i = 0; i < rule.labels.length; i++) {
     const hLabel = hostLabels[i];
-    if (rLabel === undefined || hLabel === undefined) return null;
-    if (rLabel.startsWith(":")) {
-      const paramName = rLabel.slice(1);
-      if (paramName) {
-        params[paramName] = hLabel;
-      }
-    } else if (rLabel !== hLabel) {
+    if (hLabel === undefined) return null;
+    const paramName = rule.paramNames[i];
+    if (paramName !== undefined) {
+      params[paramName] = hLabel;
+    } else if (rule.labels[i] !== hLabel) {
       return null;
     }
   }
@@ -478,7 +510,7 @@ function matchHostConstraint(
   hostname: string,
 ): Record<string, string> | null {
   if (!matcher) {
-    return {};
+    return EMPTY_HOST_PARAMS;
   }
   for (let i = 0; i < matcher.rules.length; i++) {
     const rule = matcher.rules[i];
@@ -531,11 +563,25 @@ export type FallbackMatchResult =
  * runtime API versioning (`HEADER`, `MEDIA_TYPE`, `CUSTOM`), and
  * `405 Method Not Allowed` + `Allow` header support (ADR-011).
  */
+interface FallbackMatchState {
+  readonly method: RouteHttpMethod;
+  readonly hostname: string;
+  readonly requestedVersions: readonly string[] | undefined;
+  readonly hasTrailingSlash: boolean;
+  readonly rawSegments: readonly string[];
+  readonly capturedValues: Array<string | string[] | undefined>;
+  methodNotAllowedCandidate?: {
+    allowHeader: string;
+    hostParams: Record<string, string>;
+  };
+}
+
 export class FallbackRadixRouter {
   private readonly root: RadixNode = createNode();
   private readonly versioning?: VersioningOptions;
   private readonly runtimeVersioning: boolean;
   private routeCount = 0;
+  private hasHostConstraints = false;
 
   constructor(versioning?: VersioningOptions) {
     this.versioning = versioning;
@@ -646,14 +692,14 @@ export class FallbackRadixRouter {
     }
 
     const hostKey = serializeHostKey(host);
+    if (host !== undefined) {
+      this.hasHostConstraints = true;
+    }
     let bucket = node.buckets.find((b) => b.hostKey === hostKey);
     if (!bucket) {
       bucket = {
         hostKey,
-        hostMatcher:
-          host !== undefined
-            ? { rules: Array.isArray(host) ? host : [host] }
-            : undefined,
+        hostMatcher: host !== undefined ? compileHostRules(host) : undefined,
         methods: {},
         versionedMethods: this.runtimeVersioning ? {} : undefined,
         allowHeader: "",
@@ -711,7 +757,7 @@ export class FallbackRadixRouter {
     }
 
     const method = req.method.toUpperCase() as RouteHttpMethod;
-    const hostname = extractHostname(req);
+    const hostname = this.hasHostConstraints ? extractHostname(req) : "";
     const requestedVersions =
       this.runtimeVersioning && this.versioning
         ? extractRequestVersions(req, this.versioning)
@@ -722,263 +768,277 @@ export class FallbackRadixRouter {
         ? []
         : pathname.slice(1, hasTrailingSlash ? -1 : undefined).split("/");
 
-    let methodNotAllowedCandidate:
-      { allowHeader: string; hostParams: Record<string, string> } | undefined;
+    const state: FallbackMatchState = {
+      method,
+      hostname,
+      requestedVersions,
+      hasTrailingSlash,
+      rawSegments,
+      capturedValues: [],
+    };
 
-    const capturedValues: Array<string | string[] | undefined> = [];
+    const matched = this.searchNode(this.root, 0, state);
+    if (matched) {
+      return matched;
+    }
 
-    const resolveAtNode = (node: RadixNode): FallbackMatchResult | null => {
-      if (node.buckets.length === 0) {
-        return null;
+    if (state.methodNotAllowedCandidate) {
+      return {
+        kind: "method-not-allowed",
+        allowHeader: state.methodNotAllowedCandidate.allowHeader,
+        hostParams: state.methodNotAllowedCandidate.hostParams,
+      };
+    }
+
+    return { kind: "not-found" };
+  }
+
+  private resolveAtNode(
+    node: RadixNode,
+    state: FallbackMatchState,
+  ): FallbackMatchResult | null {
+    if (node.buckets.length === 0) {
+      return null;
+    }
+
+    const { method, hostname, requestedVersions, capturedValues } = state;
+
+    for (let i = 0; i < node.buckets.length; i++) {
+      const bucket = node.buckets[i];
+      if (!bucket) continue;
+
+      const hostParams = matchHostConstraint(bucket.hostMatcher, hostname);
+      if (hostParams === null) {
+        continue;
       }
 
-      for (let i = 0; i < node.buckets.length; i++) {
-        const bucket = node.buckets[i];
-        if (!bucket) continue;
-
-        const hostParams = matchHostConstraint(bucket.hostMatcher, hostname);
-        if (hostParams === null) {
-          continue;
-        }
-
-        if (this.runtimeVersioning && requestedVersions !== undefined) {
-          const slot =
-            (method !== "ALL"
-              ? matchVersionGroup(
-                  bucket.versionedMethods?.[method],
-                  requestedVersions,
-                )
-              : undefined) ??
-            (method === "HEAD"
-              ? matchVersionGroup(
-                  bucket.versionedMethods?.GET,
-                  requestedVersions,
-                )
-              : undefined) ??
-            matchVersionGroup(bucket.versionedAll, requestedVersions);
-
-          if (slot) {
-            const allowHeader =
-              computeVersionedAllowHeader(bucket, requestedVersions) ||
-              bucket.allowHeader;
-            return {
-              kind: "matched",
-              route: slot.compiled,
-              params: buildParamsRecord(slot.paramNames, capturedValues),
-              hostParams,
-              allowHeader,
-            };
-          }
-
-          const versionAllow = computeVersionedAllowHeader(
-            bucket,
-            requestedVersions,
-          );
-          if (versionAllow.length > 0 && !methodNotAllowedCandidate) {
-            methodNotAllowedCandidate = {
-              allowHeader: versionAllow,
-              hostParams,
-            };
-          }
-          continue;
-        }
-
+      if (this.runtimeVersioning && requestedVersions !== undefined) {
         const slot =
-          (method !== "ALL" ? bucket.methods[method] : undefined) ??
-          (method === "HEAD" ? bucket.methods.GET : undefined) ??
-          bucket.allHandler;
+          (method !== "ALL"
+            ? matchVersionGroup(
+                bucket.versionedMethods?.[method],
+                requestedVersions,
+              )
+            : undefined) ??
+          (method === "HEAD"
+            ? matchVersionGroup(
+                bucket.versionedMethods?.GET,
+                requestedVersions,
+              )
+            : undefined) ??
+          matchVersionGroup(bucket.versionedAll, requestedVersions);
 
         if (slot) {
+          const allowHeader =
+            method === "OPTIONS"
+              ? computeVersionedAllowHeader(bucket, requestedVersions) ||
+                bucket.allowHeader
+              : bucket.allowHeader;
           return {
             kind: "matched",
             route: slot.compiled,
             params: buildParamsRecord(slot.paramNames, capturedValues),
             hostParams,
-            allowHeader: bucket.allowHeader,
+            allowHeader,
           };
         }
 
-        if (!methodNotAllowedCandidate) {
-          methodNotAllowedCandidate = {
-            allowHeader: bucket.allowHeader,
+        const versionAllow = computeVersionedAllowHeader(
+          bucket,
+          requestedVersions,
+        );
+        if (versionAllow.length > 0 && !state.methodNotAllowedCandidate) {
+          state.methodNotAllowedCandidate = {
+            allowHeader: versionAllow,
             hostParams,
           };
         }
+        continue;
       }
 
-      return null;
-    };
+      const slot =
+        (method !== "ALL" ? bucket.methods[method] : undefined) ??
+        (method === "HEAD" ? bucket.methods.GET : undefined) ??
+        bucket.allHandler;
 
-    const search = (
-      node: RadixNode,
-      segIndex: number,
-    ): FallbackMatchResult | null => {
-      if (segIndex === rawSegments.length) {
-        // Exact terminal match (only if URL did not have a trailing slash on a non-root static/param route)
-        if (!hasTrailingSlash) {
-          const hit = resolveAtNode(node);
-          if (hit) return hit;
-
-          // Optional parameter children can be skipped when segments are exhausted
-          for (let i = 0; i < node.optionalParamChildren.length; i++) {
-            const opt = node.optionalParamChildren[i];
-            if (!opt) continue;
-            capturedValues.push(undefined);
-            const optHit = search(opt.node, segIndex);
-            capturedValues.pop();
-            if (optHit) return optHit;
-          }
-        }
-
-        // Exact trailing-slash routes (e.g. `/docs{/}` -> `/docs/`, `/named/{*path}` -> `/named/`)
-        if (hasTrailingSlash && node.trailingSlashChild) {
-          const hit = resolveAtNode(node.trailingSlashChild);
-          if (hit) return hit;
-        }
-
-        // Trailing wildcard `/api/*` matches `/api/` (empty trailing segment), misses bare `/api`
-        if (hasTrailingSlash && node.trailingWildcardChild) {
-          const hit = resolveAtNode(node.trailingWildcardChild);
-          if (hit) return hit;
-        }
-
-        return null;
+      if (slot) {
+        return {
+          kind: "matched",
+          route: slot.compiled,
+          params: buildParamsRecord(slot.paramNames, capturedValues),
+          hostParams,
+          allowHeader: bucket.allowHeader,
+        };
       }
 
-      const rawSegment = rawSegments[segIndex]!;
-      const decodedSegment = safeDecodeSegment(rawSegment);
+      if (!state.methodNotAllowedCandidate) {
+        state.methodNotAllowedCandidate = {
+          allowHeader: bucket.allowHeader,
+          hostParams,
+        };
+      }
+    }
 
-      // 1. Static segment vs mixed segment (respecting declaration order when mixed precedes static)
-      const staticNext =
-        node.staticChildren.get(rawSegment) ??
-        (decodedSegment !== rawSegment
-          ? node.staticChildren.get(decodedSegment)
-          : undefined);
-      const staticOrder = staticNext ? staticNext.minOrder : Number.MAX_SAFE_INTEGER;
+    return null;
+  }
 
-      if (rawSegment.length > 0 && node.mixedSegmentChildren.length > 0) {
-        for (let i = 0; i < node.mixedSegmentChildren.length; i++) {
-          const child = node.mixedSegmentChildren[i]!;
-          if (child.order >= staticOrder) continue;
-          const m = child.regex.exec(decodedSegment);
-          if (m) {
-            for (let g = 1; g <= child.groupCount; g++) {
-              capturedValues.push(m[g]);
-            }
-            const hit = search(child.node, segIndex + 1);
-            for (let g = 0; g < child.groupCount; g++) {
-              capturedValues.pop();
-            }
-            if (hit) return hit;
-          }
+  private searchNode(
+    node: RadixNode,
+    segIndex: number,
+    state: FallbackMatchState,
+  ): FallbackMatchResult | null {
+    const { rawSegments, hasTrailingSlash, capturedValues } = state;
+
+    if (segIndex === rawSegments.length) {
+      // Exact terminal match (only if URL did not have a trailing slash on a non-root static/param route)
+      if (!hasTrailingSlash) {
+        const hit = this.resolveAtNode(node, state);
+        if (hit) return hit;
+
+        // Optional parameter children can be skipped when segments are exhausted
+        for (let i = 0; i < node.optionalParamChildren.length; i++) {
+          const opt = node.optionalParamChildren[i];
+          if (!opt) continue;
+          capturedValues.push(undefined);
+          const optHit = this.searchNode(opt.node, segIndex, state);
+          capturedValues.pop();
+          if (optHit) return optHit;
         }
       }
 
-      if (staticNext) {
-        const hit = search(staticNext, segIndex + 1);
+      // Exact trailing-slash routes (e.g. `/docs{/}` -> `/docs/`, `/named/{*path}` -> `/named/`)
+      if (hasTrailingSlash && node.trailingSlashChild) {
+        const hit = this.resolveAtNode(node.trailingSlashChild, state);
         if (hit) return hit;
       }
 
-      // 1b. Remaining mixed segments (declared after static or no static match)
-      if (rawSegment.length > 0 && node.mixedSegmentChildren.length > 0) {
-        for (let i = 0; i < node.mixedSegmentChildren.length; i++) {
-          const child = node.mixedSegmentChildren[i]!;
-          if (child.order < staticOrder) continue;
-          const m = child.regex.exec(decodedSegment);
-          if (m) {
-            for (let g = 1; g <= child.groupCount; g++) {
-              capturedValues.push(m[g]);
-            }
-            const hit = search(child.node, segIndex + 1);
-            for (let g = 0; g < child.groupCount; g++) {
-              capturedValues.pop();
-            }
-            if (hit) return hit;
-          }
-        }
+      // Trailing wildcard `/api/*` matches `/api/` (empty trailing segment), misses bare `/api`
+      if (hasTrailingSlash && node.trailingWildcardChild) {
+        const hit = this.resolveAtNode(node.trailingWildcardChild, state);
+        if (hit) return hit;
       }
 
-      // Empty path segments (e.g. from double slashes `/users//posts`) never match param/optional segments
-      if (rawSegment.length > 0) {
-        // 2. Regex-constrained param segments
-        for (let i = 0; i < node.regexParamChildren.length; i++) {
-          const child = node.regexParamChildren[i];
-          if (!child) continue;
-          if (child.regex.test(decodedSegment)) {
-            capturedValues.push(decodedSegment);
-            const hit = search(child.node, segIndex + 1);
-            capturedValues.pop();
-            if (hit) return hit;
-          }
-        }
+      return null;
+    }
 
-        // 3. Simple `:param` segment
-        if (node.paramChild) {
+    const rawSegment = rawSegments[segIndex]!;
+    const decodedSegment = safeDecodeSegment(rawSegment);
+
+    // 1. Static segment vs mixed segment (respecting declaration order when mixed precedes static)
+    const staticNext =
+      node.staticChildren.get(rawSegment) ??
+      (decodedSegment !== rawSegment
+        ? node.staticChildren.get(decodedSegment)
+        : undefined);
+    const staticOrder = staticNext ? staticNext.minOrder : Number.MAX_SAFE_INTEGER;
+
+    if (rawSegment.length > 0 && node.mixedSegmentChildren.length > 0) {
+      for (let i = 0; i < node.mixedSegmentChildren.length; i++) {
+        const child = node.mixedSegmentChildren[i]!;
+        if (child.order >= staticOrder) continue;
+        const m = child.regex.exec(decodedSegment);
+        if (m) {
+          for (let g = 1; g <= child.groupCount; g++) {
+            capturedValues.push(m[g]);
+          }
+          const hit = this.searchNode(child.node, segIndex + 1, state);
+          for (let g = 0; g < child.groupCount; g++) {
+            capturedValues.pop();
+          }
+          if (hit) return hit;
+        }
+      }
+    }
+
+    if (staticNext) {
+      const hit = this.searchNode(staticNext, segIndex + 1, state);
+      if (hit) return hit;
+    }
+
+    // 1b. Remaining mixed segments (declared after static or no static match)
+    if (rawSegment.length > 0 && node.mixedSegmentChildren.length > 0) {
+      for (let i = 0; i < node.mixedSegmentChildren.length; i++) {
+        const child = node.mixedSegmentChildren[i]!;
+        if (child.order < staticOrder) continue;
+        const m = child.regex.exec(decodedSegment);
+        if (m) {
+          for (let g = 1; g <= child.groupCount; g++) {
+            capturedValues.push(m[g]);
+          }
+          const hit = this.searchNode(child.node, segIndex + 1, state);
+          for (let g = 0; g < child.groupCount; g++) {
+            capturedValues.pop();
+          }
+          if (hit) return hit;
+        }
+      }
+    }
+
+    // Empty path segments (e.g. from double slashes `/users//posts`) never match param/optional segments
+    if (rawSegment.length > 0) {
+      // 2. Regex-constrained param segments
+      for (let i = 0; i < node.regexParamChildren.length; i++) {
+        const child = node.regexParamChildren[i];
+        if (!child) continue;
+        if (child.regex.test(decodedSegment)) {
           capturedValues.push(decodedSegment);
-          const hit = search(node.paramChild, segIndex + 1);
+          const hit = this.searchNode(child.node, segIndex + 1, state);
           capturedValues.pop();
-          if (hit) return hit;
-        }
-
-        // 4. Optional `:param?` segment (try consuming 1 segment, then skipping 0 segments)
-        for (let i = 0; i < node.optionalParamChildren.length; i++) {
-          const child = node.optionalParamChildren[i];
-          if (!child) continue;
-
-          if (!child.regex || child.regex.test(decodedSegment)) {
-            capturedValues.push(decodedSegment);
-            const consumedHit = search(child.node, segIndex + 1);
-            capturedValues.pop();
-            if (consumedHit) return consumedHit;
-          }
-
-          capturedValues.push(undefined);
-          const skippedHit = search(child.node, segIndex);
-          capturedValues.pop();
-          if (skippedHit) return skippedHit;
-        }
-      }
-
-      // 5. Mid-path wildcard `*` (matches 1 or more segments up to remaining suffix)
-      if (node.midWildcardChild) {
-        for (
-          let nextIdx = segIndex + 1;
-          nextIdx <= rawSegments.length;
-          nextIdx++
-        ) {
-          const hit = search(node.midWildcardChild, nextIdx);
           if (hit) return hit;
         }
       }
 
-      // 6. Trailing wildcard `/*` or `/*splat` (matches remaining 1+ segments; splits before decoding)
-      if (node.trailingWildcardChild) {
-        const splatSegments = rawSegments
-          .slice(segIndex)
-          .map(safeDecodeSegment);
-        capturedValues.push(splatSegments);
-        const hit = resolveAtNode(node.trailingWildcardChild);
+      // 3. Simple `:param` segment
+      if (node.paramChild) {
+        capturedValues.push(decodedSegment);
+        const hit = this.searchNode(node.paramChild, segIndex + 1, state);
         capturedValues.pop();
         if (hit) return hit;
       }
 
-      return null;
-    };
+      // 4. Optional `:param?` segment (try consuming 1 segment, then skipping 0 segments)
+      for (let i = 0; i < node.optionalParamChildren.length; i++) {
+        const child = node.optionalParamChildren[i];
+        if (!child) continue;
 
-    const matched = search(this.root, 0);
-    if (matched) {
-      return matched;
+        if (!child.regex || child.regex.test(decodedSegment)) {
+          capturedValues.push(decodedSegment);
+          const consumedHit = this.searchNode(child.node, segIndex + 1, state);
+          capturedValues.pop();
+          if (consumedHit) return consumedHit;
+        }
+
+        capturedValues.push(undefined);
+        const skippedHit = this.searchNode(child.node, segIndex, state);
+        capturedValues.pop();
+        if (skippedHit) return skippedHit;
+      }
     }
 
-    if (methodNotAllowedCandidate) {
-      return {
-        kind: "method-not-allowed",
-        allowHeader: methodNotAllowedCandidate.allowHeader,
-        hostParams: methodNotAllowedCandidate.hostParams,
-      };
+    // 5. Mid-path wildcard `*` (matches 1 or more segments up to remaining suffix)
+    if (node.midWildcardChild) {
+      for (
+        let nextIdx = segIndex + 1;
+        nextIdx <= rawSegments.length;
+        nextIdx++
+      ) {
+        const hit = this.searchNode(node.midWildcardChild, nextIdx, state);
+        if (hit) return hit;
+      }
     }
 
-    return { kind: "not-found" };
+    // 6. Trailing wildcard `/*` or `/*splat` (matches remaining 1+ segments; splits before decoding)
+    if (node.trailingWildcardChild) {
+      const splatSegments = rawSegments
+        .slice(segIndex)
+        .map(safeDecodeSegment);
+      capturedValues.push(splatSegments);
+      const hit = this.resolveAtNode(node.trailingWildcardChild, state);
+      capturedValues.pop();
+      if (hit) return hit;
+    }
+
+    return null;
   }
 }
 

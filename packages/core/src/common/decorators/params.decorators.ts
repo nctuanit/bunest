@@ -202,18 +202,18 @@ function createSimpleParamDecorator(source: ParameterSource) {
   };
 }
 
-export const Body = createKeyedParamDecorator("body");
-export const Query = createKeyedParamDecorator("query");
-export const Param = createKeyedParamDecorator("param");
-export const Headers = createKeyedParamDecorator("header");
-export const HostParam = createKeyedParamDecorator("hostParam");
-export const Cookies = createKeyedParamDecorator("cookies");
-export const SignedCookies = createKeyedParamDecorator("signedCookies");
-export const Session = createKeyedParamDecorator("session");
-export const UploadedFile = createKeyedParamDecorator("uploadedFile");
-export const UploadedFiles = createKeyedParamDecorator("uploadedFiles");
+export const Body = /* @__PURE__ */ createKeyedParamDecorator("body");
+export const Query = /* @__PURE__ */ createKeyedParamDecorator("query");
+export const Param = /* @__PURE__ */ createKeyedParamDecorator("param");
+export const Headers = /* @__PURE__ */ createKeyedParamDecorator("header");
+export const HostParam = /* @__PURE__ */ createKeyedParamDecorator("hostParam");
+export const Cookies = /* @__PURE__ */ createKeyedParamDecorator("cookies");
+export const SignedCookies = /* @__PURE__ */ createKeyedParamDecorator("signedCookies");
+export const Session = /* @__PURE__ */ createKeyedParamDecorator("session");
+export const UploadedFile = /* @__PURE__ */ createKeyedParamDecorator("uploadedFile");
+export const UploadedFiles = /* @__PURE__ */ createKeyedParamDecorator("uploadedFiles");
 
-export const Req = createSimpleParamDecorator("request");
+export const Req = /* @__PURE__ */ createSimpleParamDecorator("request");
 export const Request = Req;
 
 export function Res(options?: ResponseDecoratorOptions): ParameterDecorator {
@@ -233,8 +233,8 @@ export function Res(options?: ResponseDecoratorOptions): ParameterDecorator {
 }
 export const Response = Res;
 
-export const Next = createSimpleParamDecorator("next");
-export const Ip = createSimpleParamDecorator("ip");
+export const Next = /* @__PURE__ */ createSimpleParamDecorator("next");
+export const Ip = /* @__PURE__ */ createSimpleParamDecorator("ip");
 
 /**
  * Applies parameter decorators to a method for plain JavaScript / non-parameter-decorator
@@ -260,7 +260,7 @@ export function Bind(...decorators: ParameterDecorator[]): MethodDecorator {
  * Injects the request's `AbortSignal` into an `@Sse()` (or regular) route handler
  * for clean client-disconnect and backpressure cleanup (NestJS v12.2 parity).
  */
-export const SseSignal = createSimpleParamDecorator("sseSignal");
+export const SseSignal = /* @__PURE__ */ createSimpleParamDecorator("sseSignal");
 
 function isParamDecoratorOptions(
   value: unknown,

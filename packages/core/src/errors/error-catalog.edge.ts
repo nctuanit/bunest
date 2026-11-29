@@ -25,7 +25,7 @@ export function getErrorDocsUrl(code: string): string {
   return `${BUNEST_ERROR_DOCS_BASE_URL}#${code.toLowerCase()}`;
 }
 
-const EMPTY_FIXES: readonly string[] = Object.freeze([]);
+const EMPTY_FIXES: readonly string[] = /* @__PURE__ */ Object.freeze([]);
 
 const COMPACT_CATALOG = {
   BUNEST_E001: ["UnknownDependency", "Unknown dependency"],

@@ -148,8 +148,9 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
   });
 
   it("sets server.timeout() for @Sse() on both async-iterable & fast paths and handles StreamableFile zero-copy/HEAD/chunked/404", async () => {
+    const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const tmpFile = join(
-      "/tmp",
+      tmpBase,
       `bunest-streamable-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`,
     );
     await Bun.write(tmpFile, "hello zero-copy sendfile");
@@ -188,7 +189,7 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
       @Get("missing")
       missing() {
         return new StreamableFile(
-          Bun.file(`/tmp/bunest-missing-${Date.now()}.txt`),
+          Bun.file(join(tmpBase, `bunest-missing-${Date.now()}.txt`)),
         );
       }
     }
@@ -509,8 +510,9 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
   });
 
   it("StaticAssets enforces scoped embeddedFiles security, 304/206/416/HEAD/rewriteHtml, disk .zst, and cleans up temp dir", async () => {
+    const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const dir = join(
-      "/tmp",
+      tmpBase,
       `bunest-static-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     const htmlPath = join(dir, "index.html");
@@ -833,5 +835,39 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
       await app.close();
       await Bun.file(sockPath).delete().catch(() => {});
     }
+  });
+
+  it("BunHttpAdapter.useSecurityHeaders() works directly with default and custom raw options without BunestApplication", async () => {
+    @Controller("/sec")
+    class DirectSecurityController {
+      @Get("ping")
+      ping() {
+        return { ok: true };
+      }
+    }
+
+    const defaultAdapter = new BunHttpAdapter({ logger: false });
+    expect(defaultAdapter.useSecurityHeaders()).toBe(defaultAdapter);
+    await defaultAdapter.compileControllers([DirectSecurityController]);
+    const defaultRes = await defaultAdapter.fetch(
+      new Request("http://localhost/sec/ping"),
+    );
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(defaultRes.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+
+    const customAdapter = new BunHttpAdapter({ logger: false });
+    customAdapter.useSecurityHeaders({
+      xFrameOptions: false,
+      referrerPolicy: { policy: "strict-origin" },
+    });
+    await customAdapter.compileControllers([DirectSecurityController]);
+    const customRes = await customAdapter.fetch(
+      new Request("http://localhost/sec/ping"),
+    );
+    expect(customRes.status).toBe(200);
+    expect(customRes.headers.get("x-frame-options")).toBeNull();
+    expect(customRes.headers.get("referrer-policy")).toBe("strict-origin");
+    expect(customRes.headers.get("x-content-type-options")).toBe("nosniff");
   });
 });

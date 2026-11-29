@@ -19,7 +19,7 @@ import {
 const TRUE_BOOLEAN_STRINGS = new Set(["true", "1", "yes", "on"]);
 const FALSE_BOOLEAN_STRINGS = new Set(["false", "0", "no", "off"]);
 
-function isClassConstructor(fn: Function): fn is Type<object> {
+export function isClassConstructor(fn: Function): fn is Type<object> {
   const source = Function.prototype.toString.call(fn).trimStart();
   if (source.startsWith("class ") || source.startsWith("class{")) {
     return true;
@@ -154,7 +154,7 @@ function formatHttpValidationFailure(
   );
 }
 
-function redactRejectedValueInMessage(
+export function redactRejectedValueInMessage(
   message: string,
   field: string,
   rawConfig: Record<string, unknown>,

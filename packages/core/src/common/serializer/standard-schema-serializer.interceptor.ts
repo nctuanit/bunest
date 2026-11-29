@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from "../decorators/core.decorators";
-import { DecoratorRegistry } from "../metadata/decorator-registry";
+import { INTERNAL_CLASS_MARKER_SYMBOL } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
 import { StreamableFile } from "../http/streamable-file";
 import type { PlainLiteralObject } from "../interfaces/http.interface";
@@ -15,7 +15,7 @@ import {
 } from "../interfaces/standard-schema.interface";
 import { MetadataRegistry } from "../metadata/metadata-registry";
 import { Reflector } from "../metadata/reflector";
-import { formatStandardSchemaIssues } from "../pipes/standard-schema-validation.pipe";
+import { formatStandardSchemaIssues } from "../pipes/standard-schema-format.util";
 import { createValidationHttpException } from "../pipes/validation-http.util";
 import {
   CLASS_SERIALIZER_OPTIONS,
@@ -148,6 +148,7 @@ function isNativeResponsePassthrough(value: unknown): boolean {
  */
 @Injectable()
 export class StandardSchemaSerializerInterceptor implements BunestInterceptor {
+  static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
   protected readonly reflector: Reflector;
   protected readonly defaultOptions: StandardSchemaSerializerInterceptorOptions;
 
@@ -465,5 +466,3 @@ export class StandardSchemaSerializerInterceptor implements BunestInterceptor {
     return result.value as PlainLiteralObject;
   }
 }
-
-DecoratorRegistry.markInternal(StandardSchemaSerializerInterceptor);

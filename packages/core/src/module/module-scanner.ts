@@ -92,7 +92,7 @@ function hashDynamicModuleDefinition(
   return Bun.CryptoHasher.hash("sha256", payload, "hex").slice(0, 16);
 }
 
-export const MULTI_PROVIDER_TOKENS: ReadonlySet<InjectionToken> = new Set([
+export const MULTI_PROVIDER_TOKENS: ReadonlySet<InjectionToken> = /* @__PURE__ */ new Set([
   APP_GUARD,
   APP_PIPE,
   APP_INTERCEPTOR,

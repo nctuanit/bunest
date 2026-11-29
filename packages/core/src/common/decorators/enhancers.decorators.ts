@@ -59,25 +59,25 @@ function createEnhancerDecorator<T>(
   };
 }
 
-export const UseGuards = createEnhancerDecorator<GuardLike>(
+export const UseGuards = /* @__PURE__ */ createEnhancerDecorator<GuardLike>(
   METADATA_KEYS.GUARDS,
   "@UseGuards",
   "canActivate",
 );
 
-export const UsePipes = createEnhancerDecorator<PipeLike>(
+export const UsePipes = /* @__PURE__ */ createEnhancerDecorator<PipeLike>(
   METADATA_KEYS.PIPES,
   "@UsePipes",
   "transform",
 );
 
-export const UseInterceptors = createEnhancerDecorator<InterceptorLike>(
+export const UseInterceptors = /* @__PURE__ */ createEnhancerDecorator<InterceptorLike>(
   METADATA_KEYS.INTERCEPTORS,
   "@UseInterceptors",
   "intercept",
 );
 
-export const UseFilters = createEnhancerDecorator<ExceptionFilterLike>(
+export const UseFilters = /* @__PURE__ */ createEnhancerDecorator<ExceptionFilterLike>(
   METADATA_KEYS.EXCEPTION_FILTERS,
   "@UseFilters",
   "catch",
@@ -88,7 +88,7 @@ export const UseFilters = createEnhancerDecorator<ExceptionFilterLike>(
  * middleware functions) to a controller class or individual route method.
  * Executes after global/module middleware and before guards/interceptors/handler.
  */
-export const UseMiddleware = createEnhancerDecorator<MiddlewareLike>(
+export const UseMiddleware = /* @__PURE__ */ createEnhancerDecorator<MiddlewareLike>(
   METADATA_KEYS.MIDDLEWARES,
 );
 

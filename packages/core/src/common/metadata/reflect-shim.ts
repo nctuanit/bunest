@@ -14,7 +14,7 @@ export const REFLECT_METADATA_STORE_SYMBOL = Symbol.for(
 export type ReflectMetadataStore = WeakMap<
   object,
   Map<PropertyKey | undefined, Map<unknown, unknown>>
->;
+> & { _epoch?: number };
 
 export interface ReflectMetadataApi {
   defineMetadata(
@@ -120,6 +120,7 @@ export function createReflectMetadataApi(
     pk?,
   ) => {
     mapOf(t, pk, 1)!.set(mk, mv);
+    store._epoch = (store._epoch ?? 0) + 1;
   };
 
   return {
@@ -143,7 +144,10 @@ export function createReflectMetadataApi(
       const k = toKey(pk);
       const pm = tm?.get(k);
       const ok = !!pm?.delete(mk);
-      if (ok && !pm!.size) tm!.delete(k);
+      if (ok) {
+        if (!pm!.size) tm!.delete(k);
+        store._epoch = (store._epoch ?? 0) + 1;
+      }
       return ok;
     },
     metadata: (mk, mv) =>

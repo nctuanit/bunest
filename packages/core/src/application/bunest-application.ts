@@ -38,6 +38,7 @@ import {
 } from "../common/index";
 import {
   BunHttpAdapter,
+  compileSecurityHeaders,
   CookieSigner,
   type BunServerLike,
   type CompiledMiddlewareConfig,
@@ -1065,7 +1066,7 @@ export class BunestApplication extends BunestApplicationContext {
     if (this.securityHeadersEnabled) {
       throw new Error("useSecurityHeaders() can only be called once.");
     }
-    this.httpAdapter.useSecurityHeaders(options);
+    this.httpAdapter.useSecurityHeaders(compileSecurityHeaders(options));
     this.securityHeadersEnabled = true;
     this.routesDirty = true;
     return this;
@@ -1583,28 +1584,28 @@ export class BunestApplication extends BunestApplicationContext {
         "APP_GUARD",
         "canActivate",
         false,
-        (w) => appConfig.addGlobalRequestGuard(w as any),
+        (w) => appConfig.addGlobalRequestGuard(w),
       ),
       pipes: collectToken<PipeLike>(
         APP_PIPE,
         "APP_PIPE",
         "transform",
         false,
-        (w) => appConfig.addGlobalRequestPipe(w as any),
+        (w) => appConfig.addGlobalRequestPipe(w),
       ),
       interceptors: collectToken<InterceptorLike>(
         APP_INTERCEPTOR,
         "APP_INTERCEPTOR",
         "intercept",
         false,
-        (w) => appConfig.addGlobalRequestInterceptor(w as any),
+        (w) => appConfig.addGlobalRequestInterceptor(w),
       ),
       filters: collectToken<ExceptionFilterLike>(
         APP_FILTER,
         "APP_FILTER",
         "catch",
         true,
-        (w) => appConfig.addGlobalRequestFilter(w as any),
+        (w) => appConfig.addGlobalRequestFilter(w),
       ),
     });
 

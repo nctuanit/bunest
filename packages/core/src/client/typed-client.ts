@@ -4,10 +4,11 @@ import { HttpClient } from "./http-client";
 import type { HttpClientOptions } from "./interfaces/http-client-options.interface";
 import type {
   HttpQuery,
-  HttpRequestBody,
   HttpRequestOptions,
 } from "./interfaces/http-request.interface";
 import type { HttpResponse } from "./interfaces/http-response.interface";
+import { isRawFetchBody } from "./utils/request-body.util";
+import { normalizePathParams } from "./utils/url.util";
 
 /** HTTP methods exposed as path-keyed methods on `TypedClient`. */
 export type TypedClientHttpMethod =
@@ -369,7 +370,7 @@ interface ResolvedManifestRoute {
   readonly path: string;
 }
 
-const PROXY_PASSTHROUGH_KEYS = new Set<string>([
+const PROXY_PASSTHROUGH_KEYS = /* @__PURE__ */ new Set<string>([
   "then",
   "catch",
   "finally",
@@ -379,45 +380,6 @@ const PROXY_PASSTHROUGH_KEYS = new Set<string>([
   "constructor",
   "$$typeof",
 ]);
-
-function isRawFetchBody(value: unknown): value is HttpRequestBody {
-  if (value === null || value === undefined) {
-    return false;
-  }
-  if (typeof value === "string") {
-    return true;
-  }
-  if (typeof FormData !== "undefined" && value instanceof FormData) {
-    return true;
-  }
-  if (
-    typeof URLSearchParams !== "undefined" &&
-    value instanceof URLSearchParams
-  ) {
-    return true;
-  }
-  if (typeof Blob !== "undefined" && value instanceof Blob) {
-    return true;
-  }
-  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-    return true;
-  }
-  if (
-    typeof ReadableStream !== "undefined" &&
-    value instanceof ReadableStream
-  ) {
-    return true;
-  }
-  if (
-    typeof value === "object" &&
-    Symbol.asyncIterator in value &&
-    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
-      "function"
-  ) {
-    return true;
-  }
-  return false;
-}
 
 function isRouteManifestEntry(value: unknown): value is RouteManifestEntry {
   if (typeof value !== "object" || value === null) {
@@ -485,30 +447,6 @@ function normalizeRouteManifest(
   }
 
   return byController;
-}
-
-function normalizePathParams(
-  params: Record<string, unknown> | undefined,
-): Record<string, string | number> | undefined {
-  if (!params) {
-    return undefined;
-  }
-  const keys = Object.keys(params);
-  if (keys.length === 0) {
-    return undefined;
-  }
-  const normalized: Record<string, string | number> = {};
-  for (const key of keys) {
-    const raw = params[key];
-    if (raw === undefined || raw === null) {
-      normalized[key] = raw as unknown as string;
-    } else if (typeof raw === "number" || typeof raw === "string") {
-      normalized[key] = raw;
-    } else {
-      normalized[key] = String(raw);
-    }
-  }
-  return normalized;
 }
 
 function resolveHttpClient(

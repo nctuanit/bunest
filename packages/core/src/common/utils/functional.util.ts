@@ -359,7 +359,7 @@ export interface None {
 
 export type Option<T> = Some<T> | None;
 
-const NONE_SINGLETON: None = Object.freeze({ some: false as const });
+const NONE_SINGLETON: None = /* @__PURE__ */ Object.freeze({ some: false as const });
 
 export function some<T>(value: T): Some<T> {
   return { some: true, value };

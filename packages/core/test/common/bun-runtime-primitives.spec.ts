@@ -393,8 +393,9 @@ describe("Bun-Native Core Runtime Primitives", () => {
     });
 
     it("supports all quarantined POSIX FS operations and structural types", async () => {
+      const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
       const base = join(
-        "/tmp",
+        tmpBase,
         `bunest-fs-runtime-${crypto.randomUUID()}`,
       );
       tmpDirs.push(base);

@@ -661,23 +661,23 @@ export function RequestMapping(
   return registerRouteMetadata(method, path, false, undefined, options);
 }
 
-export const Get = createRouteDecorator("GET", "@Get");
-export const Post = createRouteDecorator("POST", "@Post");
-export const Put = createRouteDecorator("PUT", "@Put");
-export const Patch = createRouteDecorator("PATCH", "@Patch");
-export const Delete = createRouteDecorator("DELETE", "@Delete");
-export const Options = createRouteDecorator("OPTIONS", "@Options");
-export const Head = createRouteDecorator("HEAD", "@Head");
-export const All = createRouteDecorator("ALL", "@All");
-export const Search = createRouteDecorator("SEARCH", "@Search");
-export const Propfind = createRouteDecorator("PROPFIND", "@Propfind");
-export const Proppatch = createRouteDecorator("PROPPATCH", "@Proppatch");
-export const Mkcol = createRouteDecorator("MKCOL", "@Mkcol");
-export const Copy = createRouteDecorator("COPY", "@Copy");
-export const Move = createRouteDecorator("MOVE", "@Move");
-export const Lock = createRouteDecorator("LOCK", "@Lock");
-export const Unlock = createRouteDecorator("UNLOCK", "@Unlock");
-export const QueryMethod = createRouteDecorator("QUERY", "@QueryMethod");
+export const Get = /* @__PURE__ */ createRouteDecorator("GET", "@Get");
+export const Post = /* @__PURE__ */ createRouteDecorator("POST", "@Post");
+export const Put = /* @__PURE__ */ createRouteDecorator("PUT", "@Put");
+export const Patch = /* @__PURE__ */ createRouteDecorator("PATCH", "@Patch");
+export const Delete = /* @__PURE__ */ createRouteDecorator("DELETE", "@Delete");
+export const Options = /* @__PURE__ */ createRouteDecorator("OPTIONS", "@Options");
+export const Head = /* @__PURE__ */ createRouteDecorator("HEAD", "@Head");
+export const All = /* @__PURE__ */ createRouteDecorator("ALL", "@All");
+export const Search = /* @__PURE__ */ createRouteDecorator("SEARCH", "@Search");
+export const Propfind = /* @__PURE__ */ createRouteDecorator("PROPFIND", "@Propfind");
+export const Proppatch = /* @__PURE__ */ createRouteDecorator("PROPPATCH", "@Proppatch");
+export const Mkcol = /* @__PURE__ */ createRouteDecorator("MKCOL", "@Mkcol");
+export const Copy = /* @__PURE__ */ createRouteDecorator("COPY", "@Copy");
+export const Move = /* @__PURE__ */ createRouteDecorator("MOVE", "@Move");
+export const Lock = /* @__PURE__ */ createRouteDecorator("LOCK", "@Lock");
+export const Unlock = /* @__PURE__ */ createRouteDecorator("UNLOCK", "@Unlock");
+export const QueryMethod = /* @__PURE__ */ createRouteDecorator("QUERY", "@QueryMethod");
 
 /**
  * Declares a Server-Sent Events route handler (supports NestJS v12 `SseOptions`

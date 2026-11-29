@@ -1,10 +1,11 @@
+import { BODY_SANITIZED_SYMBOL } from "../../constants/tokens";
 import type { ValidationError } from "../../interfaces/validation.interface";
 
 /**
  * Property keys that can trigger prototype pollution attacks when present
  * as own properties on untrusted payloads (ADR-009).
  */
-export const DANGEROUS_PROTOTYPE_KEYS = Object.freeze([
+export const DANGEROUS_PROTOTYPE_KEYS = /* @__PURE__ */ Object.freeze([
   "__proto__",
   "constructor",
   "prototype",
@@ -18,7 +19,7 @@ export interface DangerousKeyViolation {
   readonly segments: readonly (string | number)[];
 }
 
-function isNonTraversableObject(value: object): boolean {
+export function isNonTraversableObject(value: object): boolean {
   if (
     value instanceof Date ||
     value instanceof RegExp ||
@@ -52,6 +53,46 @@ function isNonTraversableObject(value: object): boolean {
   }
 
   return false;
+}
+
+/**
+ * Returns `true` when `value` is a built-in non-record object (e.g. `Date`, `Map`,
+ * `Promise`, `Error`, `Headers`, `FormData`, `Response`, `ReadableStream`) rather
+ * than a plain object or user class instance.
+ */
+export function isNonRecordBuiltIn(value: object): boolean {
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null) {
+    return false;
+  }
+  if (
+    isNonTraversableObject(value) ||
+    value instanceof Promise ||
+    value instanceof Error
+  ) {
+    return true;
+  }
+  if (typeof Headers !== "undefined" && value instanceof Headers) return true;
+  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
+  return false;
+}
+
+/**
+ * Scans `value` for own dangerous prototype keys unless it has already been
+ * pre-sanitized by the HTTP body parser (`BODY_SANITIZED_SYMBOL`).
+ */
+export function findUnsanitizedDangerousKeys(
+  value: unknown,
+): DangerousKeyViolation[] | undefined {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    (value as Record<PropertyKey, unknown>)[BODY_SANITIZED_SYMBOL] === true
+  ) {
+    return undefined;
+  }
+  const violations = findDangerousKeys(value);
+  return violations.length > 0 ? violations : undefined;
 }
 
 function appendSegment(parentPath: string, segment: string | number): string {

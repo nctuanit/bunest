@@ -1,4 +1,4 @@
-import "./reflect-shim";
+import { getReflectMetadataStore } from "./reflect-shim";
 import {
   DESIGN_METADATA_KEYS,
   METADATA_KEYS,
@@ -113,6 +113,15 @@ export class MetadataRegistry {
     Function,
     CachedControllerEntry
   >();
+
+  /**
+   * Returns a monotonically increasing write epoch bumped on every metadata
+   * write/delete via `MetadataRegistry` or Bunest's `Reflect` metadata shim.
+   */
+  static getMutationEpoch(): number {
+    const reflectEpoch = getReflectMetadataStore()._epoch ?? 0;
+    return MetadataRegistry.nextMutationEpoch + reflectEpoch;
+  }
 
   private static markMutated(target: object): void {
     const epoch = ++MetadataRegistry.nextMutationEpoch;

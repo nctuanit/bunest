@@ -9,6 +9,7 @@ import { ternary } from "../utils/ternary.util";
 import {
   buildDangerousKeyValidationErrors,
   findDangerousKeys,
+  isNonRecordBuiltIn,
 } from "./utils/sanitize.util";
 
 export interface EntityValidationOptions {
@@ -102,40 +103,6 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATETIME_RE =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
-
-function isNonRecordBuiltIn(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
-  if (proto === Object.prototype || proto === null) {
-    return false;
-  }
-  if (
-    value instanceof Date ||
-    value instanceof RegExp ||
-    value instanceof Map ||
-    value instanceof Set ||
-    value instanceof WeakMap ||
-    value instanceof WeakSet ||
-    value instanceof Promise ||
-    value instanceof Error ||
-    value instanceof ArrayBuffer ||
-    ArrayBuffer.isView(value)
-  ) {
-    return true;
-  }
-  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
-  if (typeof URL !== "undefined" && value instanceof URL) return true;
-  if (typeof Request !== "undefined" && value instanceof Request) return true;
-  if (typeof Response !== "undefined" && value instanceof Response) return true;
-  if (typeof Headers !== "undefined" && value instanceof Headers) return true;
-  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
-  if (
-    typeof ReadableStream !== "undefined" &&
-    value instanceof ReadableStream
-  ) {
-    return true;
-  }
-  return false;
-}
 
 function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

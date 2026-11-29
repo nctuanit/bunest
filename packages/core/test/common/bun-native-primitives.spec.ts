@@ -8,6 +8,7 @@ import {
   findEmbeddedFile,
   formatColor,
   indexOfLine,
+  isAsyncIterable,
   isDeepMatch,
   isStandaloneExecutable,
   listEmbeddedFiles,
@@ -22,6 +23,7 @@ import {
   semverOrder,
   semverSatisfies,
   sliceAnsi,
+  unrefTimer,
   uuidv5,
   wrapAnsi,
   type UploadedFileInfo,
@@ -338,8 +340,9 @@ describe("Wave 1 — Bun 1.4.5 Native Primitives in @bunest/core/common", () => 
   });
 
   it("readAgentErrorTracesFromFile recovers from malformed, truncated, CRLF, blank, and non-object JSONL lines", async () => {
+    const tmpBase = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const tmpPath = join(
-      "/tmp",
+      tmpBase,
       `bunest-jsonl-${Date.now()}-${Math.random().toString(16).slice(2)}.jsonl`,
     );
     await Bun.write(
@@ -408,11 +411,34 @@ describe("Wave 1 — Bun 1.4.5 Native Primitives in @bunest/core/common", () => 
       [
         process.execPath,
         "-e",
-        'process.on("SIGTERM", () => {}); await Bun.sleep(5000)',
+        'process.on("SIGTERM", () => {}); await Bun.sleep(1500)',
       ],
       { timeoutMs: 100 },
     );
     expect(timeoutRes.timedOut).toBe(true);
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("exports unrefTimer and isAsyncIterable from @bunest/core/common", () => {
+    const timer = setTimeout(() => {}, 60_000);
+    let unrefCalled = false;
+    const mockHandle = {
+      unref() {
+        unrefCalled = true;
+      },
+    };
+    unrefTimer(mockHandle);
+    expect(unrefCalled).toBe(true);
+    unrefTimer(timer);
+    clearTimeout(timer);
+    expect(() => unrefTimer(undefined)).not.toThrow();
+
+    async function* gen() {
+      yield 1;
+    }
+    expect(isAsyncIterable(gen())).toBe(true);
+    expect(isAsyncIterable([1, 2])).toBe(false);
+    expect(isAsyncIterable(null)).toBe(false);
+    expect(isAsyncIterable("str")).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import type { CookieOptions, ResponseContext } from "../../common/index";
 import { serializeCookie } from "../security/cookie";
 
-const EMPTY_COOKIES: readonly string[] = Object.freeze([]);
+const EMPTY_COOKIES: readonly string[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
  * Mutable per-request response metadata builder injected via `@Res()`

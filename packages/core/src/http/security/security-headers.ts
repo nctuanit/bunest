@@ -4,6 +4,12 @@ import {
   type ContentSecurityPolicyOptions,
   type HttpSecurityHeadersOptions,
 } from "../../common/index";
+import {
+  applySecurityHeaders,
+  type CompiledSecurityHeaders,
+} from "./security-headers.apply";
+
+export { applySecurityHeaders, type CompiledSecurityHeaders };
 
 const ALLOWED_OPTION_KEYS = new Set<string>([
   "contentSecurityPolicy",
@@ -257,11 +263,6 @@ function buildCspHeader(
     ? "Content-Security-Policy-Report-Only"
     : "Content-Security-Policy";
   return [headerName, serializedParts.join(";")];
-}
-
-export interface CompiledSecurityHeaders {
-  readonly headers: ReadonlyArray<readonly [string, string]>;
-  readonly removePoweredBy: boolean;
 }
 
 /**
@@ -608,48 +609,4 @@ export function compileSecurityHeaders(
     headers,
     removePoweredBy: options.xPoweredBy !== false,
   };
-}
-
-/**
- * Applies compiled security headers onto a `Response` without clobbering headers
- * explicitly set by route handlers or `@Header()`, and removes `X-Powered-By`.
- */
-export function applySecurityHeaders(
-  response: Response,
-  compiled: CompiledSecurityHeaders,
-): Response {
-  let needsClone = false;
-
-  if (compiled.removePoweredBy && response.headers.has("x-powered-by")) {
-    needsClone = true;
-  } else {
-    for (let i = 0; i < compiled.headers.length; i++) {
-      const entry = compiled.headers[i];
-      if (entry && !response.headers.has(entry[0])) {
-        needsClone = true;
-        break;
-      }
-    }
-  }
-
-  if (!needsClone) {
-    return response;
-  }
-
-  const nextHeaders = new Headers(response.headers);
-  if (compiled.removePoweredBy) {
-    nextHeaders.delete("x-powered-by");
-  }
-  for (let i = 0; i < compiled.headers.length; i++) {
-    const entry = compiled.headers[i];
-    if (entry && !nextHeaders.has(entry[0])) {
-      nextHeaders.set(entry[0], entry[1]);
-    }
-  }
-
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: nextHeaders,
-  });
 }

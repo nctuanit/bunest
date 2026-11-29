@@ -9,7 +9,6 @@ import type { HttpClientOptions } from "./interfaces/http-client-options.interfa
 import type {
   HttpHeadersInit,
   HttpQuery,
-  HttpRequestBody,
   HttpRequestOptions,
 } from "./interfaces/http-request.interface";
 import type { HttpResponse } from "./interfaces/http-response.interface";
@@ -18,6 +17,8 @@ import type {
   TypedRequestBaseOptions,
 } from "./typed-client";
 import { mergeHeaders } from "./utils/headers.util";
+import { isRawFetchBody } from "./utils/request-body.util";
+import { normalizePathParams } from "./utils/url.util";
 
 export const CONTRACT_ROUTE_MARKER = Symbol.for("bunest:contract:route");
 export const CONTRACT_MARKER = Symbol.for("bunest:contract:definition");
@@ -372,60 +373,6 @@ function joinContractPaths(basePath: string | undefined, path: string): string {
     return cleanBase;
   }
   return `${cleanBase}${cleanPath}`;
-}
-
-function isRawFetchBody(value: unknown): value is HttpRequestBody {
-  if (value === null || value === undefined) return false;
-  if (typeof value === "string") return true;
-  if (typeof FormData !== "undefined" && value instanceof FormData) return true;
-  if (
-    typeof URLSearchParams !== "undefined" &&
-    value instanceof URLSearchParams
-  ) {
-    return true;
-  }
-  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
-  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return true;
-  if (
-    typeof ReadableStream !== "undefined" &&
-    value instanceof ReadableStream
-  ) {
-    return true;
-  }
-  if (
-    typeof value === "object" &&
-    Symbol.asyncIterator in value &&
-    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
-      "function"
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function normalizePathParams(
-  params: unknown,
-): Record<string, string | number> | undefined {
-  if (typeof params !== "object" || params === null) {
-    return undefined;
-  }
-  const rec = params as Record<string, unknown>;
-  const keys = Object.keys(rec);
-  if (keys.length === 0) {
-    return undefined;
-  }
-  const normalized: Record<string, string | number> = {};
-  for (const key of keys) {
-    const raw = rec[key];
-    if (raw === undefined || raw === null) {
-      normalized[key] = raw as unknown as string;
-    } else if (typeof raw === "number" || typeof raw === "string") {
-      normalized[key] = raw;
-    } else {
-      normalized[key] = String(raw);
-    }
-  }
-  return normalized;
 }
 
 /**

@@ -7,7 +7,7 @@ import { MetadataRegistry } from "../metadata/metadata-registry";
  * Smaller numbers execute outermost (first on entry, last on exit);
  * larger numbers execute innermost (closest to the target method).
  */
-export const AspectPhase = Object.freeze({
+export const AspectPhase = /* @__PURE__ */ Object.freeze({
   OBSERVABILITY: -500,
   RESILIENCE: -400,
   RATE_LIMIT: -350,

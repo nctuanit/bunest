@@ -172,6 +172,12 @@ describe("DecoratorRegistry", () => {
     // Re-registering an internal class does not leak into public injectables
     DecoratorRegistry.registerInjectable(ValidationPipe);
     expect(DecoratorRegistry.getInjectables()).not.toContain(ValidationPipe);
+
+    // User subclasses of internal framework classes must NOT inherit internal status
+    class CustomValidationPipe extends ValidationPipe {}
+    expect(DecoratorRegistry.isInternal(CustomValidationPipe)).toBe(false);
+    DecoratorRegistry.registerInjectable(CustomValidationPipe);
+    expect(DecoratorRegistry.getInjectables()).toContain(CustomValidationPipe);
   });
 });
 

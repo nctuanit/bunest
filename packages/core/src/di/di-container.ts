@@ -111,7 +111,7 @@ import { ModuleRef } from "./module-ref";
 import { ModulesContainer } from "./modules-container";
 import { RequestContainer } from "./request-container";
 
-const EMPTY_POINTCUTS: readonly PointcutRule[] = Object.freeze([]);
+const EMPTY_POINTCUTS: readonly PointcutRule[] = /* @__PURE__ */ Object.freeze([]);
 
 export interface DIContainerOptions {
   readonly preview?: boolean;
@@ -128,6 +128,24 @@ interface DependencyDescriptor {
   readonly optional: boolean;
   readonly isForwardRef: boolean;
 }
+
+interface CachedClassDeps {
+  readonly epoch: number;
+  readonly all: readonly DependencyDescriptor[];
+  readonly ctor: readonly DependencyDescriptor[];
+  readonly props: readonly DependencyDescriptor[];
+  readonly usesInquirer: boolean;
+}
+
+interface ProviderLocation {
+  readonly owner: ModuleNode;
+  readonly provider: NormalizedProvider;
+}
+
+const classDependenciesCache = /* @__PURE__ */ new WeakMap<
+  Function,
+  CachedClassDeps
+>();
 
 interface DeferredProxyBox {
   target?: object;
@@ -338,6 +356,16 @@ export class DIContainer
   private readonly deferredBoxes = new Map<string, DeferredProxyBox>();
   private readonly tokenKeyIds = new Map<InjectionToken, number>();
   private readonly requestScopeCache = new Map<string, boolean>();
+  private readonly providerLocationCache = new Map<
+    string,
+    Map<InjectionToken, ProviderLocation | null>
+  >();
+  private readonly providerLocationRootFallbackCache = new Map<
+    string,
+    Map<InjectionToken, ProviderLocation | null>
+  >();
+  private readonly providerUsesInquirerCache = new Map<string, boolean>();
+  private providerUsesInquirerEpoch = -1;
   private aspectPresenceCache = new WeakMap<Function, boolean>();
   private dynamicAspectPresenceCache = new WeakMap<Function, boolean>();
   private moduleAspectPresenceCache = new WeakMap<
@@ -561,6 +589,7 @@ export class DIContainer
   addGlobalModule(module: ModuleNode): void {
     if (!this.globalModulesList.includes(module)) {
       this.globalModulesList.push(module);
+      this.invalidateProviderResolutionCaches();
     }
   }
 
@@ -570,6 +599,7 @@ export class DIContainer
     }
     if (!target.imports.includes(globalModule)) {
       target.imports.push(globalModule);
+      this.invalidateProviderResolutionCaches();
     }
   }
 
@@ -682,6 +712,7 @@ export class DIContainer
     if (insertedModules) {
       insertedModules.push(moduleRef);
     }
+    this.invalidateProviderResolutionCaches();
     return { moduleRef, inserted: true };
   }
 
@@ -749,6 +780,7 @@ export class DIContainer
     const added = await this.addModule(relatedModule);
     if (added && !owner.imports.includes(added.moduleRef)) {
       owner.imports.push(added.moduleRef);
+      this.invalidateProviderResolutionCaches();
     }
   }
 
@@ -767,6 +799,7 @@ export class DIContainer
       } else {
         mod.providers.set(normalized.token, normalized);
       }
+      this.invalidateProviderResolutionCaches();
       if (normalized.token === AOP_POINTCUTS_TOKEN) {
         this.invalidatePointcutCaches();
       }
@@ -798,6 +831,7 @@ export class DIContainer
       const sub = this.dynamicModuleNodes.get(toExport);
       if (sub && !mod.reExportedModules.includes(sub)) {
         mod.reExportedModules.push(sub);
+        this.invalidateProviderResolutionCaches();
       }
       return;
     }
@@ -807,9 +841,11 @@ export class DIContainer
         : undefined;
     if (staticMod && !mod.reExportedModules.includes(staticMod)) {
       mod.reExportedModules.push(staticMod);
+      this.invalidateProviderResolutionCaches();
       return;
     }
     mod.exportedTokens.add(toExport);
+    this.invalidateProviderResolutionCaches();
   }
 
   addController(controller: Type<any>, token: string): void {
@@ -837,6 +873,7 @@ export class DIContainer
         if (mod.providers.has(normalized.token)) {
           mod.providers.set(normalized.token, normalized);
           this.singletons.delete(this.makeInstanceKey(mod, normalized.token));
+          this.invalidateProviderResolutionCaches();
         }
       }
     }
@@ -866,6 +903,7 @@ export class DIContainer
         this.globalModulesList.splice(globIdx, 1);
       }
     }
+    this.invalidateProviderResolutionCaches();
   }
 
   clear(): void {
@@ -885,6 +923,13 @@ export class DIContainer
     this.contextContainers.clear();
     this.durableContainers.clear();
     this.requestScopeCache.clear();
+    this.invalidateProviderResolutionCaches();
+  }
+
+  private invalidateProviderResolutionCaches(): void {
+    this.providerLocationCache.clear();
+    this.providerLocationRootFallbackCache.clear();
+    this.providerUsesInquirerCache.clear();
   }
 
   private applyInstrumentation<T>(value: T): T {
@@ -1626,6 +1671,7 @@ export class DIContainer
         );
       }
     }
+    this.invalidateProviderResolutionCaches();
 
     // Apply enhancer overrides onto matching APP_* and MODULE_* multi-providers
     const multiOverridePairs: ReadonlyArray<
@@ -1754,7 +1800,6 @@ export class DIContainer
       const effectiveScope = this.getEffectiveProviderScope(
         mod,
         provider,
-        new Set(),
         allowRoot,
       );
       if (effectiveScope === Scope.SINGLETON) {
@@ -1779,7 +1824,6 @@ export class DIContainer
         const effectiveScope = this.getEffectiveProviderScope(
           mod,
           provider,
-          new Set(),
           allowRoot,
         );
         const isCompositeGuardMulti =
@@ -1947,7 +1991,6 @@ export class DIContainer
       const effectiveScope = this.getEffectiveProviderScope(
         mod,
         overrideProvider,
-        new Set(),
         true,
       );
       if (effectiveScope === Scope.SINGLETON) {
@@ -2196,20 +2239,38 @@ export class DIContainer
     mod: ModuleNode,
     token: InjectionToken,
     allowRootFallback = false,
-  ): { owner: ModuleNode; provider: NormalizedProvider } | undefined {
-    const direct = ModuleScanner.resolveProviderLocation(
-      mod,
-      token,
-      this.graph.globalModules,
-    );
-    if (direct || !allowRootFallback || mod === this.graph.root) {
-      return direct;
+  ): ProviderLocation | undefined {
+    const cacheRoot = allowRootFallback
+      ? this.providerLocationRootFallbackCache
+      : this.providerLocationCache;
+    let modCache = cacheRoot.get(mod.id);
+    if (modCache !== undefined) {
+      const cached = modCache.get(token);
+      if (cached !== undefined) {
+        return cached ?? undefined;
+      }
     }
-    return ModuleScanner.resolveProviderLocation(
-      this.graph.root,
-      token,
-      this.graph.globalModules,
-    );
+
+    let resolved: ProviderLocation | undefined =
+      ModuleScanner.resolveProviderLocation(
+        mod,
+        token,
+        this.graph.globalModules,
+      );
+    if (!resolved && allowRootFallback && mod !== this.graph.root) {
+      resolved = ModuleScanner.resolveProviderLocation(
+        this.graph.root,
+        token,
+        this.graph.globalModules,
+      );
+    }
+
+    if (modCache === undefined) {
+      modCache = new Map();
+      cacheRoot.set(mod.id, modCache);
+    }
+    modCache.set(token, resolved ?? null);
+    return resolved;
   }
 
   private tryResolveAutoMock(
@@ -2315,7 +2376,6 @@ export class DIContainer
       const effectiveScope = this.getEffectiveProviderScope(
         ownerMod,
         provider,
-        new Set(),
         true,
       );
       return (
@@ -2350,7 +2410,6 @@ export class DIContainer
           this.getEffectiveProviderScope(
             loc.owner,
             loc.provider,
-            new Set(),
             allowRoot,
           ) === Scope.REQUEST ||
           this.providerDependsOnRequestScope(
@@ -2700,7 +2759,6 @@ export class DIContainer
       const effectiveScope = this.getEffectiveProviderScope(
         mod,
         overrideProvider,
-        new Set(),
         true,
       );
       const cacheKey = `enhancer-override:${kind ?? "any"}:${mod.id}:${this.getTokenId(cls)}`;
@@ -3174,7 +3232,6 @@ export class DIContainer
     const scope = this.getEffectiveProviderScope(
       mod,
       provider,
-      new Set(),
       allowRoot,
     );
     const isStatic =
@@ -3512,6 +3569,7 @@ export class DIContainer
             this.controllerSingletons.delete(ctrl);
           }
         }
+        this.invalidateProviderResolutionCaches();
       };
 
       try {
@@ -3573,6 +3631,7 @@ export class DIContainer
             this.indexControllerEnhancers(ctrl, node);
           }
         }
+        this.invalidateProviderResolutionCaches();
         if (subGraph.dynamicModuleMap) {
           for (const [dynKey, rawNode] of subGraph.dynamicModuleMap.entries()) {
             const node = replacedNodes.get(rawNode) ?? rawNode;
@@ -3772,7 +3831,6 @@ export class DIContainer
       const scope = this.getEffectiveProviderScope(
         loc.owner,
         loc.provider,
-        new Set(),
       );
       return { scope };
     }
@@ -3842,7 +3900,6 @@ export class DIContainer
             const scope = this.getEffectiveProviderScope(
               entry.module,
               entry.provider,
-              new Set(),
               allowRoot,
             );
             throw new Error(
@@ -3928,7 +3985,6 @@ export class DIContainer
     const scope = this.getEffectiveProviderScope(
       owner,
       provider,
-      new Set(),
       allowRoot,
     );
     if (scope !== Scope.SINGLETON) {
@@ -4066,7 +4122,6 @@ export class DIContainer
         const effScope = this.getEffectiveProviderScope(
           loc.owner,
           loc.provider,
-          new Set(),
           allowRoot,
         );
         const needsReq =
@@ -4135,7 +4190,6 @@ export class DIContainer
     const effScope = this.getEffectiveProviderScope(
       loc.owner,
       loc.provider,
-      new Set(),
       allowRoot,
     );
     const needsReq =
@@ -4261,59 +4315,210 @@ export class DIContainer
     return undefined;
   }
 
-  private getClassDependencies(target: Type<unknown>): DependencyDescriptor[] {
-    const deps: DependencyDescriptor[] = [];
-    const paramTypes = MetadataRegistry.getParamTypes(target) ?? [];
-    const injectTokens = MetadataRegistry.getInjectTokens(target);
-    const optionalIndices = new Set(MetadataRegistry.getOptionalDeps(target));
-
-    const injectMap = new Map<number, unknown>();
-    for (const entry of injectTokens) {
-      injectMap.set(entry.index, entry.token);
+  private getCachedClassDependencies(target: Type<unknown>): CachedClassDeps {
+    const epoch = MetadataRegistry.getMutationEpoch();
+    const cached = classDependenciesCache.get(target);
+    if (cached !== undefined && cached.epoch === epoch) {
+      return cached;
     }
 
-    const maxIndex = Math.max(
-      paramTypes.length - 1,
-      ...injectTokens.map((i) => i.index),
-      ...optionalIndices,
-      -1,
-    );
+    const ctor: DependencyDescriptor[] = [];
+    const props: DependencyDescriptor[] = [];
+    const paramTypes = MetadataRegistry.getParamTypes(target) ?? [];
+    const injectTokens = MetadataRegistry.getInjectTokens(target);
+    const optionalDeps = MetadataRegistry.getOptionalDeps(target);
+    const optionalIndices =
+      optionalDeps.length > 0 ? new Set(optionalDeps) : undefined;
+
+    let injectMap: Map<number, unknown> | undefined;
+    let maxIndex = paramTypes.length - 1;
+    if (injectTokens.length > 0) {
+      injectMap = new Map<number, unknown>();
+      for (let i = 0; i < injectTokens.length; i++) {
+        const entry = injectTokens[i]!;
+        injectMap.set(entry.index, entry.token);
+        if (entry.index > maxIndex) {
+          maxIndex = entry.index;
+        }
+      }
+    }
+    if (optionalDeps.length > 0) {
+      for (let i = 0; i < optionalDeps.length; i++) {
+        const idx = optionalDeps[i]!;
+        if (idx > maxIndex) {
+          maxIndex = idx;
+        }
+      }
+    }
+
+    let usesInquirer = false;
+    let hasUnresolvedForwardRef = false;
 
     for (let i = 0; i <= maxIndex; i++) {
-      const hasInject = injectMap.has(i);
-      const raw = hasInject ? injectMap.get(i) : paramTypes[i];
+      const hasInject = injectMap !== undefined && injectMap.has(i);
+      const raw = hasInject ? injectMap!.get(i) : paramTypes[i];
       const { token, isForwardRef } = unwrapToken(raw);
-      deps.push({
+      if (token === INQUIRER) {
+        usesInquirer = true;
+      } else if (isForwardRef && token === undefined) {
+        hasUnresolvedForwardRef = true;
+      }
+      ctor.push({
         index: i,
         rawToken: raw,
         token,
-        optional: optionalIndices.has(i),
+        optional: optionalIndices !== undefined && optionalIndices.has(i),
         isForwardRef,
       });
     }
 
     // Property injections
     const propTokens = MetadataRegistry.getPropertyInjectTokens(target);
-    const optionalProps = new Set(
-      MetadataRegistry.getOptionalPropertyDeps(target),
-    );
-    for (const prop of propTokens) {
-      const { token, isForwardRef } = unwrapToken(prop.token);
-      deps.push({
-        propertyKey: prop.propertyKey,
-        rawToken: prop.token,
-        token,
-        optional: optionalProps.has(prop.propertyKey),
-        isForwardRef,
-      });
+    if (propTokens.length > 0) {
+      const optionalPropList = MetadataRegistry.getOptionalPropertyDeps(target);
+      const optionalProps =
+        optionalPropList.length > 0 ? new Set(optionalPropList) : undefined;
+      for (let i = 0; i < propTokens.length; i++) {
+        const prop = propTokens[i]!;
+        const { token, isForwardRef } = unwrapToken(prop.token);
+        if (token === INQUIRER) {
+          usesInquirer = true;
+        } else if (isForwardRef && token === undefined) {
+          hasUnresolvedForwardRef = true;
+        }
+        props.push({
+          propertyKey: prop.propertyKey,
+          rawToken: prop.token,
+          token,
+          optional:
+            optionalProps !== undefined && optionalProps.has(prop.propertyKey),
+          isForwardRef,
+        });
+      }
     }
 
-    return deps;
+    const all =
+      props.length === 0
+        ? ctor
+        : ctor.length === 0
+          ? props
+          : [...ctor, ...props];
+    const entry: CachedClassDeps = {
+      epoch,
+      all,
+      ctor,
+      props,
+      usesInquirer,
+    };
+    if (!hasUnresolvedForwardRef) {
+      classDependenciesCache.set(target, entry);
+    }
+    return entry;
+  }
+
+  private getClassDependencies(
+    target: Type<unknown>,
+  ): readonly DependencyDescriptor[] {
+    return this.getCachedClassDependencies(target).all;
+  }
+
+  private providerUsesInquirer(
+    owner: ModuleNode,
+    provider: NormalizedProvider,
+    allowRootFallback = false,
+    visited?: Set<string>,
+  ): boolean {
+    const epoch = MetadataRegistry.getMutationEpoch();
+    if (this.providerUsesInquirerEpoch !== epoch) {
+      this.providerUsesInquirerCache.clear();
+      this.providerUsesInquirerEpoch = epoch;
+    }
+
+    const key = this.makeInstanceKey(owner, provider.token);
+    const cached = this.providerUsesInquirerCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    let result = false;
+    if (provider.kind === "existing" && provider.useExisting !== undefined) {
+      const seen = visited ?? new Set<string>();
+      if (!seen.has(key)) {
+        seen.add(key);
+        if (provider.useExisting === INQUIRER) {
+          result = true;
+        } else {
+          const loc = this.resolveProviderLocationForMod(
+            owner,
+            provider.useExisting,
+            allowRootFallback,
+          );
+          if (loc) {
+            const nextAllowRoot = this.overriddenProviderKeys.has(
+              this.makeInstanceKey(loc.owner, loc.provider.token),
+            );
+            result = this.providerUsesInquirer(
+              loc.owner,
+              loc.provider,
+              nextAllowRoot,
+              seen,
+            );
+          }
+        }
+      }
+    } else if (provider.kind === "factory") {
+      const deps = this.getProviderDependencies(provider);
+      for (let i = 0; i < deps.length; i++) {
+        if (deps[i]!.token === INQUIRER) {
+          result = true;
+          break;
+        }
+      }
+    } else if (provider.kind === "class" && provider.useClass) {
+      if (this.getCachedClassDependencies(provider.useClass).usesInquirer) {
+        result = true;
+      } else if (provider.inject) {
+        const deps = this.getProviderDependencies(provider);
+        for (let i = 0; i < deps.length; i++) {
+          if (deps[i]!.token === INQUIRER) {
+            result = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (visited === undefined) {
+      this.providerUsesInquirerCache.set(key, result);
+    }
+    return result;
+  }
+
+  private depConsumesInquirer(
+    owner: ModuleNode,
+    token: InjectionToken,
+    allowRootFallback = false,
+  ): boolean {
+    if (isBuiltInSingletonToken(token) || isBuiltInRequestToken(token)) {
+      return false;
+    }
+    const loc = this.resolveProviderLocationForMod(
+      owner,
+      token,
+      allowRootFallback,
+    );
+    if (!loc) {
+      return false;
+    }
+    const nextAllowRoot = this.overriddenProviderKeys.has(
+      this.makeInstanceKey(loc.owner, loc.provider.token),
+    );
+    return this.providerUsesInquirer(loc.owner, loc.provider, nextAllowRoot);
   }
 
   private getProviderDependencies(
     provider: NormalizedProvider,
-  ): DependencyDescriptor[] {
+  ): readonly DependencyDescriptor[] {
     if (provider.kind === "value") {
       return [];
     }
@@ -4650,7 +4855,6 @@ export class DIContainer
       const depScope = this.getEffectiveProviderScope(
         loc.owner,
         loc.provider,
-        new Set(),
         depAllowRoot,
       );
       const depName = formatToken(loc.provider.token);
@@ -4695,7 +4899,6 @@ export class DIContainer
         const scope = this.getEffectiveProviderScope(
           mod,
           provider,
-          new Set(),
           allowRoot,
         );
         if (scope === Scope.SINGLETON) {
@@ -4716,7 +4919,6 @@ export class DIContainer
           const scope = this.getEffectiveProviderScope(
             mod,
             provider,
-            new Set(),
             allowRoot,
           );
           if (scope === Scope.SINGLETON) {
@@ -4767,7 +4969,6 @@ export class DIContainer
         const effectiveScope = this.getEffectiveProviderScope(
           ownerMod,
           overrideProvider,
-          new Set(),
           true,
         );
         if (effectiveScope === Scope.SINGLETON) {
@@ -4801,18 +5002,19 @@ export class DIContainer
   private getEffectiveProviderScope(
     mod: ModuleNode,
     provider: NormalizedProvider,
-    visited = new Set<string>(),
     allowRootFallback = false,
+    visited?: Set<string>,
   ): Scope {
     if (provider.kind !== "existing" || provider.useExisting === undefined) {
       return provider.scope;
     }
 
+    const seen = visited ?? new Set<string>();
     const key = this.makeInstanceKey(mod, provider.token);
-    if (visited.has(key)) {
+    if (seen.has(key)) {
       return Scope.SINGLETON;
     }
-    visited.add(key);
+    seen.add(key);
 
     if (isBuiltInRequestToken(provider.useExisting)) {
       return Scope.REQUEST;
@@ -4835,8 +5037,8 @@ export class DIContainer
     return this.getEffectiveProviderScope(
       loc.owner,
       loc.provider,
-      visited,
       nextAllowRoot,
+      seen,
     );
   }
 
@@ -4886,7 +5088,6 @@ export class DIContainer
       this.getEffectiveProviderScope(
         mod,
         provider,
-        new Set(),
         allowRootFallback,
       ) === Scope.REQUEST
     ) {
@@ -4958,7 +5159,6 @@ export class DIContainer
     const scope = this.getEffectiveProviderScope(
       owner,
       provider,
-      new Set(),
       allowRoot,
     );
 
@@ -5138,9 +5338,20 @@ export class DIContainer
       }
       if (provider.inject) {
         const deps = this.getProviderDependencies(provider);
-        const inquirerObj = Object.create(provider.useClass.prototype) as object;
+        let inquirerObj: object | undefined;
         const args: unknown[] = [];
-        for (const dep of deps) {
+        for (let i = 0; i < deps.length; i++) {
+          const dep = deps[i]!;
+          let depInquirer: unknown;
+          if (dep.token === INQUIRER) {
+            depInquirer = inquirer;
+          } else if (
+            dep.token !== undefined &&
+            this.depConsumesInquirer(owner, dep.token, allowRootFallback)
+          ) {
+            inquirerObj ??= Object.create(provider.useClass.prototype) as object;
+            depInquirer = inquirerObj;
+          }
           args.push(
             await this.resolveDependencyToken(
               owner,
@@ -5149,7 +5360,7 @@ export class DIContainer
               requestContainer,
               activeInstantiations,
               allowRootFallback,
-              dep.token === INQUIRER ? inquirer : inquirerObj,
+              depInquirer,
             ),
           );
         }
@@ -5157,15 +5368,21 @@ export class DIContainer
           string | symbol,
           unknown
         >;
-        await this.injectProperties(
+        const propDeps = this.getCachedClassDependencies(
           provider.useClass,
-          instance,
-          owner,
-          requestContainer,
-          activeInstantiations,
-          allowRootFallback,
-          inquirer,
-        );
+        ).props;
+        if (propDeps.length > 0) {
+          await this.injectProperties(
+            provider.useClass,
+            instance,
+            owner,
+            requestContainer,
+            activeInstantiations,
+            allowRootFallback,
+            inquirer,
+            propDeps,
+          );
+        }
         if (this.hasAspectsForClass(provider.useClass, owner)) {
           await this.weaveMethodAspectsIfNeeded(
             instance,
@@ -5200,35 +5417,52 @@ export class DIContainer
     allowRootFallback = false,
     inquirer?: unknown,
   ): Promise<unknown> {
-    const allDeps = this.getClassDependencies(target);
-    const ctorDeps = allDeps.filter((d) => d.index !== undefined);
-    const inquirerObj = Object.create(target.prototype) as object;
-    const args: unknown[] = [];
+    const classDeps = this.getCachedClassDependencies(target);
+    const ctorDeps = classDeps.ctor;
+    let instance: Record<string | symbol, unknown>;
 
-    for (const dep of ctorDeps) {
-      args.push(
-        await this.resolveDependencyToken(
+    if (ctorDeps.length === 0) {
+      instance = new target() as Record<string | symbol, unknown>;
+    } else {
+      let inquirerObj: object | undefined;
+      const args = new Array<unknown>(ctorDeps.length);
+      for (let i = 0; i < ctorDeps.length; i++) {
+        const dep = ctorDeps[i]!;
+        let depInquirer: unknown;
+        if (dep.token === INQUIRER) {
+          depInquirer = inquirer;
+        } else if (
+          dep.token !== undefined &&
+          this.depConsumesInquirer(owner, dep.token, allowRootFallback)
+        ) {
+          inquirerObj ??= Object.create(target.prototype) as object;
+          depInquirer = inquirerObj;
+        }
+        args[i] = await this.resolveDependencyToken(
           owner,
           dep,
           target.name || "<anonymous>",
           requestContainer,
           activeInstantiations,
           allowRootFallback,
-          dep.token === INQUIRER ? inquirer : inquirerObj,
-        ),
-      );
+          depInquirer,
+        );
+      }
+      instance = new target(...args) as Record<string | symbol, unknown>;
     }
 
-    const instance = new target(...args) as Record<string | symbol, unknown>;
-    await this.injectProperties(
-      target,
-      instance,
-      owner,
-      requestContainer,
-      activeInstantiations,
-      allowRootFallback,
-      inquirer,
-    );
+    if (classDeps.props.length > 0) {
+      await this.injectProperties(
+        target,
+        instance,
+        owner,
+        requestContainer,
+        activeInstantiations,
+        allowRootFallback,
+        inquirer,
+        classDeps.props,
+      );
+    }
     if (this.hasAspectsForClass(target, owner)) {
       await this.weaveMethodAspectsIfNeeded(
         instance,
@@ -5248,11 +5482,12 @@ export class DIContainer
     activeInstantiations: Set<string>,
     allowRootFallback = false,
     inquirer?: unknown,
+    precomputedProps?: readonly DependencyDescriptor[],
   ): Promise<void> {
-    const propDeps = this.getClassDependencies(target).filter(
-      (d) => d.propertyKey !== undefined,
-    );
-    for (const dep of propDeps) {
+    const propDeps =
+      precomputedProps ?? this.getCachedClassDependencies(target).props;
+    for (let i = 0; i < propDeps.length; i++) {
+      const dep = propDeps[i]!;
       const value = await this.resolveDependencyToken(
         owner,
         dep,
@@ -5364,7 +5599,6 @@ export class DIContainer
         const depScope = this.getEffectiveProviderScope(
           loc.owner,
           loc.provider,
-          new Set(),
           allowRootFallback,
         );
         if (depScope === Scope.TRANSIENT) {

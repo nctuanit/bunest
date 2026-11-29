@@ -1,6 +1,6 @@
 import { BODY_SANITIZED_SYMBOL } from "../constants/tokens";
 import { Injectable, Optional } from "../decorators/core.decorators";
-import { DecoratorRegistry } from "../metadata/decorator-registry";
+import { INTERNAL_CLASS_MARKER_SYMBOL } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
 import type { ValidationErrorDetail } from "../exceptions/http.exception";
 import type {
@@ -12,11 +12,15 @@ import {
   type StandardSchemaV1,
   type StandardSchemaV1Issue,
   type StandardSchemaV1Options,
-  type StandardSchemaV1PathSegment,
   type StandardSchemaV1Result,
 } from "../interfaces/standard-schema.interface";
 import type { ErrorHttpStatusCode } from "../interfaces/validation.interface";
 import { stripProtoKeys as stripProtoKeysUtil } from "../utils/common.utils";
+import { findUnsanitizedDangerousKeys } from "../validation/utils/sanitize.util";
+import {
+  formatStandardSchemaIssues,
+  formatStandardSchemaPath,
+} from "./standard-schema-format.util";
 import {
   OMITTED_ERRORS_MESSAGE,
   resolveMaxErrorMessagesLength,
@@ -24,9 +28,14 @@ import {
 import {
   buildDangerousKeyValidationErrors,
   createValidationHttpException,
-  findDangerousKeys,
   flattenValidationErrorDetails,
 } from "./validation-http.util";
+
+export { formatStandardSchemaIssues, formatStandardSchemaPath };
+
+const STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL = Symbol.for(
+  "bunest:standard_schema_validation_pipe",
+);
 
 export interface StandardSchemaValidationPipeOptions {
   /**
@@ -76,102 +85,6 @@ export interface StandardSchemaValidationPipeOptions {
   ) => any;
 }
 
-function extractSegmentKey(
-  segment: PropertyKey | StandardSchemaV1PathSegment,
-): string | number {
-  const raw =
-    typeof segment === "object" && segment !== null && "key" in segment
-      ? segment.key
-      : segment;
-  if (typeof raw === "number") {
-    return raw;
-  }
-  if (typeof raw === "symbol") {
-    return raw.description ?? String(raw);
-  }
-  return String(raw);
-}
-
-/**
- * Formats Standard Schema v1 `path` segments into ADR-009 dot/bracket field paths
- * (e.g. `["address", "zipCode"]` -> `"address.zipCode"`,
- * `[{ key: "items" }, { key: 0 }, { key: "quantity" }]` -> `"items[0].quantity"`).
- */
-export function formatStandardSchemaPath(
-  path: ReadonlyArray<PropertyKey | StandardSchemaV1PathSegment> | undefined,
-  fallbackField: string,
-): string {
-  if (!Array.isArray(path) || path.length === 0) {
-    return fallbackField;
-  }
-
-  let formatted = "";
-  for (let i = 0; i < path.length; i++) {
-    const key = extractSegmentKey(path[i]!);
-    if (typeof key === "number") {
-      formatted += `[${key}]`;
-    } else if (formatted.length === 0) {
-      formatted = key;
-    } else {
-      formatted += `.${key}`;
-    }
-  }
-
-  return formatted.length > 0 ? formatted : fallbackField;
-}
-
-/**
- * Flattens Standard Schema v1 issues into Bunest's ADR-009 `ValidationErrorDetail[]`.
- */
-export function formatStandardSchemaIssues(
-  issues: readonly StandardSchemaV1Issue[],
-  fallbackField: string,
-): ValidationErrorDetail[] {
-  if (issues.length === 0) {
-    return [
-      {
-        field: fallbackField,
-        constraints: { standardSchema: "Validation failed" },
-        messages: ["Validation failed"],
-      },
-    ];
-  }
-
-  const byField = new Map<string, Record<string, string>>();
-
-  for (const issue of issues) {
-    const field = formatStandardSchemaPath(issue.path, fallbackField);
-    const message =
-      typeof issue.message === "string" && issue.message.length > 0
-        ? issue.message
-        : "Invalid value";
-
-    let constraints = byField.get(field);
-    if (!constraints) {
-      constraints = {};
-      byField.set(field, constraints);
-    }
-
-    let constraintKey = "standardSchema";
-    let suffix = 2;
-    while (Object.hasOwn(constraints, constraintKey)) {
-      constraintKey = `standardSchema_${suffix}`;
-      suffix += 1;
-    }
-    constraints[constraintKey] = message;
-  }
-
-  const details: ValidationErrorDetail[] = [];
-  for (const [field, constraints] of byField.entries()) {
-    details.push({
-      field,
-      constraints,
-      messages: Object.values(constraints),
-    });
-  }
-  return details;
-}
-
 /**
  * First-class Standard Schema v1 (`@standard-schema/spec`) validation pipe
  * supporting BOTH:
@@ -184,6 +97,7 @@ export class StandardSchemaValidationPipe<
   TInput = unknown,
   TOutput = TInput,
 > implements PipeTransform<unknown, TOutput> {
+  static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
   protected readonly options?: StandardSchemaValidationPipeOptions | undefined;
   protected isTransformEnabled: boolean;
   protected validateCustomDecorators: boolean;
@@ -363,14 +277,9 @@ export class StandardSchemaValidationPipe<
 
     const fallbackField = metadata.data ?? metadata.type ?? "";
 
-    if (
-      this.rejectPrototypePollution &&
-      typeof value === "object" &&
-      value !== null &&
-      (value as Record<PropertyKey, unknown>)[BODY_SANITIZED_SYMBOL] !== true
-    ) {
-      const dangerousViolations = findDangerousKeys(value);
-      if (dangerousViolations.length > 0) {
+    if (this.rejectPrototypePollution) {
+      const dangerousViolations = findUnsanitizedDangerousKeys(value);
+      if (dangerousViolations) {
         const validationErrors =
           buildDangerousKeyValidationErrors(dangerousViolations);
         const details = flattenValidationErrorDetails(validationErrors);
@@ -429,45 +338,7 @@ export class StandardSchemaValidationPipe<
     return this.exceptionFactory(issues, details);
   }
 
-  private limitIssueDetails(
-    details: ValidationErrorDetail[],
-  ): ValidationErrorDetail[] {
-    if (!Number.isFinite(this.maxErrorMessagesLength)) {
-      return details;
-    }
-    let remaining = this.maxErrorMessagesLength;
-    const out: ValidationErrorDetail[] = [];
-    for (const item of details) {
-      if (remaining <= 0) {
-        out.push({
-          field: "...",
-          constraints: { omitted: OMITTED_ERRORS_MESSAGE },
-          messages: [OMITTED_ERRORS_MESSAGE],
-        });
-        break;
-      }
-      const cost =
-        item.field.length + item.messages.reduce((sum, m) => sum + m.length, 0);
-      remaining -= cost;
-      out.push(item);
-    }
-    return out;
+  get [STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL](): true {
+    return true;
   }
 }
-
-const STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL = Symbol.for(
-  "bunest:standard_schema_validation_pipe",
-);
-
-Object.defineProperty(
-  StandardSchemaValidationPipe.prototype,
-  STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL,
-  {
-    value: true,
-    enumerable: false,
-    configurable: false,
-    writable: false,
-  },
-);
-
-DecoratorRegistry.markInternal(StandardSchemaValidationPipe);

@@ -76,7 +76,7 @@ describe("Agent Error Tracing & Dev Diagnostics", () => {
   });
 
   test("AgentErrorTraceStore persists JSONL and respects ring-buffer maxEntries", async () => {
-    const tmpDir = Bun.env.TMPDIR ?? "/tmp";
+    const tmpDir = Bun.env.TMPDIR ?? Bun.env.TEMP ?? Bun.env.TMP ?? "/tmp";
     const filePath = join(
       tmpDir,
       `bunest-agent-trace-${Date.now()}-${crypto.randomUUID()}`,

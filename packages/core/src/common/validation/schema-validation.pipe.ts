@@ -1,6 +1,5 @@
-import { BODY_SANITIZED_SYMBOL } from "../constants/tokens";
 import { Injectable } from "../decorators/core.decorators";
-import { DecoratorRegistry } from "../metadata/decorator-registry";
+import { INTERNAL_CLASS_MARKER_SYMBOL } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
 import type { ArgumentMetadata, PipeTransform } from "../interfaces/http.interface";
 import {
@@ -13,14 +12,17 @@ import type {
   SchemaValidationIssue,
   SchemaValidator,
 } from "./schema-validator.interface";
-import { formatStandardSchemaIssues } from "../pipes/standard-schema-validation.pipe";
+import {
+  formatStandardSchemaIssues,
+  groupSchemaIssuesToDetails,
+} from "../pipes/standard-schema-format.util";
 import { ternaryFor } from "../utils/ternary.util";
 import { isError, isString } from "../utils/type-guards.util";
 import { flattenValidationErrors } from "./utils/error-formatter.util";
 import { createValidationHttpException } from "./utils/http-status.util";
 import {
   buildDangerousKeyValidationErrors,
-  findDangerousKeys,
+  findUnsanitizedDangerousKeys,
 } from "./utils/sanitize.util";
 
 export interface SchemaValidationPipeOptions {
@@ -52,30 +54,6 @@ export interface SchemaValidationPipeOptions {
     error: unknown,
     details: ValidationErrorDetail[],
   ) => unknown;
-}
-
-function formatIssuePath(
-  path: ReadonlyArray<string | number> | string | undefined,
-  fallbackField: string,
-): string {
-  if (typeof path === "string") {
-    return path.length > 0 ? path : fallbackField;
-  }
-  if (!Array.isArray(path) || path.length === 0) {
-    return fallbackField;
-  }
-
-  let formatted = "";
-  for (const segment of path) {
-    if (typeof segment === "number") {
-      formatted += `[${segment}]`;
-    } else if (formatted.length === 0) {
-      formatted = segment;
-    } else {
-      formatted += `.${segment}`;
-    }
-  }
-  return formatted;
 }
 
 function extractSchemaIssues(
@@ -116,44 +94,7 @@ function normalizeSchemaError(
     ];
   }
 
-  const byField = new Map<string, Record<string, string>>();
-
-  for (const issue of issues) {
-    const field = formatIssuePath(issue.path, fallbackField);
-    const baseCode =
-      typeof issue.code === "string" && issue.code.length > 0
-        ? issue.code
-        : "schemaValidation";
-    const message =
-      typeof issue.message === "string" && issue.message.length > 0
-        ? issue.message
-        : "Invalid value";
-
-    let constraints = byField.get(field);
-    if (!constraints) {
-      constraints = {};
-      byField.set(field, constraints);
-    }
-
-    let constraintKey = baseCode;
-    let suffix = 2;
-    while (Object.hasOwn(constraints, constraintKey)) {
-      constraintKey = `${baseCode}_${suffix}`;
-      suffix += 1;
-    }
-    constraints[constraintKey] = message;
-  }
-
-  const details: ValidationErrorDetail[] = [];
-  for (const [field, constraints] of byField.entries()) {
-    details.push({
-      field,
-      constraints,
-      messages: Object.values(constraints),
-    });
-  }
-
-  return details;
+  return groupSchemaIssuesToDetails(issues, fallbackField, "schemaValidation");
 }
 
 /**
@@ -166,6 +107,7 @@ export class SchemaValidationPipe<T = unknown> implements PipeTransform<
   unknown,
   T
 > {
+  static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
   private readonly isStandard: boolean;
   private readonly errorHttpStatusCode: number;
   private readonly disableErrorMessages: boolean;
@@ -212,14 +154,9 @@ export class SchemaValidationPipe<T = unknown> implements PipeTransform<
 
     const fallbackField = metadata.data ?? metadata.type ?? "";
 
-    if (
-      this.rejectPrototypePollution &&
-      typeof value === "object" &&
-      value !== null &&
-      (value as Record<PropertyKey, unknown>)[BODY_SANITIZED_SYMBOL] !== true
-    ) {
-      const dangerousViolations = findDangerousKeys(value);
-      if (dangerousViolations.length > 0) {
+    if (this.rejectPrototypePollution) {
+      const dangerousViolations = findUnsanitizedDangerousKeys(value);
+      if (dangerousViolations) {
         const validationErrors =
           buildDangerousKeyValidationErrors(dangerousViolations);
         const details = flattenValidationErrors(validationErrors);
@@ -295,5 +232,3 @@ export class SchemaValidationPipe<T = unknown> implements PipeTransform<
     );
   }
 }
-
-DecoratorRegistry.markInternal(SchemaValidationPipe);

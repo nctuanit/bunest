@@ -232,6 +232,7 @@ export {
   peekPromise,
   pollUntil,
   throttle,
+  unrefTimer,
   type DebouncedFn,
   type Deferred,
   type PollUntilOptions,
@@ -241,6 +242,7 @@ export {
 
 // Async Stream Interceptor & Unified Timeout helpers
 export {
+  isAsyncIterable,
   mapAsyncIterable,
   tapAsyncIterable,
   withTimeout,

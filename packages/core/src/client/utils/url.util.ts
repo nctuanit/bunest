@@ -8,6 +8,36 @@ const ABSOLUTE = /^[a-z][a-z\d+\-.]*:/i;
 const PLACEHOLDER = /(?<=\/):([A-Za-z_]\w*)/g;
 
 /**
+ * Normalizes a loosely-typed path params record into `Record<string, string | number>`
+ * suitable for `applyPathParams`. Returns `undefined` for nullish or empty inputs.
+ */
+export function normalizePathParams(
+  params: unknown,
+): Record<string, string | number> | undefined {
+  if (typeof params !== "object" || params === null) {
+    return undefined;
+  }
+  const rec = params as Record<string, unknown>;
+  const keys = Object.keys(rec);
+  if (keys.length === 0) {
+    return undefined;
+  }
+  const normalized: Record<string, string | number> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const raw = rec[key];
+    if (raw === undefined || raw === null) {
+      normalized[key] = raw as unknown as string;
+    } else if (typeof raw === "number" || typeof raw === "string") {
+      normalized[key] = raw;
+    } else {
+      normalized[key] = String(raw);
+    }
+  }
+  return normalized;
+}
+
+/**
  * Replaces `/:name` segments with URI-encoded values. Throws on a missing
  * value, and on a key that matches no segment.
  */

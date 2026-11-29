@@ -52,7 +52,20 @@ if (!(globalThis as Record<PropertyKey, unknown>)[HTTP_LOG_CONTEXT_REGISTERED]) 
   });
 }
 
-export interface RequestContextOptions {
+/**
+ * Shared immutable per-server / per-route-table configuration reused across
+ * requests to avoid allocating an options object on every matched request.
+ */
+export interface RequestContextConfig {
+  readonly trustProxy?: boolean | number | string[];
+  readonly maxBodyBytes?: number;
+  readonly bodyParser?: boolean;
+  readonly captureRawBody?: boolean;
+  readonly multipart?: MultipartStorageOptions;
+  readonly cookieSecrets?: readonly string[];
+}
+
+export interface RequestContextOptions extends RequestContextConfig {
   readonly request: Request;
   readonly server?: BunServerLike;
   readonly params?: Record<string, string>;
@@ -63,12 +76,6 @@ export interface RequestContextOptions {
   readonly paramsPreSanitized?: boolean;
   readonly hostParams?: Record<string, string>;
   readonly pathname?: string;
-  readonly trustProxy?: boolean | number | string[];
-  readonly maxBodyBytes?: number;
-  readonly bodyParser?: boolean;
-  readonly captureRawBody?: boolean;
-  readonly multipart?: MultipartStorageOptions;
-  readonly cookieSecrets?: readonly string[];
   readonly responseContext?: HttpResponseContext;
 }
 
@@ -96,7 +103,7 @@ function parseQueryString(search: string): Record<string, string | string[]> {
   return out;
 }
 
-function extractFastPathname(rawUrl: string): string {
+export function extractFastPathname(rawUrl: string): string {
   const schemeIdx = rawUrl.indexOf("://");
   const pathStart =
     schemeIdx === -1 ? rawUrl.indexOf("/") : rawUrl.indexOf("/", schemeIdx + 3);
@@ -160,7 +167,51 @@ export class RequestContext {
   private interceptedFiles?: readonly UploadedFileInfo[];
   private interceptedFileStream?: unknown;
 
-  constructor(options: RequestContextOptions) {
+  constructor(options: RequestContextOptions);
+  /** @internal Fast constructor avoiding per-request `RequestContextOptions` object allocation. */
+  constructor(
+    request: Request,
+    config: RequestContextConfig,
+    server?: BunServerLike,
+    params?: Record<string, string>,
+    paramsPreSanitized?: boolean,
+    pathname?: string,
+    hostParams?: Record<string, string>,
+    responseContext?: HttpResponseContext,
+  );
+  constructor(
+    optionsOrRequest: RequestContextOptions | Request,
+    config?: RequestContextConfig,
+    server?: BunServerLike,
+    params?: Record<string, string>,
+    paramsPreSanitized?: boolean,
+    pathname?: string,
+    hostParams?: Record<string, string>,
+    responseContext?: HttpResponseContext,
+  ) {
+    if (optionsOrRequest instanceof Request) {
+      this.request = optionsOrRequest;
+      this._responseContext = responseContext;
+      this._rawParams = params;
+      this._paramsPreSanitized = paramsPreSanitized === true;
+      this._rawHostParams = hostParams;
+      this._pathname = pathname;
+      this.server = server;
+      if (config !== undefined) {
+        this.trustProxy = config.trustProxy;
+        this.maxBodyBytes = config.maxBodyBytes;
+        this.bodyParserEnabled = config.bodyParser !== false;
+        this.captureRawBody = config.captureRawBody === true;
+        this.multipart = config.multipart;
+        this.cookieSecrets = config.cookieSecrets;
+      } else {
+        this.bodyParserEnabled = true;
+        this.captureRawBody = false;
+      }
+      return;
+    }
+
+    const options = optionsOrRequest;
     this.request = options.request;
     this._responseContext = options.responseContext;
     this._rawParams = options.params;
@@ -174,6 +225,32 @@ export class RequestContext {
     this.captureRawBody = options.captureRawBody === true;
     this.multipart = options.multipart;
     this.cookieSecrets = options.cookieSecrets;
+  }
+
+  /**
+   * Fast factory sharing an immutable `RequestContextConfig` across requests
+   * with zero intermediate options-object allocation.
+   */
+  static fromConfig(
+    request: Request,
+    config: RequestContextConfig,
+    server?: BunServerLike,
+    params?: Record<string, string>,
+    paramsPreSanitized?: boolean,
+    pathname?: string,
+    hostParams?: Record<string, string>,
+    responseContext?: HttpResponseContext,
+  ): RequestContext {
+    return new RequestContext(
+      request,
+      config,
+      server,
+      params,
+      paramsPreSanitized,
+      pathname,
+      hostParams,
+      responseContext,
+    );
   }
 
   get responseContext(): HttpResponseContext {

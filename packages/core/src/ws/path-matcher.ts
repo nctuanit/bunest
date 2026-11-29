@@ -22,7 +22,7 @@ export interface CompiledWsPath {
   readonly segments: readonly WsPathSegment[];
 }
 
-export const EMPTY_WS_PARAMS: Readonly<Record<string, string>> = Object.freeze(
+export const EMPTY_WS_PARAMS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.freeze(
   {},
 );
 

@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  formatStandardSchemaIssues,
   HttpStatus,
+  isPromiseLike as isThenable,
   type ArgumentMetadata,
   type ExecutionContext,
   type ParameterMetadata,
@@ -9,12 +11,33 @@ import {
   type PipeLike,
   type PipeTransform,
   type StandardSchemaV1,
-  type StandardSchemaV1Issue,
-  type ValidationErrorDetail,
 } from "../../common/index";
+import { PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL } from "../../common/constants/tokens";
 import type { RequestContext } from "../context/request-context";
 import { HttpResponseContext } from "../context/response-context";
 import { isDangerousKey } from "../security/prototype-sanitizer";
+
+/**
+ * Invokes `pipe.transform(value, metadata)`, preferring built-in pipes'
+ * synchronous-when-possible `[PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL]` fast path
+ * when available to avoid Promise/microtask allocations on sync DTO validation.
+ */
+export function invokePipeMaybeSync(
+  pipe: PipeTransform,
+  value: unknown,
+  metadata: ArgumentMetadata,
+): unknown | Promise<unknown> {
+  const fastFn = (
+    pipe as unknown as Record<
+      PropertyKey,
+      ((v: unknown, m: ArgumentMetadata) => unknown | Promise<unknown>) | undefined
+    >
+  )[PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL];
+  if (typeof fastFn === "function") {
+    return fastFn.call(pipe, value, metadata);
+  }
+  return pipe.transform(value, metadata);
+}
 
 export type ParameterExtractorFn = (
   ctx: RequestContext,
@@ -32,29 +55,6 @@ export interface CompiledParameter {
   readonly schema?: StandardSchemaV1;
 }
 
-function formatStandardSchemaPath(
-  path: StandardSchemaV1Issue["path"],
-  fallbackField: string,
-): string {
-  if (!path || path.length === 0) {
-    return fallbackField;
-  }
-  let formatted = "";
-  for (const segment of path) {
-    const key =
-      typeof segment === "object" && segment !== null && "key" in segment
-        ? segment.key
-        : segment;
-    if (typeof key === "number") {
-      formatted += `[${key}]`;
-    } else {
-      const str = String(key);
-      formatted = formatted.length === 0 ? str : `${formatted}.${str}`;
-    }
-  }
-  return formatted || fallbackField;
-}
-
 export async function runInlineStandardSchema(
   schema: StandardSchemaV1,
   value: unknown,
@@ -66,31 +66,7 @@ export async function runInlineStandardSchema(
   }
 
   const fallbackField = metadata.data ?? metadata.type ?? "value";
-  const byField = new Map<string, Record<string, string>>();
-  for (const issue of result.issues) {
-    const field = formatStandardSchemaPath(issue.path, fallbackField);
-    let constraints = byField.get(field);
-    if (!constraints) {
-      constraints = {};
-      byField.set(field, constraints);
-    }
-    let key = "standardSchema";
-    let suffix = 2;
-    while (Object.hasOwn(constraints, key)) {
-      key = `standardSchema_${suffix}`;
-      suffix++;
-    }
-    constraints[key] = issue.message || "Invalid value";
-  }
-
-  const details: ValidationErrorDetail[] = [];
-  for (const [field, constraints] of byField.entries()) {
-    details.push({
-      field,
-      constraints,
-      messages: Object.values(constraints),
-    });
-  }
+  const details = formatStandardSchemaIssues(result.issues, fallbackField);
 
   throw new BadRequestException({
     statusCode: HttpStatus.BAD_REQUEST,
@@ -344,6 +320,8 @@ export async function resolveRouteArguments(
   resolvedParamPipes: readonly (readonly PipeTransform[])[],
   ctx: RequestContext,
   executionContext: ExecutionContext,
+  precomputedSharedHasStandardSchemaPipe?: boolean,
+  precomputedParamHasStandardSchemaPipe?: readonly boolean[],
 ): Promise<unknown[]> {
   if (argCount === 0) {
     return [];
@@ -351,7 +329,9 @@ export async function resolveRouteArguments(
 
   const args = new Array<unknown>(argCount);
   const sharedHasStandardSchemaPipe =
-    hasStandardSchemaValidationPipe(sharedPipes);
+    precomputedSharedHasStandardSchemaPipe !== undefined
+      ? precomputedSharedHasStandardSchemaPipe
+      : hasStandardSchemaValidationPipe(sharedPipes);
 
   for (let i = 0; i < compiledParams.length; i++) {
     const param = compiledParams[i];
@@ -367,9 +347,13 @@ export async function resolveRouteArguments(
     }
 
     const paramPipes = resolvedParamPipes[i];
+    const paramHasStandardSchemaPipe =
+      precomputedParamHasStandardSchemaPipe !== undefined
+        ? Boolean(precomputedParamHasStandardSchemaPipe[i])
+        : hasStandardSchemaValidationPipe(paramPipes);
     const delegatedToPipe =
       (!param.skipHigherScopePipes && sharedHasStandardSchemaPipe) ||
-      hasStandardSchemaValidationPipe(paramPipes);
+      paramHasStandardSchemaPipe;
 
     // Inline Standard Schema v1 validation (`@Body(schema)` / `@Body({ schema })`, etc.)
     // When a `StandardSchemaValidationPipe` is registered globally or on the route/param,
@@ -388,7 +372,8 @@ export async function resolveRouteArguments(
       for (let p = 0; p < sharedPipes.length; p++) {
         const pipe = sharedPipes[p];
         if (pipe) {
-          value = await pipe.transform(value, param.metadata);
+          const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
+          value = isThenable(transformed) ? await transformed : transformed;
         }
       }
     }
@@ -398,7 +383,8 @@ export async function resolveRouteArguments(
       for (let p = 0; p < paramPipes.length; p++) {
         const pipe = paramPipes[p];
         if (pipe) {
-          value = await pipe.transform(value, param.metadata);
+          const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
+          value = isThenable(transformed) ? await transformed : transformed;
         }
       }
     }

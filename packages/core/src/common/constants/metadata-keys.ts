@@ -5,7 +5,7 @@ export type MetadataKey = string | symbol;
  * Using Symbol.for("bunest:...") prevents string collisions with user code
  * while remaining consistent across workspace/module boundaries.
  */
-export const METADATA_KEYS = Object.freeze({
+export const METADATA_KEYS = /* @__PURE__ */ Object.freeze({
   MODULE: Symbol.for("bunest:metadata:module"),
   GLOBAL_MODULE: Symbol.for("bunest:metadata:global_module"),
   INJECTABLE: Symbol.for("bunest:metadata:injectable"),
@@ -46,7 +46,7 @@ export const METADATA_KEYS = Object.freeze({
   MACRO_NON_NULL_PARAMS: Symbol.for("bunest:metadata:macro_non_null_params"),
 } as const);
 
-export const DESIGN_METADATA_KEYS = Object.freeze({
+export const DESIGN_METADATA_KEYS = /* @__PURE__ */ Object.freeze({
   TYPE: "design:type",
   PARAMTYPES: "design:paramtypes",
   RETURNTYPE: "design:returntype",

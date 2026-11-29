@@ -25,7 +25,11 @@ import {
   type VersioningOptions,
   type ViewEngineRenderer,
 } from "../../common/index";
-import { RequestContext } from "../context/request-context";
+import {
+  extractFastPathname,
+  RequestContext,
+  type RequestContextConfig,
+} from "../context/request-context";
 import type {
   BunServerLike,
   CompiledMiddlewareConfig,
@@ -46,7 +50,10 @@ import {
   type PipelineRuntimeConfig,
   type ResolvedMiddleware,
 } from "../pipeline/execution-pipeline";
-import { compileParameters } from "../pipeline/param-extractor";
+import {
+  compileParameters,
+  hasStandardSchemaValidationPipe,
+} from "../pipeline/param-extractor";
 import type { ScannedRoute } from "../scanner/controller-scanner";
 import {
   evaluateMiddlewareForRoute,
@@ -68,7 +75,7 @@ import type { CompiledCsrfProtection } from "../security/csrf-protection";
 import {
   applySecurityHeaders,
   type CompiledSecurityHeaders,
-} from "../security/security-headers";
+} from "../security/security-headers.apply";
 import { isDangerousKey } from "../security/prototype-sanitizer";
 import {
   computeAllowHeader,
@@ -631,8 +638,7 @@ export async function compileRoutes(
             ? route.fullPath.length - route.rawPathWithoutPrefix.length
             : 0;
         const wrappedMw: MiddlewareEntry = async (req, res, next) => {
-          const url = new URL(req.url);
-          const rawPathname = url.pathname;
+          const rawPathname = extractFastPathname(req.url);
           let decodedPathname: string;
           try {
             decodedPathname = decodeURIComponent(rawPathname);
@@ -943,11 +949,12 @@ export async function compileRoutes(
         Boolean(securityHooks && securityHooks.length > 0) ||
         Boolean(customErrorHandler) ||
         Boolean(onErrorTrace);
+      const hasAsyncCors = Boolean(cors && !cors.isStatic);
       const isFastSingleton =
         singletonMiddlewares.length === 0 &&
         singletonGuards.length === 0 &&
         singletonInterceptors.length === 0 &&
-        !cors &&
+        !hasAsyncCors &&
         !csrfProtection &&
         !securityHeaders &&
         !route.renderTemplate &&
@@ -961,6 +968,11 @@ export async function compileRoutes(
       const defaultStatus =
         route.httpCode ??
         (route.method === "POST" ? HttpStatus.CREATED : HttpStatus.OK);
+      const singletonSharedHasStandardSchemaPipe =
+        hasStandardSchemaValidationPipe(singletonSharedPipes);
+      const singletonParamHasStandardSchemaPipe = singletonParamPipes.map(
+        (pipes) => hasStandardSchemaValidationPipe(pipes),
+      );
 
       compiledRoutes.push({
         route,
@@ -984,6 +996,8 @@ export async function compileRoutes(
         isStandardResponse,
         defaultStatus,
         hasCustomParam,
+        singletonSharedHasStandardSchemaPipe,
+        singletonParamHasStandardSchemaPipe,
       });
     } else {
       compiledRoutes.push({
@@ -1025,6 +1039,7 @@ export async function compileRoutes(
   // that structurally overlap a fallback route are demoted to FallbackRadixRouter.
   const fallbackRouteDescriptors: Array<{ path: string; hasHost: boolean }> =
     [];
+
   for (const group of groupedByCanonicalPath.values()) {
     const first = group[0];
     if (!first) continue;
@@ -1062,6 +1077,15 @@ export async function compileRoutes(
       const p = g[0]?.route.fullPath ?? "";
       return p.includes(":") || p.includes("*");
     });
+
+  const sharedRequestContextConfig: RequestContextConfig = Object.freeze({
+    trustProxy,
+    maxBodyBytes: bodyLimit,
+    bodyParser,
+    captureRawBody: rawBody,
+    multipart,
+    cookieSecrets,
+  });
 
   for (const group of groupedByCanonicalPath.values()) {
     const first = group[0];
@@ -1140,25 +1164,22 @@ export async function compileRoutes(
             ? undefined
             : (overrideParams ??
               (req as Request & { params?: Record<string, string> }).params);
-          const ctx = new RequestContext({
-            request: req,
+          const ctx = RequestContext.fromConfig(
+            req,
+            sharedRequestContextConfig,
             server,
-            params: nativeParams,
-            paramsPreSanitized: safeParamNames,
-            pathname: staticPathname,
-            trustProxy,
-            maxBodyBytes: bodyLimit,
-            bodyParser,
-            captureRawBody: rawBody,
-            multipart,
-            cookieSecrets,
-          });
+            nativeParams,
+            safeParamNames,
+            staticPathname,
+          );
           const versionAllow =
-            computeAllowHeaderForVersion(
-              versionedMethods,
-              versionedAll,
-              requestedVersions,
-            ) || fullAllowHeader;
+            reqMethod === "OPTIONS" && runtime.cors
+              ? computeAllowHeaderForVersion(
+                  versionedMethods,
+                  versionedAll,
+                  requestedVersions,
+                ) || fullAllowHeader
+              : undefined;
           return executeCompiledRoute(matched, ctx, runtime, versionAllow);
         }
 
@@ -1195,17 +1216,14 @@ export async function compileRoutes(
           requestedVersions,
         );
 
-        const ctx = new RequestContext({
-          request: req,
+        const ctx = RequestContext.fromConfig(
+          req,
+          sharedRequestContextConfig,
           server,
-          pathname: staticPathname,
-          trustProxy,
-          maxBodyBytes: bodyLimit,
-          bodyParser,
-          captureRawBody: rawBody,
-          multipart,
-          cookieSecrets,
-        });
+          undefined,
+          undefined,
+          staticPathname,
+        );
 
         // If another HTTP verb exists for the requested version -> 405; otherwise 404 (version not found)
         if (versionAllow.length > 0) {
@@ -1278,19 +1296,14 @@ export async function compileRoutes(
             ? undefined
             : (overrideParams ??
               (req as Request & { params?: Record<string, string> }).params);
-          const ctx = new RequestContext({
-            request: req,
+          const ctx = RequestContext.fromConfig(
+            req,
+            sharedRequestContextConfig,
             server,
-            params: nativeParams,
-            paramsPreSanitized: safeParamNames,
-            pathname: staticPathname,
-            trustProxy,
-            maxBodyBytes: bodyLimit,
-            bodyParser,
-            captureRawBody: rawBody,
-            multipart,
-            cookieSecrets,
-          });
+            nativeParams,
+            safeParamNames,
+            staticPathname,
+          );
           return executeCompiledRoute(
             singleMethodOnly,
             ctx,
@@ -1308,19 +1321,14 @@ export async function compileRoutes(
             ? undefined
             : (overrideParams ??
               (req as Request & { params?: Record<string, string> }).params);
-          const ctx = new RequestContext({
-            request: req,
+          const ctx = RequestContext.fromConfig(
+            req,
+            sharedRequestContextConfig,
             server,
-            params: nativeParams,
-            paramsPreSanitized: safeParamNames,
-            pathname: staticPathname,
-            trustProxy,
-            maxBodyBytes: bodyLimit,
-            bodyParser,
-            captureRawBody: rawBody,
-            multipart,
-            cookieSecrets,
-          });
+            nativeParams,
+            safeParamNames,
+            staticPathname,
+          );
           return executeCompiledRoute(
             singleMethodOnly,
             ctx,
@@ -1344,15 +1352,14 @@ export async function compileRoutes(
                     )
                   : createPreflightResponse(corsResult, runtime.cors!);
               }
-              const ctx = new RequestContext({
-                request: req,
+              const ctx = RequestContext.fromConfig(
+                req,
+                sharedRequestContextConfig,
                 server,
-                pathname: staticPathname,
-                trustProxy,
-                maxBodyBytes: bodyLimit,
-                captureRawBody: rawBody,
-                multipart,
-              });
+                undefined,
+                undefined,
+                staticPathname,
+              );
               return executeFallbackException(
                 new MethodNotAllowedException(
                   `Method ${upperMethod} not allowed for ${ctx.pathname}`,
@@ -1366,17 +1373,14 @@ export async function compileRoutes(
           );
         }
 
-        const ctx = new RequestContext({
-          request: req,
+        const ctx = RequestContext.fromConfig(
+          req,
+          sharedRequestContextConfig,
           server,
-          pathname: staticPathname,
-          trustProxy,
-          maxBodyBytes: bodyLimit,
-          bodyParser,
-          captureRawBody: rawBody,
-          multipart,
-          cookieSecrets,
-        });
+          undefined,
+          undefined,
+          staticPathname,
+        );
         return executeFallbackException(
           new MethodNotAllowedException(
             `Method ${upperMethod} not allowed for ${ctx.pathname}`,
@@ -1415,19 +1419,14 @@ export async function compileRoutes(
             ? undefined
             : (overrideParams ??
               (req as Request & { params?: Record<string, string> }).params);
-          const ctx = new RequestContext({
-            request: req,
+          const ctx = RequestContext.fromConfig(
+            req,
+            sharedRequestContextConfig,
             server,
-            params: nativeParams,
-            paramsPreSanitized: safeParamNames,
-            pathname: staticPathname,
-            trustProxy,
-            maxBodyBytes: bodyLimit,
-            bodyParser,
-            captureRawBody: rawBody,
-            multipart,
-            cookieSecrets,
-          });
+            nativeParams,
+            safeParamNames,
+            staticPathname,
+          );
           return executeCompiledRoute(matched, ctx, runtime, allowHeader);
         }
 
@@ -1447,15 +1446,14 @@ export async function compileRoutes(
                     )
                   : createPreflightResponse(corsResult, runtime.cors!);
               }
-              const ctx = new RequestContext({
-                request: req,
+              const ctx = RequestContext.fromConfig(
+                req,
+                sharedRequestContextConfig,
                 server,
-                pathname: staticPathname,
-                trustProxy,
-                maxBodyBytes: bodyLimit,
-                captureRawBody: rawBody,
-                multipart,
-              });
+                undefined,
+                undefined,
+                staticPathname,
+              );
               return executeFallbackException(
                 new MethodNotAllowedException(
                   `Method ${reqMethod} not allowed for ${ctx.pathname}`,
@@ -1470,17 +1468,14 @@ export async function compileRoutes(
         }
 
         // Unmatched HTTP method on a matched path -> 405 Method Not Allowed + Allow header
-        const ctx = new RequestContext({
-          request: req,
+        const ctx = RequestContext.fromConfig(
+          req,
+          sharedRequestContextConfig,
           server,
-          pathname: staticPathname,
-          trustProxy,
-          maxBodyBytes: bodyLimit,
-          bodyParser,
-          captureRawBody: rawBody,
-          multipart,
-          cookieSecrets,
-        });
+          undefined,
+          undefined,
+          staticPathname,
+        );
         return executeFallbackException(
           new MethodNotAllowedException(
             `Method ${reqMethod} not allowed for ${ctx.pathname}`,

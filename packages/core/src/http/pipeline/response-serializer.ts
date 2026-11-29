@@ -3,9 +3,12 @@ import {
   HttpException,
   HttpStatus,
   InternalServerErrorException,
+  isAsyncIterable,
   NotFoundException,
   type RedirectMetadata,
   type RouteHttpMethod,
+  runtimeIsPromiseFulfilled,
+  runtimePeek,
   runtimeSleep,
   type SseMessageEvent,
   type SseOptions,
@@ -72,15 +75,6 @@ function isRedirectResult(
     "url" in value &&
     typeof (value as { url?: unknown }).url === "string" &&
     (value as { url: string }).url.length > 0
-  );
-}
-
-function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
-      "function"
   );
 }
 
@@ -230,7 +224,45 @@ export function mergeHeadersOntoNativeResponse(
   ctx: RequestContext,
   staticHeaders?: readonly HeaderMetadata[],
 ): Response {
+  if (response.type === "error") {
+    throw new InternalServerErrorException(
+      "Cannot send a network error Response.",
+    );
+  }
+  if (response.bodyUsed) {
+    throw new InternalServerErrorException(
+      "Response body has already been consumed.",
+    );
+  }
+
   const status = response.status;
+  const hasCors = ctx.hasCorsHeaders();
+  const hasStatic = staticHeaders !== undefined && staticHeaders.length > 0;
+  const hasResHeaders =
+    ctx.hasResponseContext() && ctx.responseContext.hasHeaderMutations();
+
+  // Fast path: skip header allocation and Response cloning when no headers need merging
+  if (!hasCors && !hasStatic && !hasResHeaders) {
+    if (isEmptyBodyStatus(status, ctx.request.method)) {
+      if (response.body) {
+        void response.body.cancel().catch(() => {});
+      }
+      return new Response(null, { status, headers: response.headers });
+    }
+    if (response.headers.has("content-type")) {
+      return response;
+    }
+    if (response.body === null) {
+      return response;
+    }
+    try {
+      response.headers.set("Content-Type", "application/octet-stream");
+      return response;
+    } catch {
+      // Immutable Headers (e.g. from fetch()): fall through to clone below
+    }
+  }
+
   const baseHeaders = buildMergedHeaders(ctx, staticHeaders);
 
   // Apply explicit Response headers at highest precedence (#5)
@@ -1403,7 +1435,8 @@ export function serializeResponseMaybeAsync(
 ): Response | Promise<Response> {
   const reqMethod = ctx.request.method;
 
-  // 1. Native Response with ReadableStream body: pre-pull first chunk to catch pre-commit errors
+  // 1. Native Response: check empty/locked body, fast-path sync fulfilled/closed reads,
+  //    and pre-pull first chunk on async streams to catch pre-commit errors.
   if (value instanceof Response) {
     const merged = mergeHeadersOntoNativeResponse(value, ctx, route.headers);
     if (
@@ -1412,15 +1445,55 @@ export function serializeResponseMaybeAsync(
     ) {
       return merged;
     }
+    if (merged.body.locked) {
+      throw new InternalServerErrorException(
+        "Response body stream is locked and cannot be sent.",
+      );
+    }
+    const reader = merged.body.getReader();
+    const firstRead = reader.read();
+    if (runtimeIsPromiseFulfilled(firstRead)) {
+      const first = runtimePeek(firstRead) as {
+        readonly done: boolean;
+        readonly value?: unknown;
+      };
+      if (first.done) {
+        return new Response(null, {
+          status: merged.status,
+          statusText: merged.statusText,
+          headers: merged.headers,
+        });
+      }
+      const firstBytes = encodeStreamChunk(first.value);
+      // Single-chunk already-closed stream: emit buffered bytes synchronously without re-wrapping
+      if (runtimeIsPromiseFulfilled(reader.closed)) {
+        return new Response(firstBytes, {
+          status: merged.status,
+          statusText: merged.statusText,
+          headers: merged.headers,
+        });
+      }
+      const resumed = createResumedReaderStream(firstBytes, reader, ctx.signal);
+      return new Response(resumed, {
+        status: merged.status,
+        statusText: merged.statusText,
+        headers: merged.headers,
+      });
+    }
     return (async () => {
-      const reader = merged.body!.getReader();
-      const first = await raceWithAbort(reader.read(), ctx.signal);
+      const first = await raceWithAbort(firstRead, ctx.signal);
       if (first === ABORTED_SENTINEL) {
         void reader.cancel().catch(() => {});
-        return new Response(null, { status: merged.status, headers: merged.headers });
+        return new Response(null, {
+          status: merged.status,
+          headers: merged.headers,
+        });
       }
       if (first.done) {
-        return new Response(null, { status: merged.status, headers: merged.headers });
+        return new Response(null, {
+          status: merged.status,
+          headers: merged.headers,
+        });
       }
       const firstBytes = encodeStreamChunk(first.value);
       const resumed = createResumedReaderStream(firstBytes, reader, ctx.signal);

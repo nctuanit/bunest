@@ -31,7 +31,7 @@ export interface ParseRequestBodyOptions {
   readonly multipart?: MultipartStorageOptions;
 }
 
-const EMPTY_FILES: readonly UploadedFileInfo[] = Object.freeze([]);
+const EMPTY_FILES: readonly UploadedFileInfo[] = /* @__PURE__ */ Object.freeze([]);
 const EMPTY_BYTES = new Uint8Array(0);
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 const textEncoder = new TextEncoder();

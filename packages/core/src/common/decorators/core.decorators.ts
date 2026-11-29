@@ -28,7 +28,7 @@ export const AUTO_MODULE_METADATA_KEY = Symbol.for(
 /**
  * Default glob exclusions applied by `@AutoModule({ scan })`.
  */
-export const DEFAULT_AUTO_MODULE_EXCLUDES: readonly string[] = Object.freeze([
+export const DEFAULT_AUTO_MODULE_EXCLUDES: readonly string[] = /* @__PURE__ */ Object.freeze([
   "**/*.spec.ts",
   "**/*.test.ts",
   "**/*.d.ts",
@@ -168,7 +168,7 @@ export function getAutoModuleMetadata(
   );
 }
 
-const VALID_MODULE_METADATA_KEYS = new Set([
+const VALID_MODULE_METADATA_KEYS = /* @__PURE__ */ new Set([
   "imports",
   "controllers",
   "providers",
