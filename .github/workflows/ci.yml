@@ -159,6 +159,7 @@ jobs:
             examples/production-rest-postgres/.smoke-logs/
             !examples/production-rest-postgres/.smoke-logs/*.sql
             !examples/production-rest-postgres/.smoke-logs/.keep
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
