@@ -14,11 +14,7 @@
  */
 
 interface Tc39AsyncContextVariable<T> {
-  run<R, TArgs extends unknown[]>(
-    value: T | undefined,
-    callback: (...args: TArgs) => R,
-    ...args: TArgs
-  ): R;
+  run<R>(value: T | undefined, callback: () => R): R;
   get(): T | undefined;
 }
 
@@ -37,17 +33,21 @@ interface NativeAsyncLocalStorage<T> {
   disable(): void;
 }
 
+type AsyncContextSnapshotFn = <R, TArgs extends unknown[]>(
+  fn: (...args: TArgs) => R,
+  ...args: TArgs
+) => R;
+
 interface NativeAsyncLocalStorageConstructor {
   new <T>(): NativeAsyncLocalStorage<T>;
-  snapshot?(): <R, TArgs extends unknown[]>(
-    fn: (...args: TArgs) => R,
-    ...args: TArgs
-  ) => R;
-  bind?<Func extends (...args: never[]) => unknown>(fn: Func): Func;
+  snapshot?(): AsyncContextSnapshotFn;
+  bind?<Func extends Function>(fn: Func): Func;
 }
 
 interface ProcessWithBuiltinModule {
-  getBuiltinModule?: (id: string) => unknown;
+  getBuiltinModule?: (
+    id: string,
+  ) => { AsyncLocalStorage?: NativeAsyncLocalStorageConstructor } | undefined;
 }
 
 let cachedNativeAlsCtor: NativeAsyncLocalStorageConstructor | null | undefined;
@@ -64,9 +64,7 @@ function getNativeAsyncLocalStorageCtor():
     ).process;
     if (proc && typeof proc.getBuiltinModule === "function") {
       // Dynamic specifier keeps zero static `node:*` imports for pure Edge bundlers.
-      const mod = proc.getBuiltinModule("node:" + "async_hooks") as
-        | { AsyncLocalStorage?: NativeAsyncLocalStorageConstructor }
-        | undefined;
+      const mod = proc.getBuiltinModule("node:" + "async_hooks");
       if (mod && typeof mod.AsyncLocalStorage === "function") {
         cachedNativeAlsCtor = mod.AsyncLocalStorage;
         return cachedNativeAlsCtor;
@@ -182,21 +180,15 @@ export class ContextStorage<T> implements ContextStorageLike<T> {
     }
   }
 
-  static snapshot(): <R, TArgs extends unknown[]>(
-    fn: (...args: TArgs) => R,
-    ...args: TArgs
-  ) => R {
+  static snapshot(): AsyncContextSnapshotFn {
     const AlsCtor = getNativeAsyncLocalStorageCtor();
     if (AlsCtor && typeof AlsCtor.snapshot === "function") {
       return AlsCtor.snapshot();
     }
-    return <R, TArgs extends unknown[]>(
-      fn: (...args: TArgs) => R,
-      ...args: TArgs
-    ): R => fn(...args);
+    return ((fn, ...args) => fn(...args)) as AsyncContextSnapshotFn;
   }
 
-  static bind<Func extends (...args: never[]) => unknown>(fn: Func): Func {
+  static bind<Func extends Function>(fn: Func): Func {
     const AlsCtor = getNativeAsyncLocalStorageCtor();
     if (AlsCtor && typeof AlsCtor.bind === "function") {
       return AlsCtor.bind(fn);

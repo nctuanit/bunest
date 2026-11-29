@@ -17,22 +17,27 @@ import type { RequestContext } from "../context/request-context";
 import { HttpResponseContext } from "../context/response-context";
 import { isDangerousKey } from "../security/prototype-sanitizer";
 
+interface MaybeSyncPipeTransform<TInput, TOutput>
+  extends PipeTransform<TInput, TOutput> {
+  [PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL]?: (
+    value: TInput,
+    metadata: ArgumentMetadata,
+  ) => TOutput | Promise<TOutput>;
+}
+
 /**
  * Invokes `pipe.transform(value, metadata)`, preferring built-in pipes'
  * synchronous-when-possible `[PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL]` fast path
  * when available to avoid Promise/microtask allocations on sync DTO validation.
  */
-export function invokePipeMaybeSync(
-  pipe: PipeTransform,
-  value: unknown,
+export function invokePipeMaybeSync<TInput, TOutput>(
+  pipe: PipeTransform<TInput, TOutput>,
+  value: TInput,
   metadata: ArgumentMetadata,
-): unknown | Promise<unknown> {
-  const fastFn = (
-    pipe as unknown as Record<
-      PropertyKey,
-      ((v: unknown, m: ArgumentMetadata) => unknown | Promise<unknown>) | undefined
-    >
-  )[PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL];
+): TOutput | Promise<TOutput> {
+  const fastFn = (pipe as MaybeSyncPipeTransform<TInput, TOutput>)[
+    PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL
+  ];
   if (typeof fastFn === "function") {
     return fastFn.call(pipe, value, metadata);
   }

@@ -62,7 +62,7 @@ const nestedValidationCache = /* @__PURE__ */ new WeakMap<
 function getValidationStorageEpoch(): number {
   const nativeEpoch = getNativeValidatorStorage()?.epoch ?? 0;
   const upstreamStorage = getUpstreamValidatorStorage() as
-    | { validationMetadatas?: unknown[] }
+    | { validationMetadatas?: readonly object[] }
     | undefined;
   const upstreamCount = Array.isArray(upstreamStorage?.validationMetadatas)
     ? upstreamStorage.validationMetadatas.length
@@ -530,7 +530,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
   [PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL](
     value: unknown,
     metadata?: ArgumentMetadata,
-  ): unknown | Promise<unknown> {
+  ): unknown {
     if (this.transform !== ValidationPipe.prototype.transform) {
       return this.transform(value, metadata);
     }
@@ -545,7 +545,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
   private transformMaybeSync(
     value: unknown,
     metadata?: ArgumentMetadata,
-  ): unknown | Promise<unknown> {
+  ): unknown {
     const effectiveMeta: ArgumentMetadata = metadata ?? DEFAULT_CUSTOM_METADATA;
     if (effectiveMeta.type === "custom" && !this.validateCustomDecorators) {
       return value;
@@ -573,12 +573,16 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       if (
         typeof value === "object" &&
         value !== null &&
-        (value as Record<PropertyKey, unknown>)[BODY_SANITIZED_SYMBOL] !== true
+        (value as { [BODY_SANITIZED_SYMBOL]?: boolean })[
+          BODY_SANITIZED_SYMBOL
+        ] !== true
       ) {
         this.stripProtoKeys(value);
       }
       return value;
     }
+
+    const dtoMetatype = metatype as Type<object>;
 
     // Guard 1: Handle null, undefined, primitives, arrays, and non-record built-ins when a DTO class is expected (ADR-009)
     if (
@@ -588,18 +592,16 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       Array.isArray(value) ||
       isNonDtoPayloadObject(value)
     ) {
-      return this.handleNonObjectPayload(
-        value,
-        effectiveMeta,
-        metatype as Type<unknown>,
-      );
+      return this.handleNonObjectPayload(value, effectiveMeta, dtoMetatype);
     }
 
     // Guard 2: Reject dangerous prototype-pollution keys before plainToInstance (ADR-009).
     // Fast path: skip redundant second-pass deep walk when `@bunest/core/http`
     // has already sanitized this JSON object and stamped the unforgeable Symbol marker.
     if (
-      (value as Record<PropertyKey, unknown>)[BODY_SANITIZED_SYMBOL] !== true
+      (value as { [BODY_SANITIZED_SYMBOL]?: boolean })[
+        BODY_SANITIZED_SYMBOL
+      ] !== true
     ) {
       const dangerousViolations = findDangerousKeys(value);
       if (dangerousViolations.length > 0) {
@@ -619,7 +621,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       !this.transformerPackageOverride &&
       this.loadTransformer === ValidationPipe.prototype.loadTransformer;
     const maybeTransformerPkg = useDynamicTransformer
-      ? resolveTransformerPackageFor(metatype)
+      ? resolveTransformerPackageFor(dtoMetatype)
       : this.loadTransformer();
 
     if (isPromiseLike(maybeTransformerPkg)) {
@@ -628,7 +630,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
           transformerPkg,
           value,
           effectiveMeta,
-          metatype as Type<unknown>,
+          dtoMetatype,
         ),
       );
     }
@@ -637,14 +639,14 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
       maybeTransformerPkg,
       value,
       effectiveMeta,
-      metatype as Type<unknown>,
+      dtoMetatype,
     );
   }
 
   private async handleNonObjectPayload(
     value: unknown,
     effectiveMeta: ArgumentMetadata,
-    metatype: Type<unknown>,
+    metatype: Type<object>,
   ): Promise<unknown> {
     const hasRules = await this.hasValidationRules(metatype);
     if (
@@ -694,10 +696,10 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
 
   private transformWithLoadedTransformer(
     transformerPkg: TransformerPackage,
-    value: unknown,
+    value: object,
     effectiveMeta: ArgumentMetadata,
-    metatype: Type<unknown>,
-  ): unknown | Promise<unknown> {
+    metatype: Type<object>,
+  ): unknown {
     const plainToInstanceFn = transformerPkg.plainToInstance;
     if (typeof plainToInstanceFn !== "function") {
       throw new Error(
@@ -776,9 +778,9 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
 
   private finalizeValidatedEntity(
     errors: ValidationError[],
-    entity: unknown,
-    value: unknown,
-  ): unknown {
+    entity: object,
+    value: object,
+  ): object {
     if (errors.length > 0) {
       throw this.exceptionFactory(errors);
     }
@@ -788,7 +790,7 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
     }
 
     if (this.isWhitelistEnabled) {
-      return pickWhitelistedRawValues(value, entity);
+      return pickWhitelistedRawValues(value, entity) as object;
     }
 
     return value;

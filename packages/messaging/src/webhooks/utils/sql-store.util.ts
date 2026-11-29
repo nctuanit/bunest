@@ -291,7 +291,7 @@ export function createWebhookSqlSharedOps<
     const sql = rt.useSingleRowAlias
       ? `SELECT ${rt.columns(cols, alias)} FROM ${table} ${alias} WHERE ${alias}.id = ${p.text(id)}`
       : `SELECT ${rt.columns(cols)} FROM ${table} WHERE id = ${p.text(id)}`;
-    const [row] = await rt.executor.query<Record<string, unknown>>(
+    const [row] = await rt.executor.query(
       sql,
       p.values,
     );
@@ -318,7 +318,7 @@ export function createWebhookSqlSharedOps<
       const p = rt.createParams();
       const where =
         tenant === undefined ? "" : ` WHERE ${p.equals("e.tenant", tenant)}`;
-      const rows = await rt.executor.query<Record<string, unknown>>(
+      const rows = await rt.executor.query(
         `SELECT ${rt.columns(ENDPOINT_COLUMNS, "e")} FROM ${rt.tables.endpoints} e${where}
 ORDER BY e.created_at DESC, e.id DESC LIMIT ${rt.limitParam(p, limit)} OFFSET ${rt.limitParam(p, offset)}`,
         p.values,
@@ -332,7 +332,7 @@ ORDER BY e.created_at DESC, e.id DESC LIMIT ${rt.limitParam(p, limit)} OFFSET ${
     ): Promise<WebhookEndpointRecord[]> {
       await rt.readiness.ready();
       const p = rt.createParams();
-      const rows = await rt.executor.query<Record<string, unknown>>(
+      const rows = await rt.executor.query(
         `SELECT ${rt.columns(ENDPOINT_COLUMNS, "e")} FROM ${rt.tables.endpoints} e
 WHERE e.enabled AND ${p.equals("e.tenant", tenant)} AND ${rt.subscribedEventTypesCondition(p, type)}
 ORDER BY e.created_at, e.id`,
@@ -455,7 +455,7 @@ ORDER BY e.created_at, e.id`,
       const { limit = DEFAULT_PAGE_SIZE, offset = 0 } = query;
       const p = rt.createParams();
       const where = buildListDeliveriesWhere(p, query);
-      const rows = await rt.executor.query<Record<string, unknown>>(
+      const rows = await rt.executor.query(
         `SELECT ${rt.columns(DELIVERY_COLUMNS, "d")} FROM ${rt.tables.deliveries} d${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}
 ORDER BY d.created_at DESC, d.id DESC LIMIT ${rt.limitParam(p, limit)} OFFSET ${rt.limitParam(p, offset)}`,
         p.values,
@@ -468,7 +468,7 @@ ORDER BY d.created_at DESC, d.id DESC LIMIT ${rt.limitParam(p, limit)} OFFSET ${
     ): Promise<WebhookDeliveryAttempt[]> {
       await rt.readiness.ready();
       const p = rt.createParams();
-      const rows = await rt.executor.query<Record<string, unknown>>(
+      const rows = await rt.executor.query(
         `SELECT ${rt.columns(DELIVERY_ATTEMPT_COLUMNS, "a")} FROM ${rt.tables.attempts} a WHERE a.delivery_id = ${p.text(deliveryId)} ORDER BY a.at, a.attempt, a.seq`,
         p.values,
       );

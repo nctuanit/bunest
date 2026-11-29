@@ -182,12 +182,16 @@ export function tryFastPlainToInstance(
   return { matched: true, result: instance };
 }
 
+type PlainRecord = Record<string, unknown>;
+type TransformCollection = unknown[] | Set<unknown>;
+type TransformSource = PlainRecord | unknown[] | undefined;
+
 function createTargetCollection(
   arrayType: Function | undefined,
   isPlainToClass: boolean,
   isClassToClass: boolean,
   isInputSet: boolean,
-): unknown[] | Set<unknown> {
+): TransformCollection {
   if (arrayType && isPlainToClass) {
     return instantiateArrayType(arrayType);
   }
@@ -216,7 +220,7 @@ export class TransformExecutor {
   }
 
   transform(
-    source: Record<string, unknown> | unknown[] | undefined,
+    source: TransformSource,
     value: unknown,
     targetType: Function | ResolvedTypeDescriptor | undefined,
     arrayType: Function | undefined,
@@ -235,22 +239,19 @@ export class TransformExecutor {
         isClassToClass,
         value instanceof Set,
       );
-      const isSetOut = newCollection instanceof Set;
-      const isSourceArr = Array.isArray(source);
       const isDescriptor =
         typeof targetType === "object" && targetType !== null;
       const disc = isDescriptor ? targetType.discriminator : undefined;
 
       const isInputArray = Array.isArray(value);
       if (isInputArray) {
-        if (!isSetOut) {
-          (newCollection as unknown[]).length = value.length;
+        if (!(newCollection instanceof Set)) {
+          newCollection.length = value.length;
         }
         for (let idx = 0; idx < value.length; idx++) {
           if (!(idx in value)) continue;
           this.transformCollectionItem(
             source,
-            isSourceArr,
             idx,
             value[idx],
             targetType,
@@ -258,7 +259,6 @@ export class TransformExecutor {
             disc,
             level,
             newCollection,
-            isSetOut,
             true,
           );
         }
@@ -267,7 +267,6 @@ export class TransformExecutor {
         for (const subValue of value) {
           this.transformCollectionItem(
             source,
-            isSourceArr,
             idx++,
             subValue,
             targetType,
@@ -275,7 +274,6 @@ export class TransformExecutor {
             disc,
             level,
             newCollection,
-            isSetOut,
             false,
           );
         }
@@ -678,23 +676,18 @@ export class TransformExecutor {
   }
 
   private transformCollectionItem(
-    source: Record<string, unknown> | unknown[] | undefined,
-    isSourceArr: boolean,
+    source: TransformSource,
     idx: number,
     subValue: unknown,
     targetType: Function | ResolvedTypeDescriptor | undefined,
     isDescriptor: boolean,
     disc: Discriminator | undefined,
     level: number,
-    newCollection: unknown[] | Set<unknown>,
-    isSetOut: boolean,
+    newCollection: TransformCollection,
     isInputArray: boolean,
   ): void {
-    const subSource = isSourceArr
-      ? ((source as unknown[])[idx] as
-          | Record<string, unknown>
-          | unknown[]
-          | undefined)
+    const subSource = Array.isArray(source)
+      ? (source[idx] as TransformSource)
       : undefined;
 
     if (
@@ -704,9 +697,9 @@ export class TransformExecutor {
       this.isCircular(subValue)
     ) {
       if (this.transformationType === TransformationType.CLASS_TO_CLASS) {
-        if (isSetOut) (newCollection as Set<unknown>).add(subValue);
-        else if (isInputArray) (newCollection as unknown[])[idx] = subValue;
-        else (newCollection as unknown[]).push(subValue);
+        if (newCollection instanceof Set) newCollection.add(subValue);
+        else if (isInputArray) newCollection[idx] = subValue;
+        else newCollection.push(subValue);
       }
       return;
     }
@@ -722,14 +715,15 @@ export class TransformExecutor {
         typeof subValue === "object" &&
         subValue !== null
       ) {
-        const discVal = (subValue as Record<string, unknown>)[disc.property];
+        const subRec = subValue as PlainRecord;
+        const discVal = subRec[disc.property];
         const matchedSub = disc.subTypes.find((st) => st.name === discVal);
         if (matchedSub) {
           realTargetType = matchedSub.value;
         } else if (desc.fallbackTypeFunction) {
           realTargetType = desc.fallbackTypeFunction({
-            newObject: newCollection as unknown as Record<string, unknown>,
-            object: subValue as Record<string, unknown>,
+            newObject: newCollection as unknown as PlainRecord,
+            object: subRec,
             property: undefined,
           });
         }
@@ -774,13 +768,12 @@ export class TransformExecutor {
       typeof transformedItem === "object" &&
       transformedItem !== null
     ) {
-      (transformedItem as Record<string, unknown>)[injectDiscEntry[0]] =
-        injectDiscEntry[1];
+      (transformedItem as PlainRecord)[injectDiscEntry[0]] = injectDiscEntry[1];
     }
 
-    if (isSetOut) (newCollection as Set<unknown>).add(transformedItem);
-    else if (isInputArray) (newCollection as unknown[])[idx] = transformedItem;
-    else (newCollection as unknown[]).push(transformedItem);
+    if (newCollection instanceof Set) newCollection.add(transformedItem);
+    else if (isInputArray) newCollection[idx] = transformedItem;
+    else newCollection.push(transformedItem);
   }
 
   private applyTransforms(

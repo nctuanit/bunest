@@ -4330,10 +4330,12 @@ export class DIContainer
     const optionalIndices =
       optionalDeps.length > 0 ? new Set(optionalDeps) : undefined;
 
-    let injectMap: Map<number, unknown> | undefined;
+    let injectMap:
+      | Map<number, (typeof injectTokens)[number]["token"]>
+      | undefined;
     let maxIndex = paramTypes.length - 1;
     if (injectTokens.length > 0) {
-      injectMap = new Map<number, unknown>();
+      injectMap = new Map();
       for (let i = 0; i < injectTokens.length; i++) {
         const entry = injectTokens[i]!;
         injectMap.set(entry.index, entry.token);
@@ -5342,16 +5344,15 @@ export class DIContainer
         const args: unknown[] = [];
         for (let i = 0; i < deps.length; i++) {
           const dep = deps[i]!;
-          let depInquirer: unknown;
-          if (dep.token === INQUIRER) {
-            depInquirer = inquirer;
-          } else if (
-            dep.token !== undefined &&
-            this.depConsumesInquirer(owner, dep.token, allowRootFallback)
-          ) {
-            inquirerObj ??= Object.create(provider.useClass.prototype) as object;
-            depInquirer = inquirerObj;
-          }
+          const depInquirer =
+            dep.token === INQUIRER
+              ? inquirer
+              : dep.token !== undefined &&
+                  this.depConsumesInquirer(owner, dep.token, allowRootFallback)
+                ? (inquirerObj ??= Object.create(
+                    provider.useClass.prototype,
+                  ) as object)
+                : undefined;
           args.push(
             await this.resolveDependencyToken(
               owner,
@@ -5419,25 +5420,22 @@ export class DIContainer
   ): Promise<unknown> {
     const classDeps = this.getCachedClassDependencies(target);
     const ctorDeps = classDeps.ctor;
-    let instance: Record<string | symbol, unknown>;
+    let instanceObj: object;
 
     if (ctorDeps.length === 0) {
-      instance = new target() as Record<string | symbol, unknown>;
+      instanceObj = new target() as object;
     } else {
       let inquirerObj: object | undefined;
       const args = new Array<unknown>(ctorDeps.length);
       for (let i = 0; i < ctorDeps.length; i++) {
         const dep = ctorDeps[i]!;
-        let depInquirer: unknown;
-        if (dep.token === INQUIRER) {
-          depInquirer = inquirer;
-        } else if (
-          dep.token !== undefined &&
-          this.depConsumesInquirer(owner, dep.token, allowRootFallback)
-        ) {
-          inquirerObj ??= Object.create(target.prototype) as object;
-          depInquirer = inquirerObj;
-        }
+        const depInquirer =
+          dep.token === INQUIRER
+            ? inquirer
+            : dep.token !== undefined &&
+                this.depConsumesInquirer(owner, dep.token, allowRootFallback)
+              ? (inquirerObj ??= Object.create(target.prototype) as object)
+              : undefined;
         args[i] = await this.resolveDependencyToken(
           owner,
           dep,
@@ -5448,8 +5446,9 @@ export class DIContainer
           depInquirer,
         );
       }
-      instance = new target(...args) as Record<string | symbol, unknown>;
+      instanceObj = new target(...args) as object;
     }
+    const instance = instanceObj as Record<string | symbol, unknown>;
 
     if (classDeps.props.length > 0) {
       await this.injectProperties(

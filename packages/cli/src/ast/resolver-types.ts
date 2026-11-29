@@ -1,6 +1,6 @@
 import type { TypeFormatFlags } from "./syntax-kind";
 
-export interface BunestSymbolLike<TNode = unknown> {
+export interface BunestSymbolLike<TNode = object> {
   readonly name: string;
   readonly declarations: readonly TNode[];
   readonly valueDeclaration?: TNode;
@@ -14,12 +14,12 @@ export interface BunestSymbolLike<TNode = unknown> {
   getTypeAtLocation(node: TNode): BunestTypeLike<TNode>;
 }
 
-export interface BunestSignatureLike<TNode = unknown> {
+export interface BunestSignatureLike<TNode = object> {
   getParameters(): BunestSymbolLike<TNode>[];
   getReturnType(): BunestTypeLike<TNode>;
 }
 
-export interface BunestTypeLike<TNode = unknown> {
+export interface BunestTypeLike<TNode = object> {
   isString(): boolean;
   isStringLiteral(): boolean;
   isNumber(): boolean;
@@ -49,8 +49,8 @@ export interface BunestTypeLike<TNode = unknown> {
 }
 
 export interface TypeResolverLike<
-  TNode = unknown,
-  TSourceFile = unknown,
+  TNode = object,
+  TSourceFile = object,
   TClass = TNode,
   TParam = TNode,
   TProp = TNode,
@@ -75,8 +75,8 @@ export interface TypeResolverLike<
 }
 
 export interface SourceFileHost<
-  TNode = unknown,
-  TSourceFile = unknown,
+  TNode = object,
+  TSourceFile = object,
   TClass = TNode,
   TParam = TNode,
   TProp = TNode,

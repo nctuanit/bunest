@@ -41,7 +41,6 @@
       },
       "devDependencies": {
         "@types/vscode": "^1.95.0",
-        "typescript": "^7.0.2",
       },
     },
     "examples/application-context": {
@@ -284,7 +283,6 @@
       },
       "devDependencies": {
         "@bunest/cli": "workspace:*",
-        "@bunest/testing": "workspace:*",
       },
     },
     "examples/queues": {
@@ -428,9 +426,17 @@
       "dependencies": {
         "@bunest/core": "workspace:*",
         "@bunest/resilience": "workspace:*",
-        "@bunest/testing": "workspace:*",
         "@bunest/workflows": "workspace:*",
       },
+      "devDependencies": {
+        "@bunest/testing": "workspace:*",
+      },
+      "peerDependencies": {
+        "@bunest/testing": "workspace:*",
+      },
+      "optionalPeers": [
+        "@bunest/testing",
+      ],
     },
     "packages/cache": {
       "name": "@bunest/cache",
@@ -547,9 +553,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@bunest/core": "workspace:*",
-      },
-      "devDependencies": {
-        "@bunest/testing": "workspace:*",
       },
     },
     "packages/security": {

@@ -182,7 +182,7 @@ export class DecoratorRegistry {
     return (
       getStore().internals.has(cls) ||
       (Object.hasOwn(cls, INTERNAL_CLASS_MARKER_SYMBOL) &&
-        (cls as unknown as Record<PropertyKey, unknown>)[
+        (cls as { [INTERNAL_CLASS_MARKER_SYMBOL]?: boolean })[
           INTERNAL_CLASS_MARKER_SYMBOL
         ] === true)
     );

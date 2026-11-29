@@ -17,19 +17,18 @@ export function normalizePathParams(
   if (typeof params !== "object" || params === null) {
     return undefined;
   }
-  const rec = params as Record<string, unknown>;
-  const keys = Object.keys(rec);
+  const keys = Object.keys(params);
   if (keys.length === 0) {
     return undefined;
   }
   const normalized: Record<string, string | number> = {};
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]!;
-    const raw = rec[key];
-    if (raw === undefined || raw === null) {
-      normalized[key] = raw as unknown as string;
-    } else if (typeof raw === "number" || typeof raw === "string") {
+    const raw = Reflect.get(params, key);
+    if (typeof raw === "number" || typeof raw === "string") {
       normalized[key] = raw;
+    } else if (raw === undefined || raw === null) {
+      Reflect.set(normalized, key, raw);
     } else {
       normalized[key] = String(raw);
     }

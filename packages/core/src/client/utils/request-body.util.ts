@@ -35,9 +35,8 @@ export function isReplayableBody(body: HttpRequestBody): boolean {
     return false;
   }
   return (
-    typeof (body as unknown as Record<PropertyKey, unknown>)[
-      Symbol.asyncIterator
-    ] !== "function"
+    !(Symbol.asyncIterator in body) ||
+    typeof (body as AsyncIterable<never>)[Symbol.asyncIterator] !== "function"
   );
 }
 
@@ -67,8 +66,7 @@ export function isRawFetchBody(value: unknown): value is HttpRequestBody {
   if (
     typeof value === "object" &&
     Symbol.asyncIterator in value &&
-    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
-      "function"
+    typeof (value as AsyncIterable<never>)[Symbol.asyncIterator] === "function"
   ) {
     return true;
   }
