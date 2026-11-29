@@ -1,4 +1,4 @@
-import { Injectable } from "@bunest/core";
+import { DecoratorRegistry, Injectable } from "@bunest/core";
 import { isNumber } from "@bunest/core/common";
 import type {
   AuthenticationStorageRegisterOptions,
@@ -1432,3 +1432,5 @@ export class SqlAuthenticationStore
     return rows[0] ? this.mapPasskeyChallengeRow(rows[0], type) : undefined;
   }
 }
+
+DecoratorRegistry.markInternal(SqlAuthenticationStore);

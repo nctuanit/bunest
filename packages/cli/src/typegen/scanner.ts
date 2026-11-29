@@ -4088,7 +4088,8 @@ export class BunestTypegenScanner {
           methodName === "on" ||
           methodName === "once" ||
           methodName === "waitFor") &&
-        (receiverText.includes("event") || receiverText.includes("emitter"))
+        (receiverText.includes("event") || receiverText.includes("emitter")) &&
+        !receiverText.includes("queueevent")
       ) {
         const ev = extractStringLiteral(arg0);
         if (ev) {

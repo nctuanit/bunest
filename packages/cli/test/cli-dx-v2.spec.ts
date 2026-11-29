@@ -444,6 +444,154 @@ describe("Static DI Analyzer v2 (BUNEST008–011)", () => {
     expect(b011.some((d) => d.message.includes('"LeafModule"'))).toBe(false);
     expect(b011.some((d) => d.message.includes('"ExportedFromChildService"'))).toBe(false);
   });
+
+  it("avoids false BUNEST001/004/008/009/011 on markInternal classes, overloaded constructors, @Optional type-only interfaces, dynamic/global ConfigurableModuleBuilder modules, and OrmModule.forRoot({ autoRegisterRepositories: true })", () => {
+    const cwd = createTempProject("bunest-diag-false-positives", {
+      "src/decorators.ts":
+        DECORATORS_STUB +
+        `
+        export const DecoratorRegistry = { markInternal(_cls: unknown) {} };
+        export function Repository(_e?: unknown): ClassDecorator { return () => {}; }
+        export class ConfigurableModuleBuilder<T = unknown> {
+          setClassMethodName(_n: string) { return this; }
+          setExtras(_e: Record<string, unknown>, _fn: unknown) { return this; }
+          build() {
+            return {
+              ConfigurableModuleClass: class {},
+              MODULE_OPTIONS_TOKEN: Symbol("OPTS"),
+            };
+          }
+        }
+        export class OrmModule {
+          static forRoot(_opts: Record<string, unknown>) { return {}; }
+        }
+      `,
+      "src/contracts.ts": `
+        export interface InternalHost { run(): void; }
+        export interface StorageLike { get(): unknown; }
+        export interface PipeOpts { strict?: boolean; }
+      `,
+      "src/internal-and-overloaded.ts": `
+        import { DecoratorRegistry, Inject, Injectable, Optional } from "./decorators";
+        import type { InternalHost, PipeOpts, StorageLike } from "./contracts";
+
+        export const PIPE_OPTS = Symbol("PIPE_OPTS");
+
+        @Injectable()
+        export class InternalLoader {
+          constructor(private readonly host: InternalHost) {}
+        }
+        DecoratorRegistry.markInternal(InternalLoader);
+
+        @Injectable()
+        export class OverloadedPipe {
+          constructor(options: PipeOpts);
+          constructor(
+            @Optional()
+            @Inject(PIPE_OPTS)
+            options: PipeOpts = {},
+          ) {
+            void options;
+          }
+        }
+
+        @Injectable()
+        export class OptionalInterfaceService {
+          constructor(
+            @Optional()
+            private readonly storage: StorageLike = { get: () => null },
+          ) {}
+        }
+      `,
+      "src/configurable.module-definition.ts": `
+        import { ConfigurableModuleBuilder } from "./decorators";
+        export const {
+          ConfigurableModuleClass: GlobalBase,
+          MODULE_OPTIONS_TOKEN: GLOBAL_OPTS,
+        } = new ConfigurableModuleBuilder()
+          .setClassMethodName("forRoot")
+          .setExtras({ isGlobal: true }, (def: Record<string, unknown>, extras: { isGlobal: boolean }) => ({
+            ...def,
+            global: extras.isGlobal,
+          }))
+          .build();
+      `,
+      "src/dynamic.module.ts": `
+        import { Injectable, Module, Repository } from "./decorators";
+        import { GlobalBase, GLOBAL_OPTS } from "./configurable.module-definition";
+        import { OrmModule } from "./decorators";
+
+        @Injectable()
+        export class GlobalProvidedService {}
+
+        @Module({
+          providers: [GlobalProvidedService],
+          exports: [GlobalProvidedService, GLOBAL_OPTS],
+        })
+        export class DynamicGlobalModule extends GlobalBase {
+          static forRoot() { return {}; }
+        }
+
+        @Repository()
+        export abstract class TodoRepository {}
+
+        @Injectable()
+        export class TodoConsumerService {
+          constructor(
+            private readonly globalSvc: GlobalProvidedService,
+            private readonly todos: TodoRepository,
+          ) {}
+        }
+
+        @Module({
+          imports: [
+            OrmModule.forRoot({ autoRegisterRepositories: true }),
+          ],
+          providers: [TodoConsumerService],
+        })
+        export class ConsumerAppModule {}
+      `,
+      "src/security-and-queue-events.ts": `
+        import { Controller, Get, Module } from "./decorators";
+        function CurrentUser(): ParameterDecorator { return () => {}; }
+        class SecurityModule {
+          static forRoot(_opts: Record<string, unknown>) { return {}; }
+        }
+
+        @Controller("/me")
+        export class ProfileController {
+          @Get()
+          me(@CurrentUser() user: { id: string }) {
+            return user;
+          }
+        }
+
+        export function emitQueueLifecycle(queueEvents: { emit(ev: string, p: unknown): void }) {
+          queueEvents.emit("active", { jobId: "1" });
+        }
+
+        @Module({
+          imports: [SecurityModule.forRoot({ globalGuards: true })],
+          controllers: [ProfileController],
+        })
+        export class SecuredAppModule {}
+      `,
+    });
+
+    const snap = new BunestStaticAnalyzer({ cwd, sourceRoot: "src" }).analyze();
+    const relevant = snap.diagnostics.filter((d) =>
+      [
+        "BUNEST001",
+        "BUNEST004",
+        "BUNEST007",
+        "BUNEST008",
+        "BUNEST009",
+        "BUNEST011",
+        "BUNEST_DEC009",
+      ].includes(d.code),
+    );
+    expect(relevant).toEqual([]);
+  });
 });
 
 // ============================================================================

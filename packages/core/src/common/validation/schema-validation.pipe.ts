@@ -1,5 +1,6 @@
 import { BODY_SANITIZED_SYMBOL } from "../constants/tokens";
 import { Injectable } from "../decorators/core.decorators";
+import { DecoratorRegistry } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
 import type { ArgumentMetadata, PipeTransform } from "../interfaces/http.interface";
 import {
@@ -294,3 +295,5 @@ export class SchemaValidationPipe<T = unknown> implements PipeTransform<
     );
   }
 }
+
+DecoratorRegistry.markInternal(SchemaValidationPipe);

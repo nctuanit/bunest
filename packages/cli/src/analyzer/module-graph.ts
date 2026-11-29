@@ -55,6 +55,7 @@ export interface StaticProviderNode {
   readonly kind: "provider" | "controller" | "repository";
   readonly scope: ProviderScope;
   readonly isAbstract?: boolean;
+  readonly isInternal?: boolean;
   readonly sourceFile: string;
   readonly location: SourceLocation;
   readonly dependencies: readonly ConstructorDependencyInfo[];
@@ -86,6 +87,7 @@ export interface StaticModuleNode {
   readonly hasDynamicProviders?: boolean;
   readonly hasUnresolvedImportSpread?: boolean;
   readonly hasExternalDynamicImports?: boolean;
+  readonly autoRegistersRepositories?: boolean;
 }
 
 export interface StaticModuleGraph {
@@ -97,6 +99,7 @@ export interface StaticModuleGraph {
   readonly cycles: readonly (readonly string[])[];
   readonly moduleCycles: readonly (readonly string[])[];
   readonly stringTokenConstants?: ReadonlyMap<string, string>;
+  readonly hasAutoRegisteredRepositories?: boolean;
   readonly unknownRegistrations: readonly UnknownRegistrationEntry[];
 }
 
@@ -132,6 +135,7 @@ interface ExtractedModuleRefsResult {
   readonly items: StaticModuleExportItem[];
   readonly hasDynamicSpreadOrComputed: boolean;
   readonly hasDynamicModuleCall: boolean;
+  readonly autoRegistersRepositories: boolean;
 }
 
 function unwrapParensExpr(expr: Expression | undefined): Expression | undefined {
@@ -167,6 +171,7 @@ function extractModuleClassRefsDetailed(
       items: [],
       hasDynamicSpreadOrComputed: false,
       hasDynamicModuleCall: false,
+      autoRegistersRepositories: false,
     };
   }
   const fallbackKind: UnknownRegistrationKind =
@@ -185,6 +190,7 @@ function extractModuleClassRefsDetailed(
       items: [],
       hasDynamicSpreadOrComputed: true,
       hasDynamicModuleCall: false,
+      autoRegistersRepositories: false,
     };
   }
   const out: string[] = [];
@@ -192,6 +198,7 @@ function extractModuleClassRefsDetailed(
   const items: StaticModuleExportItem[] = [];
   let hasDynamicSpreadOrComputed = false;
   let hasDynamicModuleCall = false;
+  let autoRegistersRepositories = false;
 
   const pushRef = (name: string, node: Expression): void => {
     out.push(name);
@@ -240,6 +247,16 @@ function extractModuleClassRefsDetailed(
           method === "forRootAsync" ||
           method.startsWith("register")
         ) {
+          if (base === "OrmModule" || base === "OrmCoreModule") {
+            const arg0 = el.getArguments()[0];
+            const autoRepoProp = getObjectProp(arg0, "autoRegisterRepositories");
+            if (
+              autoRepoProp &&
+              autoRepoProp.getKind() === SyntaxKind.TrueKeyword
+            ) {
+              autoRegistersRepositories = true;
+            }
+          }
           unknowns.push({
             kind: "dynamic-module",
             reason: `Dynamic module registration "${el.getText()}" in ${moduleName} cannot be fully resolved statically.`,
@@ -342,6 +359,7 @@ function extractModuleClassRefsDetailed(
     items,
     hasDynamicSpreadOrComputed,
     hasDynamicModuleCall,
+    autoRegistersRepositories,
   };
 }
 
@@ -494,7 +512,10 @@ function extractConstructorDeps(
   typeOnlyImports: ReadonlyMap<string, SourceLocation>,
   fileTables: ReadonlyMap<string, FileSymbolKindTable>,
 ): ConstructorDependencyInfo[] {
-  const ctor = cls.getConstructors()[0];
+  const ctors = cls.getConstructors();
+  // When a class declares constructor overloads, only the implementation constructor
+  // (the one with a body) can carry parameter decorators like @Optional() / @Inject().
+  const ctor = ctors.find((c) => c.getBody() !== undefined) ?? ctors[0];
   if (!ctor) return [];
 
   const deps: ConstructorDependencyInfo[] = [];
@@ -699,11 +720,30 @@ export function buildStaticModuleGraph(
   const unknownRegistrations: UnknownRegistrationEntry[] = [];
   const fileTables = new Map<string, FileSymbolKindTable>();
   const stringTokenConstants = new Map<string, string>();
+  const internalClassNames = new Set<string>();
+  const globalConfigurableBaseNames = new Set<string>();
+  let hasAutoRegisteredRepositories = false;
 
-  // Pre-pass: collect per-file symbol tables (classes/values vs interfaces/type aliases)
-  // and top-level `const TOKEN = "literal"` aliases for accurate BUNEST008/009/011 checks.
+  const MARK_INTERNAL_RE = /\bDecoratorRegistry\.markInternal\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)/g;
+  const GLOBAL_CONFIGURABLE_RE =
+    /\b(?:export\s+)?const\s*\{[^}]*\bConfigurableModuleClass(?:\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*))?[^}]*\}\s*=\s*new\s+ConfigurableModuleBuilder\b[\s\S]*?\.setExtras\(\s*\{[^}]*\bisGlobal\s*:\s*true\b/g;
+
+  // Pre-pass: collect per-file symbol tables (classes/values vs interfaces/type aliases),
+  // top-level `const TOKEN = "literal"` aliases, `DecoratorRegistry.markInternal(...)`,
+  // and `ConfigurableModuleBuilder` global base classes for accurate BUNEST001/004/008/009/011 checks.
   for (const sf of sourceFiles) {
     fileTables.set(sf.getFilePath(), collectFileSymbolKinds(sf));
+    const fullText = sf.getText();
+    if (fullText.includes("markInternal")) {
+      for (const m of fullText.matchAll(MARK_INTERNAL_RE)) {
+        if (m[1]) internalClassNames.add(m[1]);
+      }
+    }
+    if (fullText.includes("ConfigurableModuleBuilder") && fullText.includes("isGlobal")) {
+      for (const m of fullText.matchAll(GLOBAL_CONFIGURABLE_RE)) {
+        globalConfigurableBaseNames.add(m[1] ?? "ConfigurableModuleClass");
+      }
+    }
     for (const v of sf.getVariableDeclarations()) {
       const init = unwrapParensExpr(v.getInitializer());
       if (
@@ -783,6 +823,31 @@ export function buildStaticModuleGraph(
           unknownRegistrations,
         );
 
+        const DYNAMIC_MODULE_FACTORY_NAMES = new Set([
+          "forRoot",
+          "forRootAsync",
+          "register",
+          "registerAsync",
+          "forFeature",
+          "forFeatureAsync",
+        ]);
+        const extendsClause = cls.getExtends();
+        const extendsBaseName = extendsClause
+          ? extendsClause.getExpression().getText().split("<")[0]?.trim()
+          : undefined;
+        const hasDynamicFactoryMethod = cls
+          .getMethods()
+          .some((m) => m.isStatic() && DYNAMIC_MODULE_FACTORY_NAMES.has(m.getName()));
+        const isDynamicConfigurableModule =
+          hasDynamicFactoryMethod || extendsBaseName !== undefined;
+        const isGloballyConfiguredModule =
+          decNames.has("Global") ||
+          (extendsBaseName !== undefined &&
+            globalConfigurableBaseNames.has(extendsBaseName));
+        if (importsRes.autoRegistersRepositories) {
+          hasAutoRegisteredRepositories = true;
+        }
+
         const modNode: StaticModuleNode = {
           name,
           sourceFile: filePath,
@@ -792,7 +857,7 @@ export function buildStaticModuleGraph(
           importsLocation: getObjectPropLocation(arg0, "imports"),
           providersLocation: getObjectPropLocation(arg0, "providers"),
           controllersLocation: getObjectPropLocation(arg0, "controllers"),
-          isGlobal: decNames.has("Global"),
+          isGlobal: isGloballyConfiguredModule,
           isAutoModule: isAuto,
           autoDiscover,
           imports: importsRes.refs,
@@ -804,10 +869,15 @@ export function buildStaticModuleGraph(
           exports: exportsRes.refs,
           exportItems: exportsRes.items,
           hasDynamicProviders:
-            hasComputedMeta || providersRes.hasDynamicSpreadOrComputed,
+            hasComputedMeta ||
+            providersRes.hasDynamicSpreadOrComputed ||
+            isDynamicConfigurableModule,
           hasUnresolvedImportSpread:
             hasComputedMeta || importsRes.hasDynamicSpreadOrComputed,
           hasExternalDynamicImports: importsRes.hasDynamicModuleCall,
+          ...(importsRes.autoRegistersRepositories
+            ? { autoRegistersRepositories: true }
+            : {}),
         };
         modules.push(modNode);
         moduleByName.set(name, modNode);
@@ -832,6 +902,7 @@ export function buildStaticModuleGraph(
           ),
           scope: extractInjectableScope(cls),
           ...(cls.isAbstract() ? { isAbstract: true } : {}),
+          ...(internalClassNames.has(name) ? { isInternal: true } : {}),
           sourceFile: filePath,
           location: nodeToLocation(cls.getNameNode() ?? cls),
           dependencies: extractConstructorDeps(
@@ -859,6 +930,9 @@ export function buildStaticModuleGraph(
     cycles: detectProviderCycles(providers),
     moduleCycles: detectModuleCycles(modules),
     stringTokenConstants,
+    ...(hasAutoRegisteredRepositories
+      ? { hasAutoRegisteredRepositories: true }
+      : {}),
     unknownRegistrations,
   };
 }

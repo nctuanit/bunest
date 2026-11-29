@@ -489,6 +489,7 @@ function runCoreDiagnostics(
       if (
         (prov.kind === "provider" || prov.kind === "controller") &&
         !prov.isAbstract &&
+        !prov.isInternal &&
         !dep.isOptional &&
         !dep.token &&
         !dep.injectDecorator &&
@@ -515,6 +516,9 @@ function runCoreDiagnostics(
         });
       } else if (
         // BUNEST004: `import type` breaks `emitDecoratorMetadata` constructor injection (for runtime classes)
+        !prov.isInternal &&
+        !dep.isOptional &&
+        dep.erasedTypeKind === undefined &&
         dep.isTypeOnlyImport &&
         !dep.token &&
         !dep.injectDecorator &&
@@ -594,6 +598,14 @@ function runCoreDiagnostics(
 
       const targetProv = graph.providerByName.get(dep.typeName);
       if (!targetProv) continue;
+
+      // OrmModule.forRoot({ autoRegisterRepositories: true }) registers @Repository(...) classes globally
+      if (
+        targetProv.kind === "repository" &&
+        graph.hasAutoRegisteredRepositories
+      ) {
+        continue;
+      }
 
       // BUNEST001: Missing provider/export in declaring explicit @Module
       if (!dep.isOptional && explicitDeclaringModules.length > 0) {
@@ -1273,6 +1285,9 @@ export function runDecoratorDiagnostics(
       /\bAPP_GUARD\b/.test(txt) ||
       /\bAuthenticationModule\s*\.\s*forRoot/.test(txt) ||
       /\bAuthorizationModule\s*\.\s*forRoot/.test(txt) ||
+      /\bSecurityModule\s*\.\s*forRoot(?:Async)?\s*\([\s\S]*?\bglobalGuards\s*:\s*true\b/.test(
+        txt,
+      ) ||
       /\buseGlobalGuards\s*\(/.test(txt)
     );
   });
