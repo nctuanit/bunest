@@ -7,7 +7,7 @@
  * Usage:
  *   bun run scripts/type-tools/audit-any.ts
  *   bun run scripts/type-tools/audit-any.ts --json          # JSON output
- *   bun run scripts/type-tools/audit-any.ts --package mongoose  # filter by package
+ *   bun run scripts/type-tools/audit-any.ts --package orm       # filter by package
  */
 
 import { join, relative } from "../../packages/core/src/common/index";

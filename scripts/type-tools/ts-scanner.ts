@@ -3415,7 +3415,7 @@ class TypeScriptScanner {
   }
 
   private classifyDetailedAstKind(node: TypeNode): DetailedAstKind {
-    // Check ConditionalExtends ancestor first (matches audit-any-unknown.ts priority)
+    // Check ConditionalExtends ancestor first so conditional-extends takes precedence
     let anc: TypeNode | undefined = node.parent;
     while (anc) {
       if (anc.role === "ConditionalExtends") {

@@ -15,7 +15,12 @@
  *                 automatic pool recovery without requiring root/service privileges.
  *   SMOKE_LOG_DIR Directory where redacted app logs are saved (default: .smoke-logs)
  */
-import { BunestFactory, strictAssert as assert } from "@bunest/core";
+import {
+  BunestFactory,
+  ensureDir,
+  removePath,
+  strictAssert as assert,
+} from "@bunest/core";
 import { DataSource } from "@bunest/orm";
 import { configureProductionApp } from "../src/app.config";
 import { AppModule } from "../src/app.module";
@@ -298,6 +303,7 @@ async function run(): Promise<void> {
   const allLogs: string[] = [];
   let activeApp: RunningApp | null = null;
   let proxy: TcpFaultProxy | null = null;
+  let dumpFile: string | null = null;
 
   console.log(`[smoke] Step 0: Building dist/main.js & dist/migrate.js`);
   const buildRes = await runShell(
@@ -610,8 +616,8 @@ async function run(): Promise<void> {
     // Step 6: Backup & Restore rehearsal (pg_dump -> psql into fresh DB)
     // -----------------------------------------------------------------------
     console.log(`[smoke] Step 6: Rehearsing pg_dump backup and psql restore to ${restoreDb}`);
-    const dumpFile = `${LOG_DIR}/backup-${suffix}.sql`;
-    await Bun.write(`${LOG_DIR}/.keep`, "");
+    await ensureDir(LOG_DIR);
+    dumpFile = `${LOG_DIR}/backup-${suffix}.sql`;
 
     const dumpRes = await runShell(
       `pg_dump --no-owner --no-privileges "${primaryUrl}" > "${dumpFile}"`,
@@ -693,11 +699,19 @@ async function run(): Promise<void> {
       proxy.stop();
     }
     // Persist redacted logs for CI artifact upload
+    await ensureDir(LOG_DIR);
     const redacted = allLogs.map(redactSecrets).join("\n");
     await Bun.write(`${LOG_DIR}/app-smoke-failure.log`, redacted + "\n");
     console.error(`[smoke] FAILED — redacted app logs written to ${LOG_DIR}/app-smoke-failure.log`);
     throw err;
   } finally {
+    if (dumpFile) {
+      try {
+        await removePath(dumpFile, { force: true });
+      } catch {
+        // best-effort cleanup
+      }
+    }
     try {
       await dropDatabase(adminUrl, primaryDb);
     } catch {

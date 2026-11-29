@@ -20,7 +20,7 @@ const TSCONFIG = join(ROOT, "tsconfig.json");
 interface GenericDefaultIssue {
   file: string;
   line: number;
-  typeName: string; // e.g. "MongooseQuery"
+  typeName: string; // e.g. "QueryBuilder"
   paramName: string; // e.g. "TResult"
   currentDefault: string; // "any"
   suggestion: string; // "unknown" | "void" | "object"

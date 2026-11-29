@@ -17,14 +17,23 @@ jobs:
   linux-bun-pinned:
     name: Linux (Bun 1.4.5 — Required)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
+
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
 
       - name: Print runtime environment
         run: bun --version
@@ -35,7 +44,7 @@ jobs:
       - name: Typecheck (bun check)
         run: bun run typecheck
 
-      - name: Build all workspace packages
+      - name: Build workspace packages
         run: bun run build
 
       - name: Run full test suite
@@ -59,23 +68,29 @@ jobs:
   production-postgres-smoke:
     name: Linux + PostgreSQL 17 Production Smoke (Bun 1.4.5 — Required)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
 
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install workspace dependencies & PostgreSQL client tools
         run: |
           bun install --frozen-lockfile
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client
-
-      - name: Build workspace packages
-        run: bun run build
 
       - name: Start pinned PostgreSQL 17 container and wait for health check
         env:
@@ -109,7 +124,7 @@ jobs:
           DATABASE_ADMIN_URL: postgres://bunest:bunest_ci_pg_password_991@127.0.0.1:5432/postgres
           PG_STOP_CMD: docker stop bunest-pg-smoke
           PG_START_CMD: docker start bunest-pg-smoke
-          SMOKE_LOG_DIR: examples/production-rest-postgres/.smoke-logs
+          SMOKE_LOG_DIR: ${{ github.workspace }}/examples/production-rest-postgres/.smoke-logs
         run: bun run --cwd examples/production-rest-postgres smoke:postgres
 
       - name: Capture PostgreSQL logs on failure (redacted)
@@ -137,12 +152,13 @@ jobs:
 
       - name: Upload smoke evidence summary & logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: production-postgres-smoke-evidence
           path: |
-            examples/production-rest-postgres/.smoke-logs/evidence-summary.json
-            examples/production-rest-postgres/.smoke-logs/*.log
+            examples/production-rest-postgres/.smoke-logs/
+            !examples/production-rest-postgres/.smoke-logs/*.sql
+            !examples/production-rest-postgres/.smoke-logs/.keep
           if-no-files-found: warn
           retention-days: 14
 
@@ -153,20 +169,26 @@ jobs:
   redis-integration-smoke:
     name: Linux + Redis 7.4 Fault-Injection Smoke (Bun 1.4.5)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
 
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      - name: Build workspace packages
-        run: bun run build
 
       - name: Start pinned Redis 7.4 container and wait for health check
         run: |
@@ -204,6 +226,7 @@ jobs:
   compatibility-matrix:
     name: Compatibility — ${{ matrix.os }} (Bun ${{ matrix.bun-version }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
@@ -222,12 +245,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun ${{ matrix.bun-version }}
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ matrix.bun-version }}
+
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
 
       - name: Print runtime environment
         run: bun --version
@@ -238,7 +269,7 @@ jobs:
       - name: Typecheck (bun check)
         run: bun run typecheck
 
-      - name: Build all workspace packages
+      - name: Build workspace packages
         run: bun run build
 
       - name: Run full test suite
@@ -250,20 +281,29 @@ jobs:
   coverage:
     name: Coverage Report (Ubuntu / Bun 1.4.5)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: linux-bun-pinned
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
 
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build all workspace packages
+      - name: Build workspace packages
         run: bun run build
 
       - name: Run tests with coverage
@@ -272,21 +312,27 @@ jobs:
   build-extension:
     name: Build & Package VS Code Extension
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: linux-bun-pinned
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Bun 1.4.5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
 
+      - name: Cache Bun install store
+        uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      - name: Build all workspace packages
-        run: bun run build
 
       - name: Typecheck & test VS Code extension
         run: |
@@ -305,7 +351,7 @@ jobs:
           cat "${VSIX}.sha256"
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vscode-bunest-vsix
           path: |

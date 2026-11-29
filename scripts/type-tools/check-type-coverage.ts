@@ -9,7 +9,7 @@
  *   bun run scripts/type-tools/check-type-coverage.ts
  *   bun run scripts/type-tools/check-type-coverage.ts --json
  *   bun run scripts/type-tools/check-type-coverage.ts --threshold 95
- *   bun run scripts/type-tools/check-type-coverage.ts --package mongoose
+ *   bun run scripts/type-tools/check-type-coverage.ts --package orm
  */
 
 import { join, relative } from "../../packages/core/src/common/index";

@@ -5,7 +5,7 @@ import {
 } from "../../packages/core/src/common/index";
 
 /**
- * Monorepo codemod for ADR-015 (37 -> 19 packages consolidation).
+ * Monorepo codemod for ADR-016 (37 -> 19 packages consolidation).
  * Rewrites all `@bunest/*` imports, relative `../packages/*` test paths,
  * `package.json` dependencies, `--external` build flags, and `engines.bun`.
  */
