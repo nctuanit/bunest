@@ -4,6 +4,7 @@
   "description": "Distributed W3C tracing, OpenTelemetry OTLP export, Prometheus metrics, Terminus-style health checks, correlated logging, and Devtools graph introspection for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

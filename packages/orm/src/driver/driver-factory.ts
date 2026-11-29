@@ -8,6 +8,7 @@ import type {
 import { BunSqlOrmDriver } from "./bun-sql.driver";
 import { D1OrmDriver } from "./d1.driver";
 import { OrmDriverRegistry } from "./driver.interface";
+import { HttpSqlOrmDriver } from "./http-sql.driver";
 import { LibSqlOrmDriver } from "./libsql.driver";
 import { MongoOrmDriver } from "./mongodb.driver";
 import { ReplicatedOrmDriver } from "./replicated.driver";
@@ -81,7 +82,26 @@ function createSingleDriver(options: OrmDataSourceOptions): OrmDriverLike {
     case "postgres":
     case "cockroachdb":
     case "mysql":
-    case "mariadb":
+    case "mariadb": {
+      if (options.httpSql) {
+        const url = options.url ?? options.database;
+        if (!url) {
+          throw new Error(
+            "HttpSqlOrmDriver (`httpSql: true`) requires `url` (e.g. Neon connection string or HTTP SQL endpoint).",
+          );
+        }
+        return new HttpSqlOrmDriver({
+          url,
+          format: options.httpSqlFormat,
+          dialect:
+            dialect === "mysql" || dialect === "mariadb" ? "mysql" : "postgres",
+          authToken: options.authToken,
+          headers: options.headers,
+          logging: options.logging,
+          dataSourceName: options.name ?? "default",
+        });
+      }
+      const isServerlessPool = options.serverless === true;
       return new BunSqlOrmDriver({
         dialect,
         url: options.url,
@@ -98,11 +118,13 @@ function createSingleDriver(options: OrmDataSourceOptions): OrmDriverLike {
         socketPath: options.socketPath,
         path: options.path,
         poolSize: options.poolSize,
-        max: options.max,
-        idleTimeout: options.idleTimeout,
+        max:
+          options.max ??
+          (isServerlessPool && options.poolSize === undefined ? 1 : undefined),
+        idleTimeout: options.idleTimeout ?? (isServerlessPool ? 5 : undefined),
         connectionTimeout: options.connectionTimeout,
         connectTimeoutMS: options.connectTimeoutMS,
-        maxLifetime: options.maxLifetime,
+        maxLifetime: options.maxLifetime ?? (isServerlessPool ? 60 : undefined),
         bigint: options.bigint,
         prepare: options.prepare,
         allowPublicKeyRetrieval: options.allowPublicKeyRetrieval,
@@ -113,6 +135,7 @@ function createSingleDriver(options: OrmDataSourceOptions): OrmDriverLike {
         logging: options.logging,
         dataSourceName: options.name ?? "default",
       });
+    }
 
     case "libsql": {
       const url = options.url ?? options.database;

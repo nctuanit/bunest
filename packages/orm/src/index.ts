@@ -269,8 +269,13 @@ export {
 } from "./driver/libsql.driver";
 export {
   D1OrmDriver,
+  type D1BindingInput,
   type D1OrmDriverOptions,
 } from "./driver/d1.driver";
+export {
+  HttpSqlOrmDriver,
+  type HttpSqlOrmDriverOptions,
+} from "./driver/http-sql.driver";
 export {
   MONGO_OP_MSG,
   ObjectId,

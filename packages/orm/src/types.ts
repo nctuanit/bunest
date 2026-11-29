@@ -694,12 +694,27 @@ export interface OrmDataSourceOptions extends OrmConnectionCredentials {
   readonly onconnect?: (err: Error | null) => void;
   readonly onclose?: (err: Error | null) => void;
   /**
-   * Cloudflare D1 options (REST API via Bun `fetch` OR direct binding).
+   * Cloudflare D1 options (REST API via Web `fetch`, direct binding `env.DB`,
+   * dynamic binding name `"DB"`, or resolver thunk `() => getServerlessEnv().DB`).
    */
   readonly accountId?: string;
   readonly databaseId?: string;
   readonly apiToken?: string;
-  readonly d1Binding?: CloudflareD1DatabaseLike;
+  readonly d1Binding?:
+    | CloudflareD1DatabaseLike
+    | string
+    | (() => CloudflareD1DatabaseLike);
+  /**
+   * Enable serverless-tuned connection pooling defaults (`max: 1`, `idleTimeout: 5`,
+   * `maxLifetime: 60`) for TCP drivers (`postgres`, `mysql`, `mariadb`, `cockroachdb`).
+   */
+  readonly serverless?: boolean;
+  /**
+   * Use zero-dependency SQL-over-HTTP (`HttpSqlOrmDriver`, e.g. Neon Serverless HTTP)
+   * instead of persistent TCP sockets for Postgres/MySQL in Edge/Serverless runtimes.
+   */
+  readonly httpSql?: boolean;
+  readonly httpSqlFormat?: "neon" | "generic";
   /**
    * Custom HTTP headers for HTTP-based drivers (`libsql`/`turso`, `d1`, custom).
    */

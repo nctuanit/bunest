@@ -47,11 +47,15 @@ import { runTypegenCommand } from "./commands/typegen";
 import { upgradeProject } from "./commands/upgrade";
 import { runVerifyCommand } from "./commands/verify";
 import { parseCliArgs } from "./parser";
+import { isServerlessBuildPreset } from "./commands/serverless-build";
+import { normalizeDisallowCodeGenInput } from "./utils/hardening.util";
 import type {
   CliFlagValue,
   CliIO,
   CliResult,
+  DisallowCodeGenMode,
   ProjectPreset,
+  ServerlessBuildPreset,
 } from "./types";
 import { CLI_VERSION } from "./version";
 
@@ -63,7 +67,8 @@ Usage:
 Commands:
   new <project-name>                Scaffold a new Bunest application
     --dir <path>                    Target directory (defaults to <project-name>)
-    --preset <default|rest-sqlite>  Starter preset (default: default)
+    --preset <default|rest-sqlite|serverless> Starter preset (default: default)
+    --platform <cloudflare|aws-lambda|vercel|deno-deploy|container> Serverless platform (with --preset serverless)
     --strict / --no-strict          Enable strict TypeScript compiler options (default: true)
     -g, --skip-git                  Skip initializing a git repository
     --package-manager <pm>          Package manager: bun|npm|yarn|pnpm (default: bun)
@@ -99,6 +104,8 @@ Commands:
     --no-typegen                    Disable automatic global typegen in watch mode
     --typegen-dir <dir>             Output directory for generated types (default: .bunest/types)
     --silent                        Suppress CLI banner output
+    --hardened / --no-hardened      Run with Bun --disallow-code-generation-from-strings (opt-in)
+    --disallow-code-gen [mode]      Explicit policy: standard | strict (alias: --disallow-code-generation-from-strings)
     -e, --exec <binary>             Custom runtime executable
 
   dev                               Run development server ("bun --watch") with live global typegen
@@ -208,11 +215,19 @@ Commands:
     --outdir <dir>                  Output directory (default: dist)
     -c, --config <path>             Path to bunest.json / nest-cli.json
     --target <bun|browser|node>     Build target (default: bun)
-    --minify                        Minify output bundle
+    --preset <aws-lambda|vercel|cloudflare|deno-deploy|container> Serverless build preset
+    --arch <arm64|x64>              Target CPU arch for --preset aws-lambda binary mode
+    --lambda-mode <binary|layer>    AWS Lambda packaging mode (compiled bootstrap vs ESM layer)
+    --streaming                     Enable AWS Lambda RESPONSE_STREAM invoke mode
+    --minify / --no-minify          Minify output bundle (defaults to true for serverless --preset)
+    --slim-reflect / --full-reflect Use slim Edge reflect-shim on Edge presets (default: slim on Edge)
+    --max-bundle-size <kb>          Fail serverless build if gzipped bundle exceeds <kb> KB
     --sourcemap [mode]              Emit sourcemap (linked|inline|external|none)
     --deleteOutDir                  Remove output directory before building
     --compile                       Compile standalone native executable
     --bytecode                      Emit bytecode snapshot for faster cold start (with --compile)
+    --hardened / --no-hardened      Bake --disallow-code-generation-from-strings=strict into binaries & containers
+    --disallow-code-gen [mode]      Explicit policy: standard | strict (alias: --disallow-code-generation-from-strings)
     --archive [path]                Pack build output into a .tar.gz archive via Bun.Archive
     -w, --watch                     Rebuild on file changes
     --silent                        Suppress build output logs
@@ -229,8 +244,14 @@ Commands:
 
   deploy                            Build/compile or execute deploy hook
     -c, --config <path>             Path to bunest.json / nest-cli.json
+    --target <aws-lambda|vercel|cloudflare|deno-deploy|container> Serverless platform deploy target
+    --arch <arm64|x64>              Target CPU arch for aws-lambda binary mode
+    --lambda-mode <binary|layer>    AWS Lambda packaging mode
+    --streaming                     Enable AWS Lambda RESPONSE_STREAM invoke mode
     --compile                       Compile standalone native executable
     --bytecode                      Emit bytecode snapshot for faster cold start
+    --hardened / --no-hardened      Enable hardened --disallow-code-generation-from-strings=strict build/deploy
+    --disallow-code-gen [mode]      Explicit policy: standard | strict (alias: --disallow-code-generation-from-strings)
     --archive [path]                Pack deploy build output into a .tar.gz archive via Bun.Archive
     -d, --dry-run                   Preview deploy steps without executing
 
@@ -355,6 +376,28 @@ function getBoolFlag(
   return typeof val === "boolean" ? val : undefined;
 }
 
+function parseHardeningFlags(flags: Readonly<Record<string, CliFlagValue>>): {
+  readonly hardened?: boolean;
+  readonly disallowCodeGen?: DisallowCodeGenMode;
+} {
+  const noHardened = getBoolFlag(flags, "no-hardened");
+  const hardenedFlag = getBoolFlag(flags, "hardened");
+  let hardened: boolean | undefined;
+  if (noHardened === true) {
+    hardened = false;
+  } else if (hardenedFlag !== undefined) {
+    hardened = hardenedFlag;
+  }
+
+  const rawDisallow =
+    flags["disallow-code-gen"] ?? flags["disallow-code-generation-from-strings"];
+  const disallowCodeGen = normalizeDisallowCodeGenInput(
+    rawDisallow,
+    "--disallow-code-gen",
+  );
+  return { hardened, disallowCodeGen };
+}
+
 function parseOptionalPort(rawPort: string | undefined): number | undefined {
   if (rawPort === undefined) return undefined;
   if (!/^\d+$/.test(rawPort)) {
@@ -425,14 +468,23 @@ export async function runCli(
         if (
           rawPreset !== undefined &&
           rawPreset !== "default" &&
-          rawPreset !== "rest-sqlite"
+          rawPreset !== "rest-sqlite" &&
+          rawPreset !== "serverless"
         ) {
           io.stderr(
-            `Invalid --preset "${rawPreset}". Expected one of: default, rest-sqlite.`,
+            `Invalid --preset "${rawPreset}". Expected one of: default, rest-sqlite, serverless.`,
           );
           return { exitCode: 1 };
         }
         const preset: ProjectPreset | undefined = rawPreset;
+        const rawPlatform = getStringFlag(flags, "platform");
+        if (rawPlatform !== undefined && !isServerlessBuildPreset(rawPlatform)) {
+          io.stderr(
+            `Invalid --platform "${rawPlatform}". Expected one of: aws-lambda, vercel, cloudflare, deno-deploy, container.`,
+          );
+          return { exitCode: 1 };
+        }
+        const platform: ServerlessBuildPreset | undefined = rawPlatform;
         const strictFlag = getBoolFlag(flags, "strict");
         const noStrictFlag = getBoolFlag(flags, "no-strict");
         const strict = noStrictFlag === true ? false : (strictFlag ?? true);
@@ -443,6 +495,7 @@ export async function runCli(
             dir: getStringFlag(flags, "dir") ?? getStringFlag(flags, "directory"),
             cwd: io.cwd,
             preset,
+            platform,
             strict,
             skipGit: getBoolFlag(flags, "skip-git"),
             packageManager: getStringFlag(flags, "package-manager"),
@@ -567,6 +620,7 @@ export async function runCli(
         const noTypegen = getBoolFlag(flags, "no-typegen");
         const typegenFlag = getBoolFlag(flags, "typegen");
         const typegen = noTypegen === true ? false : typegenFlag;
+        const { hardened, disallowCodeGen } = parseHardeningFlags(flags);
         const result = await runStartCommand(
           {
             entry: getStringFlag(flags, "entry"),
@@ -585,6 +639,8 @@ export async function runCli(
             port: parseOptionalPort(getStringFlag(flags, "port")),
             typegen,
             typegenOutDir: getStringFlag(flags, "typegen-dir"),
+            hardened,
+            disallowCodeGen,
             cwd: io.cwd,
           },
           io,
@@ -1023,12 +1079,58 @@ export async function runCli(
       case "build": {
         const target = getStringFlag(flags, "target") as
           "bun" | "browser" | "node" | undefined;
+        const rawBuildPreset = getStringFlag(flags, "preset");
+        if (
+          rawBuildPreset !== undefined &&
+          !isServerlessBuildPreset(rawBuildPreset)
+        ) {
+          io.stderr(
+            `Invalid --preset "${rawBuildPreset}". Expected one of: aws-lambda, vercel, cloudflare, deno-deploy, container.`,
+          );
+          return { exitCode: 1 };
+        }
+        const rawArch = getStringFlag(flags, "arch");
+        if (rawArch !== undefined && rawArch !== "x64" && rawArch !== "arm64") {
+          io.stderr(`Invalid --arch "${rawArch}". Expected one of: arm64, x64.`);
+          return { exitCode: 1 };
+        }
+        const rawLambdaMode = getStringFlag(flags, "lambda-mode");
+        if (
+          rawLambdaMode !== undefined &&
+          rawLambdaMode !== "binary" &&
+          rawLambdaMode !== "layer"
+        ) {
+          io.stderr(
+            `Invalid --lambda-mode "${rawLambdaMode}". Expected one of: binary, layer.`,
+          );
+          return { exitCode: 1 };
+        }
         const rawSourcemap = flags.sourcemap;
         const sourcemap =
           rawSourcemap === undefined
             ? undefined
             : (rawSourcemap as
                 "none" | "linked" | "inline" | "external" | boolean);
+        const { hardened, disallowCodeGen } = parseHardeningFlags(flags);
+        const noMinify = getBoolFlag(flags, "no-minify");
+        const minifyFlag = getBoolFlag(flags, "minify");
+        const minify = noMinify === true ? false : minifyFlag;
+        const fullReflect = getBoolFlag(flags, "full-reflect");
+        const slimReflectFlag = getBoolFlag(flags, "slim-reflect");
+        const slimReflectShim =
+          fullReflect === true ? false : slimReflectFlag;
+        const rawMaxBundleSize = getStringFlag(flags, "max-bundle-size");
+        let maxBundleSizeKb: number | undefined;
+        if (rawMaxBundleSize !== undefined) {
+          const parsedMaxKb = Number(rawMaxBundleSize);
+          if (!Number.isFinite(parsedMaxKb) || parsedMaxKb <= 0) {
+            io.stderr(
+              `Invalid --max-bundle-size value "${rawMaxBundleSize}". Expected a positive number (in KB, gzipped).`,
+            );
+            return { exitCode: 1 };
+          }
+          maxBundleSizeKb = parsedMaxKb;
+        }
 
         const result = await buildProject(
           {
@@ -1041,7 +1143,15 @@ export async function runCli(
             path: getStringFlag(flags, "path"),
             cwd: io.cwd,
             target,
-            minify: getBoolFlag(flags, "minify") ?? false,
+            preset: rawBuildPreset,
+            arch: rawArch,
+            lambdaMode: rawLambdaMode,
+            streaming: getBoolFlag(flags, "streaming"),
+            hardened,
+            disallowCodeGen,
+            minify,
+            slimReflectShim,
+            maxBundleSizeKb,
             sourcemap,
             watch: getBoolFlag(flags, "watch") ?? false,
             watchAssets: getBoolFlag(flags, "watchAssets") ?? false,
@@ -1103,12 +1213,45 @@ export async function runCli(
       }
 
       case "deploy": {
+        const rawDeployTarget = getStringFlag(flags, "target");
+        if (
+          rawDeployTarget !== undefined &&
+          !isServerlessBuildPreset(rawDeployTarget)
+        ) {
+          io.stderr(
+            `Invalid --target "${rawDeployTarget}". Expected one of: aws-lambda, vercel, cloudflare, deno-deploy, container.`,
+          );
+          return { exitCode: 1 };
+        }
+        const rawArch = getStringFlag(flags, "arch");
+        if (rawArch !== undefined && rawArch !== "x64" && rawArch !== "arm64") {
+          io.stderr(`Invalid --arch "${rawArch}". Expected one of: arm64, x64.`);
+          return { exitCode: 1 };
+        }
+        const rawLambdaMode = getStringFlag(flags, "lambda-mode");
+        if (
+          rawLambdaMode !== undefined &&
+          rawLambdaMode !== "binary" &&
+          rawLambdaMode !== "layer"
+        ) {
+          io.stderr(
+            `Invalid --lambda-mode "${rawLambdaMode}". Expected one of: binary, layer.`,
+          );
+          return { exitCode: 1 };
+        }
+        const { hardened, disallowCodeGen } = parseHardeningFlags(flags);
         const result = await deployProject(
           {
             entry: getStringFlag(flags, "entry"),
             entryFile: getStringFlag(flags, "entryFile"),
             outdir: getStringFlag(flags, "outdir"),
             config: getStringFlag(flags, "config"),
+            target: rawDeployTarget,
+            arch: rawArch,
+            lambdaMode: rawLambdaMode,
+            streaming: getBoolFlag(flags, "streaming"),
+            hardened,
+            disallowCodeGen,
             compile: getBoolFlag(flags, "compile"),
             bytecode: getBoolFlag(flags, "bytecode") ?? false,
             archive:

@@ -4,6 +4,7 @@
   "description": "Testing module builder, DI/enhancer overrides, in-memory HTTP test client, and mock fixtures for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

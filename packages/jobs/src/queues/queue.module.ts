@@ -1,5 +1,4 @@
 import {
-  ClsService,
   ContextIdFactory,
   DiscoveryService,
   Inject,
@@ -9,14 +8,20 @@ import {
   Optional,
   REQUEST,
   Scope,
+  type ClsServiceLike,
   type DynamicModule,
   type InstanceWrapper,
   type ModuleExport,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
+  type OnModuleInit,
   type Provider,
 } from "@bunest/core";
-import { isFunction, isObject } from "@bunest/core/common";
+import {
+  isFunction,
+  isObject,
+  isServerlessEnvironment,
+} from "@bunest/core/common";
 import { MemoryQueueDriver } from "./drivers/memory.driver";
 import { QueueEvents, QueueEventsHost } from "./hosts/queue-events-host.class";
 import { WorkerHost } from "./hosts/worker-host.class";
@@ -91,6 +96,46 @@ function getAllLoadedWrappers(
     }
   }
   return wrappers;
+}
+
+function isClsServiceLikeInstance(
+  value: unknown,
+  token?: unknown,
+): value is ClsServiceLike {
+  if (!isObject(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.isActive !== "function" ||
+    typeof candidate.get !== "function" ||
+    typeof candidate.run !== "function"
+  ) {
+    return false;
+  }
+  if (
+    typeof candidate.getId === "function" &&
+    typeof candidate.set === "function" &&
+    typeof candidate.runWith === "function" &&
+    typeof candidate.runChild === "function"
+  ) {
+    return true;
+  }
+  return typeof token === "function" && token.name === "ClsService";
+}
+
+function discoverClsService(
+  discoveryService: DiscoveryService | undefined,
+): ClsServiceLike | undefined {
+  if (!discoveryService) {
+    return undefined;
+  }
+  for (const wrapper of discoveryService.getProviders()) {
+    if (isClsServiceLikeInstance(wrapper.instance, wrapper.token)) {
+      return wrapper.instance;
+    }
+  }
+  return undefined;
 }
 
 function resolveWrapperMetatype(
@@ -283,6 +328,46 @@ export class QueueRegistry {
     this.queues.clear();
     this.flowProducers.clear();
   }
+
+  /**
+   * Dispatches a batch of serverless queue messages (AWS SQS / Cloudflare Queues)
+   * directly to the matching registered `Queue` processor handlers and returns
+   * succeeded IDs + per-message failures for partial batch ack/retry (ADR-021).
+   */
+  async dispatchServerlessBatch(
+    queueName: string,
+    messages: readonly {
+      readonly id: string;
+      readonly body: unknown;
+      readonly queue?: string;
+      readonly name?: string;
+      readonly attributes?: Readonly<Record<string, unknown>>;
+      readonly attempts?: number;
+      readonly timestamp?: number;
+    }[],
+  ): Promise<{
+    readonly succeededIds: readonly string[];
+    readonly failedItems: readonly { readonly id: string; readonly error: unknown }[];
+  }> {
+    const queue = this.queues.get(queueName);
+    if (!queue) {
+      throw new Error(
+        `No Queue named "${queueName}" is registered in QueueRegistry. Register it with QueueModule.registerQueue({ name: "${queueName}" }).`,
+      );
+    }
+
+    const succeededIds: string[] = [];
+    const failedItems: Array<{ readonly id: string; readonly error: unknown }> = [];
+    for (const msg of messages) {
+      try {
+        await queue.dispatchServerlessJob(msg);
+        succeededIds.push(msg.id);
+      } catch (error) {
+        failedItems.push({ id: msg.id, error });
+      }
+    }
+    return { succeededIds, failedItems };
+  }
 }
 
 /**
@@ -291,7 +376,9 @@ export class QueueRegistry {
  * all loaded modules on `onApplicationBootstrap` and drains queues on `onModuleDestroy`.
  */
 @Injectable()
-export class QueueExplorer implements OnApplicationBootstrap, OnModuleDestroy {
+export class QueueExplorer
+  implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly attachedUnbinders: Array<() => void> = [];
   private readonly queueEventsInstances: QueueEvents[] = [];
   private readonly sandboxedPools: WorkerPool[] = [];
@@ -304,7 +391,12 @@ export class QueueExplorer implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly processorDecoratorService?: ProcessorDecoratorService,
   ) {}
 
+  onModuleInit(): void {
+    this.attachDiscoveredClsService();
+  }
+
   onApplicationBootstrap(): void {
+    this.attachDiscoveredClsService();
     const wrappers = getAllLoadedWrappers(this.discoveryService);
     const decorate = <TData = any, TResult = any>(
       fn: JobHandler<TData, TResult>,
@@ -331,6 +423,18 @@ export class QueueExplorer implements OnApplicationBootstrap, OnModuleDestroy {
       );
       if (listenerMeta) {
         this.bindQueueEventsListener(wrapper, ctor, listenerMeta);
+      }
+    }
+  }
+
+  private attachDiscoveredClsService(): void {
+    const clsService = discoverClsService(this.discoveryService);
+    if (!clsService) {
+      return;
+    }
+    for (const queue of this.registry.getAll()) {
+      if (!queue.hasClsService()) {
+        queue.setClsService(clsService);
       }
     }
   }
@@ -733,13 +837,21 @@ export class QueueModule {
           rootDriver?: QueueDriver,
           rootOptions?: QueueModuleOptions,
           registry?: QueueRegistry,
-          clsService?: ClsService,
+          discoveryService?: DiscoveryService,
         ) => {
+          const isPassive =
+            config.passive !== undefined
+              ? config.passive
+              : rootOptions?.mode === "serverless" ||
+                (rootOptions?.mode === "auto" && isServerlessEnvironment());
           const queue = new Queue({
             ...config,
+            passive: isPassive,
             driver: config.driver ?? rootDriver ?? new MemoryQueueDriver(),
             clsService:
-              config.clsService ?? rootOptions?.clsService ?? clsService,
+              config.clsService ??
+              rootOptions?.clsService ??
+              discoverClsService(discoveryService),
             clsKeys: config.clsKeys ?? rootOptions?.clsKeys,
             defaultJobOptions: {
               ...rootOptions?.defaultJobOptions,
@@ -755,7 +867,7 @@ export class QueueModule {
           { token: QUEUE_DRIVER, optional: true },
           { token: QUEUE_MODULE_OPTIONS, optional: true },
           { token: QUEUE_REGISTRY, optional: true },
-          { token: ClsService, optional: true },
+          { token: DiscoveryService, optional: true },
         ],
       });
       exportsList.push(token);
@@ -823,7 +935,7 @@ export class QueueModule {
           rootDriver?: QueueDriver,
           rootOptions?: QueueModuleOptions,
           registry?: QueueRegistry,
-          clsService?: ClsService,
+          discoveryService?: DiscoveryService,
         ) => {
           const queue = new Queue({
             ...resolvedConfig,
@@ -833,7 +945,7 @@ export class QueueModule {
             clsService:
               resolvedConfig?.clsService ??
               rootOptions?.clsService ??
-              clsService,
+              discoverClsService(discoveryService),
             clsKeys: resolvedConfig?.clsKeys ?? rootOptions?.clsKeys,
             defaultJobOptions: {
               ...rootOptions?.defaultJobOptions,
@@ -851,7 +963,7 @@ export class QueueModule {
           { token: QUEUE_DRIVER, optional: true },
           { token: QUEUE_MODULE_OPTIONS, optional: true },
           { token: QUEUE_REGISTRY, optional: true },
-          { token: ClsService, optional: true },
+          { token: DiscoveryService, optional: true },
         ],
       });
       exportsList.push(token);

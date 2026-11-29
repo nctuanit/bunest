@@ -126,7 +126,7 @@ describe("bunest new, bunest build, and bunest dev", () => {
     expect(mainSrc).toContain("Bun.env.PORT ?? 3000");
 
     const specSrc = await Bun.file(join(projectDir, "test/app.spec.ts")).text();
-    expect(specSrc).toContain('import { ValidationPipe } from "@bunest/validation"');
+    expect(specSrc).toContain('import { ValidationPipe } from "@bunest/core"');
 
     expect(await fileExists(join(projectDir, "bunfig.toml"))).toBe(true);
     expect(await fileExists(join(projectDir, "preload.ts"))).toBe(true);

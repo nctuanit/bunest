@@ -1,3 +1,9 @@
+import {
+  runtimeConcatBytes,
+  runtimeStreamToBytes,
+  runtimeStreamToJson,
+  runtimeStreamToText,
+} from "../runtime/runtime-compat";
 import { not } from "./predicate.util";
 import { isInteger } from "./type-guards.util";
 
@@ -109,36 +115,31 @@ export async function* takeAsync<T>(
 export function streamToBytes(
   stream: ReadableStream,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return Promise.resolve(Bun.readableStreamToBytes(stream));
+  return runtimeStreamToBytes(stream);
 }
 
 /**
- * Consumes a Web `ReadableStream` into a UTF-8 string via Bun's native `Bun.readableStreamToText()`.
+ * Consumes a Web `ReadableStream` into a UTF-8 string via Bun's native `Bun.readableStreamToText()` (or Web `Response`).
  */
 export function streamToText(stream: ReadableStream): Promise<string> {
-  return Promise.resolve(Bun.readableStreamToText(stream));
+  return runtimeStreamToText(stream);
 }
 
 /**
- * Consumes and parses a JSON Web `ReadableStream` via Bun's native `Bun.readableStreamToJSON()`.
+ * Consumes and parses a JSON Web `ReadableStream` via Bun's native `Bun.readableStreamToJSON()` (or Web `Response`).
  */
 export function streamToJson<T = unknown>(stream: ReadableStream): Promise<T> {
-  return Promise.resolve(Bun.readableStreamToJSON(stream)) as Promise<T>;
+  return runtimeStreamToJson<T>(stream);
 }
 
 /**
  * Concatenates multiple `Uint8Array` / `ArrayBuffer` chunks in a single native allocation
- * via `Bun.concatArrayBuffers()`.
+ * via `Bun.concatArrayBuffers()` (or pure `Uint8Array` copy on Edge runtimes).
  */
 export function concatBytes(
   chunks: readonly (Uint8Array | ArrayBuffer)[],
 ): Uint8Array {
-  if (chunks.length === 0) {
-    return new Uint8Array(0);
-  }
-  return new Uint8Array(
-    Bun.concatArrayBuffers(chunks as (Uint8Array | ArrayBuffer)[]),
-  );
+  return runtimeConcatBytes(chunks);
 }
 
 /**

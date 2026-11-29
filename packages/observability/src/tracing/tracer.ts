@@ -2,7 +2,10 @@ import {
   Inject,
   Injectable,
   Optional,
+  registerServerlessFlushHook,
+  type OnInvocationEnd,
   type OnModuleDestroy,
+  type ServerlessExecutionContext,
 } from "@bunest/core";
 import {
   Span,
@@ -42,10 +45,11 @@ export interface StartSpanOptions {
  * active W3C SpanContext through `TraceContextStorage`.
  */
 @Injectable()
-export class Tracer implements OnModuleDestroy {
+export class Tracer implements OnModuleDestroy, OnInvocationEnd {
   private readonly exporters: SpanExporter[];
   private readonly resource: Readonly<Record<string, SpanAttributeValue>>;
   private readonly sampler?: TracerOptions["sampler"];
+  private readonly unregisterFlushHook: () => void;
 
   constructor(
     @Optional()
@@ -68,6 +72,10 @@ export class Tracer implements OnModuleDestroy {
         : {}),
       ...(options.resourceAttributes ?? {}),
     };
+    this.unregisterFlushHook = registerServerlessFlushHook(
+      () => this.flush(),
+      this,
+    );
   }
 
   addExporter(exporter: SpanExporter): void {
@@ -166,7 +174,12 @@ export class Tracer implements OnModuleDestroy {
     );
   }
 
+  async onInvocationEnd(_ctx: ServerlessExecutionContext): Promise<void> {
+    await this.flush();
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.unregisterFlushHook();
     await Promise.all(
       this.exporters.map((exp) => Promise.resolve(exp.shutdown?.())),
     );

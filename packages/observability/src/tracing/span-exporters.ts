@@ -1,3 +1,4 @@
+import { isServerlessEnvironment } from "@bunest/core/common";
 import {
   spanDataToOtlp,
   toOtlpAttributes,
@@ -89,6 +90,11 @@ export interface OtlpHttpSpanExporterOptions {
   scopeVersion?: string;
   fetchImpl?: typeof fetch;
   onError?: (error: unknown) => void;
+  /**
+   * When `true` (or `"auto"` in a serverless/edge runtime), disables the
+   * background `setInterval` timer and relies on end-of-invocation `flush()`.
+   */
+  serverless?: boolean | "auto";
 }
 
 /**
@@ -120,7 +126,10 @@ export class OtlpHttpSpanExporter implements SpanExporter {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.onError = options.onError;
 
-    const flushIntervalMs = options.flushIntervalMs ?? 5_000;
+    const disableTimer =
+      options.serverless === true ||
+      (options.serverless === "auto" && isServerlessEnvironment());
+    const flushIntervalMs = disableTimer ? 0 : (options.flushIntervalMs ?? 5_000);
     if (flushIntervalMs > 0) {
       this.flushTimer = setInterval(() => {
         void this.flush();

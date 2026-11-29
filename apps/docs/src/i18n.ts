@@ -505,6 +505,11 @@ export const VI_PAGE_META: Record<
     description:
       "Multi-stage Dockerfile, single binary bun build --compile, graceful shutdown, health probes và checklist production.",
   },
+  "recipes/serverless": {
+    title: "Triển khai Serverless & Edge",
+    description:
+      "Triển khai Bunest trên Cloudflare Workers, AWS Lambda (binary/layer/streaming/SQS), Vercel Bun 1.x, Deno Deploy và container scale-to-zero qua @bunest/core/serverless.",
+  },
   "recipes/repl": {
     title: "REPL tương tác",
     description:

@@ -1,6 +1,8 @@
 import {
   DecoratorRegistry,
   Injectable,
+  isBunRuntime,
+  webCompressBytes,
   type BunestMiddleware,
   type MiddlewareFunction,
   type NextFunction,
@@ -131,6 +133,12 @@ function compressBytes(
   level?: number,
   asyncThreshold = 16 * 1024,
 ): Uint8Array | Promise<Uint8Array> {
+  if (!isBunRuntime()) {
+    if (encoding === "zstd") {
+      return webCompressBytes(data, "gzip");
+    }
+    return webCompressBytes(data, encoding);
+  }
   if (encoding === "zstd") {
     if (data.byteLength >= asyncThreshold) {
       return level !== undefined
@@ -178,8 +186,11 @@ export function createCompressionMiddleware(
 ): MiddlewareFunction {
   const threshold = options.threshold ?? 1024;
   const asyncThreshold = options.asyncThreshold ?? 16 * 1024;
-  const encodings: readonly SupportedCompressionEncoding[] =
+  const requestedEncodings: readonly SupportedCompressionEncoding[] =
     options.encodings ?? ["gzip", "deflate"];
+  const encodings: readonly SupportedCompressionEncoding[] = isBunRuntime()
+    ? requestedEncodings
+    : requestedEncodings.filter((enc) => enc !== "zstd");
   const level = options.level;
   const filter = options.filter;
 

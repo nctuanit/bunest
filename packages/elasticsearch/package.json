@@ -4,6 +4,7 @@
   "description": "NestJS v12-compatible Elasticsearch module and full native Bun fetch() REST client with zero external dependencies for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

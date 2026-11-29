@@ -417,6 +417,12 @@ export interface QueueConfig {
   readonly shutdownTimeoutMs?: number;
   readonly driver?: QueueDriver;
   readonly pollIntervalMs?: number;
+  /**
+   * When `true`, disables the background dequeue polling loop so jobs are
+   * dispatched synchronously/on-demand by serverless event adapters (AWS SQS,
+   * Cloudflare Queues) via `Queue.dispatchServerlessJob()` / `QueueRegistry.dispatchServerlessBatch()`.
+   */
+  readonly passive?: boolean;
 }
 
 export interface QueueModuleOptions {
@@ -426,6 +432,15 @@ export interface QueueModuleOptions {
   readonly clsService?: ClsServiceLike;
   readonly clsKeys?: readonly string[];
   readonly global?: boolean;
+  /**
+   * Execution mode for queues (ADR-021):
+   * - `"worker"` (default): starts background polling workers as usual.
+   * - `"serverless"`: registers `@Processor()` handlers passively without
+   *   background polling; dispatch batches via `QueueRegistry.dispatchServerlessBatch()`.
+   * - `"auto"`: automatically enables passive mode in serverless/edge environments.
+   * @default "worker"
+   */
+  readonly mode?: "worker" | "serverless" | "auto";
 }
 
 export interface QueueModuleOptionsFactory {

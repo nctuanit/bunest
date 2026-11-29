@@ -134,11 +134,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): void {
-    if (propertyKey !== undefined) {
-      Reflect.defineMetadata(key, value, target, propertyKey);
-    } else {
-      Reflect.defineMetadata(key, value, target);
-    }
+    Reflect.defineMetadata(key, value, target, propertyKey);
     MetadataRegistry.markMutated(target);
   }
 
@@ -147,10 +143,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): T | undefined {
-    if (propertyKey !== undefined) {
-      return Reflect.getMetadata(key, target, propertyKey) as T | undefined;
-    }
-    return Reflect.getMetadata(key, target) as T | undefined;
+    return Reflect.getMetadata(key, target, propertyKey) as T | undefined;
   }
 
   static getOwn<T = unknown>(
@@ -158,10 +151,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): T | undefined {
-    if (propertyKey !== undefined) {
-      return Reflect.getOwnMetadata(key, target, propertyKey) as T | undefined;
-    }
-    return Reflect.getOwnMetadata(key, target) as T | undefined;
+    return Reflect.getOwnMetadata(key, target, propertyKey) as T | undefined;
   }
 
   static has(
@@ -169,10 +159,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): boolean {
-    if (propertyKey !== undefined) {
-      return Reflect.hasMetadata(key, target, propertyKey);
-    }
-    return Reflect.hasMetadata(key, target);
+    return Reflect.hasMetadata(key, target, propertyKey);
   }
 
   static hasOwn(
@@ -180,10 +167,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): boolean {
-    if (propertyKey !== undefined) {
-      return Reflect.hasOwnMetadata(key, target, propertyKey);
-    }
-    return Reflect.hasOwnMetadata(key, target);
+    return Reflect.hasOwnMetadata(key, target, propertyKey);
   }
 
   static delete(
@@ -191,10 +175,7 @@ export class MetadataRegistry {
     target: object,
     propertyKey?: string | symbol,
   ): boolean {
-    const deleted =
-      propertyKey !== undefined
-        ? Reflect.deleteMetadata(key, target, propertyKey)
-        : Reflect.deleteMetadata(key, target);
+    const deleted = Reflect.deleteMetadata(key, target, propertyKey);
     if (deleted) {
       MetadataRegistry.markMutated(target);
     }
@@ -202,20 +183,14 @@ export class MetadataRegistry {
   }
 
   static getKeys(target: object, propertyKey?: string | symbol): MetadataKey[] {
-    if (propertyKey !== undefined) {
-      return Reflect.getMetadataKeys(target, propertyKey) as MetadataKey[];
-    }
-    return Reflect.getMetadataKeys(target) as MetadataKey[];
+    return Reflect.getMetadataKeys(target, propertyKey) as MetadataKey[];
   }
 
   static getOwnKeys(
     target: object,
     propertyKey?: string | symbol,
   ): MetadataKey[] {
-    if (propertyKey !== undefined) {
-      return Reflect.getOwnMetadataKeys(target, propertyKey) as MetadataKey[];
-    }
-    return Reflect.getOwnMetadataKeys(target) as MetadataKey[];
+    return Reflect.getOwnMetadataKeys(target, propertyKey) as MetadataKey[];
   }
 
   /**

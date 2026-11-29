@@ -34,6 +34,15 @@ export {
   type RedisCacheStoreOptions,
   type RedisClientLike,
 } from "./stores/redis-cache.store";
+export {
+  CloudflareKvCacheStore,
+  type CloudflareKvCacheStoreOptions,
+  type CloudflareKvNamespaceLike,
+} from "./stores/cloudflare-kv.store";
+export {
+  UpstashRedisCacheStore,
+  type UpstashRedisCacheStoreOptions,
+} from "./stores/upstash-redis.store";
 export { Cache } from "./cache.abstract";
 export { CacheService } from "./cache.service";
 export { CacheInterceptor } from "./cache.interceptor";

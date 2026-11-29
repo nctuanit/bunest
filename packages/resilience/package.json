@@ -4,6 +4,7 @@
   "description": "Resilience policies (retry, timeout, circuit breaker, bulkhead, fallback), leased distributed locks (@WithLock, leader election), and @Idempotent() deduplication for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

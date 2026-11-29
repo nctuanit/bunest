@@ -4,6 +4,7 @@
   "description": "Transactional email for Bunest: typed mail classes, auto-escaped HTML templates, and SMTP, Resend, Postmark, SendGrid, and Amazon SES transports",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

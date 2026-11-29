@@ -61,7 +61,7 @@ describe("publish-manifest", () => {
     }
 
     expect(totalSubpaths).toBeGreaterThanOrEqual(100);
-    expect(totalDtsSubpaths).toBe(81);
+    expect(totalDtsSubpaths).toBe(86);
   });
 
   it("falls back safely to original types path when pkgDir has no emitted .d.ts", async () => {

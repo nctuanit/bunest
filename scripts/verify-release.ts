@@ -1,4 +1,9 @@
 import {
+  getLineAndColumnAtPos,
+  lexTypeScript,
+} from "../packages/cli/src/ast/lexer";
+import { SyntaxKind } from "../packages/cli/src/ast/syntax-kind";
+import {
   dirname,
   ensureDir,
   existsSyncPath,
@@ -14,9 +19,12 @@ import { toDistDtsPath } from "./publish-manifest";
 interface PackageJson {
   name?: string;
   version?: string;
+  private?: boolean;
+  description?: string;
   license?: string;
   type?: string;
   engines?: Record<string, string>;
+  scripts?: Record<string, string>;
   repository?: { type?: string; url?: string; directory?: string } | string;
   homepage?: string;
   bugs?: { url?: string } | string;
@@ -248,6 +256,136 @@ function findCycles(graph: Map<string, string[]>): string[][] {
     dfs(node, []);
   }
   return cycles;
+}
+
+function findClassDeclarations(
+  source: string,
+): Array<{ name: string; line: number }> {
+  const { tokens, lineStarts } = lexTypeScript(source);
+  const found: Array<{ name: string; line: number }> = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    if (tok.kind !== SyntaxKind.ClassKeyword) continue;
+
+    const prev = i > 0 ? tokens[i - 1] : undefined;
+    if (
+      prev &&
+      (prev.kind === SyntaxKind.DotToken ||
+        prev.kind === SyntaxKind.QuestionDotToken ||
+        prev.kind === SyntaxKind.AsKeyword)
+    ) {
+      continue;
+    }
+
+    const next = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+    if (!next) continue;
+
+    const startsClass =
+      next.kind === SyntaxKind.Identifier ||
+      next.kind === SyntaxKind.ExtendsKeyword ||
+      next.kind === SyntaxKind.ImplementsKeyword ||
+      next.kind === SyntaxKind.OpenBraceToken;
+    if (!startsClass) continue;
+
+    const name =
+      next.kind === SyntaxKind.Identifier ? next.text : "<anonymous>";
+    const { line } = getLineAndColumnAtPos(lineStarts, tok.start);
+    found.push({ name, line });
+  }
+
+  return found;
+}
+
+async function verifyExamplesStandard(errors: string[]): Promise<string> {
+  if (!existsSyncPath(EXAMPLES_DIR)) {
+    return "0/0 (0 src files)";
+  }
+
+  const exampleDirs = readDirSyncNames(EXAMPLES_DIR)
+    .filter((name) => statSyncPath(join(EXAMPLES_DIR, name)).isDirectory())
+    .sort();
+
+  let compliantExamples = 0;
+  let totalExampleSrcFiles = 0;
+
+  for (const exName of exampleDirs) {
+    const exDir = join(EXAMPLES_DIR, exName);
+    const errorsBefore = errors.length;
+
+    if (!existsSyncPath(join(exDir, "README.md"))) {
+      errors.push(`examples/${exName}: missing README.md`);
+    }
+
+    const exPkgPath = join(exDir, "package.json");
+    if (!existsSyncPath(exPkgPath)) {
+      errors.push(`examples/${exName}: missing package.json`);
+    } else {
+      const exPkg = (await Bun.file(exPkgPath).json()) as PackageJson;
+      const expectedName = `@bunest/example-${exName}`;
+      if (exPkg.name !== expectedName) {
+        errors.push(
+          `examples/${exName}/package.json: expected name "${expectedName}", found ${JSON.stringify(exPkg.name)}`,
+        );
+      }
+      if (exPkg.private !== true) {
+        errors.push(
+          `examples/${exName}/package.json: expected private: true, found ${JSON.stringify(exPkg.private)}`,
+        );
+      }
+      if (exPkg.type !== "module") {
+        errors.push(
+          `examples/${exName}/package.json: expected type "module", found ${JSON.stringify(exPkg.type)}`,
+        );
+      }
+      if (
+        typeof exPkg.description !== "string" ||
+        exPkg.description.trim().length === 0
+      ) {
+        errors.push(
+          `examples/${exName}/package.json: missing non-empty "description"`,
+        );
+      }
+      if (
+        typeof exPkg.engines?.bun !== "string" ||
+        exPkg.engines.bun.trim().length === 0
+      ) {
+        errors.push(`examples/${exName}/package.json: missing "engines.bun"`);
+      }
+      if (
+        typeof exPkg.scripts?.typecheck !== "string" ||
+        (exPkg.scripts.typecheck !== "bun check" &&
+          exPkg.scripts.typecheck !== "bun run typegen && bun check")
+      ) {
+        errors.push(
+          `examples/${exName}/package.json: expected scripts.typecheck "bun check" or "bun run typegen && bun check", found ${JSON.stringify(exPkg.scripts?.typecheck)}`,
+        );
+      }
+    }
+
+    const exSrcDir = join(exDir, "src");
+    if (existsSyncPath(exSrcDir) && statSyncPath(exSrcDir).isDirectory()) {
+      const exSrcFiles = walkTsFiles(exSrcDir);
+      totalExampleSrcFiles += exSrcFiles.length;
+      for (const file of exSrcFiles) {
+        const source = await Bun.file(file).text();
+        const classes = findClassDeclarations(source);
+        if (classes.length > 1) {
+          const relPath = relative(REPO_ROOT, file).replace(/\\/g, "/");
+          const summary = classes.map((c) => `${c.name}@L${c.line}`).join(", ");
+          errors.push(
+            `${relPath}: declares ${classes.length} classes (${summary}) — examples/*/src files must declare at most 1 class`,
+          );
+        }
+      }
+    }
+
+    if (errors.length === errorsBefore) {
+      compliantExamples++;
+    }
+  }
+
+  return `${compliantExamples}/${exampleDirs.length} (${totalExampleSrcFiles} src files)`;
 }
 
 async function runCliSmokeTest(errors: string[]): Promise<string> {
@@ -777,6 +915,9 @@ async function main() {
     vscodeBundleStatus = `PASS (${sizeKb} KB)`;
   }
 
+  // 5d. Verify examples/* standardization (1 class/file in src/, package.json metadata, README.md)
+  const examplesStatus = await verifyExamplesStandard(errors);
+
   // 6. Clean-project CLI smoke test
   const cliSmokeStatus = await runCliSmokeTest(errors);
 
@@ -795,6 +936,7 @@ async function main() {
   console.log(`Runtime src cycles:        ${totalRuntimeCycles}`);
   console.log(`Type-only src cycles:      ${totalTypeOnlyCycles}`);
   console.log(`Cross-package DAG cycles:  ${pkgCycles.length}`);
+  console.log(`Examples standardized:     ${examplesStatus}`);
   console.log(`VS Code extension bundle:  ${vscodeBundleStatus}`);
   console.log(`CLI clean-project smoke:   ${cliSmokeStatus}`);
 

@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   HttpStatus,
-  StandardSchemaValidationPipe,
   type ArgumentMetadata,
   type ExecutionContext,
   type ParameterMetadata,
@@ -309,6 +308,10 @@ export function compileParameters(params: readonly ParameterMetadata[]): {
   return { compiled, argCount: maxIndex + 1 };
 }
 
+const STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL = Symbol.for(
+  "bunest:standard_schema_validation_pipe",
+);
+
 export function hasStandardSchemaValidationPipe(
   pipes: readonly PipeTransform[] | undefined,
 ): boolean {
@@ -316,7 +319,14 @@ export function hasStandardSchemaValidationPipe(
     return false;
   }
   for (let i = 0; i < pipes.length; i++) {
-    if (pipes[i] instanceof StandardSchemaValidationPipe) {
+    const pipe = pipes[i];
+    if (
+      pipe !== null &&
+      typeof pipe === "object" &&
+      (pipe as unknown as Record<PropertyKey, unknown>)[
+        STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL
+      ] === true
+    ) {
       return true;
     }
   }

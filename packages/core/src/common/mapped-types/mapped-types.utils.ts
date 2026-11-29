@@ -1,5 +1,6 @@
 import type { Type } from "../interfaces/type.interface";
 import { MetadataRegistry } from "../metadata/metadata-registry";
+import { classTransformerMappedTypeHook } from "../validation/mapped-types-transformer.hook";
 
 const SWAGGER_API_PROPERTIES_KEY = Symbol.for("bunest:swagger:api_properties");
 const MAPPED_TYPE_HOOKS_KEY = Symbol.for("bunest:mapped_types:hooks");
@@ -853,13 +854,16 @@ export function inheritDtoMetadata(
     }
   }
 
-  // 6. Invoke any custom registered metadata hooks
+  // 6. Invoke built-in class-transformer metadata cloning hook (idempotent via WeakSet)
+  //    and any custom registered metadata hooks
+  const hookContext = {
+    operation: options.operation,
+    source,
+    target,
+    propertyFilter: filter,
+  };
+  classTransformerMappedTypeHook(hookContext);
   for (const hook of getRegisteredHooks()) {
-    hook({
-      operation: options.operation,
-      source,
-      target,
-      propertyFilter: filter,
-    });
+    hook(hookContext);
   }
 }

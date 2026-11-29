@@ -49,6 +49,7 @@ This directory contains the authoritative architectural contracts for **Bunest**
 | [ADR-018](./ADR-018.md) | Customizable Magic Architecture: Unified `Bun.plugin`, Extensible Macros, Repository Scopes/Operators, AOP Phases/Pointcuts, Typegen & Diagnostic Plugins, Conditional `@AutoModule` | Accepted | 2026-11-23 |
 | [ADR-019](./ADR-019.md) | Native Bun Workers Integration (`@bunest/jobs/workers`, Zero `node:worker_threads`, Sandboxed Queues, AOP `@Offload`, CLI Bundling & `reusePort` Clustering) | Accepted | 2026-11-28 |
 | [ADR-020](./ADR-020.md) | Full Bun 1.4.5 Native Runtime API Alignment (`Bun.serve` Hot Paths, `Bun.Cookie`, Async Zstd, `Bun.JSONL`/`JSON5`, `Bun.Image`, `Bun.Archive`, `Bun.markdown`, `Bun.FetchSession`, `bun:jsc`, `Bun.secrets`, `Bun.udpSocket`) | Accepted | 2026-11-28 |
+| [ADR-021](./ADR-021.md) | Serverless & WinterTC Edge Runtime Architecture (`@bunest/core/serverless`, Tier-1 Bun Serverless + Tier-2 Edge Fallbacks, Ambient `env`/`waitUntil`, Passive Triggers & CLI Presets) | Accepted | 2026-11-29 |
 
 ---
 

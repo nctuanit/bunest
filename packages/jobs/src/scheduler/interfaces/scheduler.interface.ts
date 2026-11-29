@@ -222,6 +222,16 @@ export interface ScheduleModuleOptions {
    */
   global?: boolean;
   /**
+   * Execution mode for discovered schedules (ADR-021):
+   * - `"daemon"` (default): starts in-process cron/interval/timeout timers normally.
+   * - `"serverless"`: discovers & registers `@Cron()` handlers in `SchedulerRegistry`
+   *   without spawning background timers; invoke via `SchedulerRegistry.runCronJob()`
+   *   (wired automatically by Cloudflare `scheduled()`, AWS EventBridge, & Vercel Cron).
+   * - `"auto"`: automatically selects `"serverless"` when running in a serverless/edge runtime.
+   * @default "daemon"
+   */
+  mode?: "daemon" | "serverless" | "auto";
+  /**
    * Enables automatic discovery & registration of `@Cron()` handlers.
    * @default true
    */

@@ -47,6 +47,11 @@ const BOOLEAN_FLAGS = new Set([
   "body",
   "no-workers",
   "no-crons",
+  "streaming",
+  "hardened",
+  "no-hardened",
+  "slim-reflect",
+  "full-reflect",
 ]);
 
 const VALUE_FLAGS = new Set([
@@ -98,6 +103,10 @@ const VALUE_FLAGS = new Set([
   "time",
   "worker",
   "cron",
+  "platform",
+  "arch",
+  "lambda-mode",
+  "max-bundle-size",
 ]);
 
 const REPEATABLE_FLAGS = new Set(["env-file", "worker", "cron"]);
@@ -108,6 +117,8 @@ const OPTIONAL_VALUE_FLAGS = new Set([
   "format",
   "version",
   "archive",
+  "disallow-code-gen",
+  "disallow-code-generation-from-strings",
 ]);
 
 const DEFAULT_SHORT_FLAG_ALIASES: Readonly<Record<string, string>> = {

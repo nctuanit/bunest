@@ -67,11 +67,14 @@ export type DecoratorDiagnosticCode =
   | "BUNEST_DEC008"
   | "BUNEST_DEC009";
 
+export type EdgeDiagnosticCode = "BUNEST_EDGE001" | "BUNEST_EDGE002";
+
 export type BunestDiagnosticCode =
   | CoreDiagnosticCode
   | RepositoryDiagnostic["code"]
   | ClassMacroDiagnostic["code"]
   | DecoratorDiagnosticCode
+  | EdgeDiagnosticCode
   | "BUNEST_ARCH001"
   | "BUNEST_ARCH002"
   | (string & {});
@@ -136,6 +139,7 @@ const PRIMITIVE_OR_BUILTIN_TYPES = new Set([
   "OrmMigrationRunner",
   "HttpService",
   "ClientProxy",
+  "ServerlessContextService",
 ]);
 
 const WELL_KNOWN_DI_TOKENS = new Set([
@@ -198,6 +202,8 @@ const WELL_KNOWN_DI_TOKENS = new Set([
   "AUTH_SERVICE",
   "TRACER",
   "METRICS_REGISTRY",
+  "ServerlessContextService",
+  "SERVERLESS_CONTEXT",
   "DEVTOOLS_SERVICE",
   "HEALTH_CHECK_SERVICE",
 ]);
@@ -1905,6 +1911,140 @@ export function runDecoratorDiagnostics(
   return diagnostics;
 }
 
+const EDGE_INCOMPATIBLE_SYMBOLS: Readonly<
+  Record<string, { readonly reason: string; readonly suggestion: string }>
+> = {
+  LocalDisk: {
+    reason:
+      "`LocalDisk` writes to the local POSIX filesystem, which is unavailable in Edge isolates.",
+    suggestion:
+      "Use `CloudflareR2Disk` (Cloudflare R2) or `S3Disk` (S3-compatible HTTP object storage) instead.",
+  },
+  SqliteOrmDriver: {
+    reason:
+      "`SqliteOrmDriver` depends on local SQLite files / `bun:sqlite`, which are unavailable on Edge runtimes.",
+    suggestion:
+      "Use `D1OrmDriver` (Cloudflare D1) or `HttpSqlOrmDriver` (Neon / Turso / PlanetScale over fetch) instead.",
+  },
+  RedisQueueDriver: {
+    reason:
+      "`RedisQueueDriver` requires persistent TCP sockets and long-lived worker polling loops unavailable on Edge isolates.",
+    suggestion:
+      "Use Cloudflare Queues with `QueueModule.forRoot({ mode: 'serverless' })` and `createCloudflareHandler(AppModule)`.",
+  },
+  WorkerPoolModule: {
+    reason:
+      "`WorkerPoolModule` spawns OS worker threads (`new Worker()`), which are unsupported in Edge V8 isolates.",
+    suggestion:
+      "Offload background work to platform queues or `waitUntil()` inside `@bunest/core/serverless`.",
+  },
+};
+
+const EDGE_INCOMPATIBLE_BUN_CALLS: Readonly<
+  Record<string, { readonly reason: string; readonly suggestion: string }>
+> = {
+  serve: {
+    reason:
+      "`Bun.serve()` binds a raw TCP listener, which is unsupported on Edge V8 isolates.",
+    suggestion:
+      "Export a Web Fetch handler with `createCloudflareHandler(AppModule)` or `createEdgeHandler(AppModule)` from `@bunest/core/serverless`.",
+  },
+  spawn: {
+    reason:
+      "`Bun.spawn()` spawns OS subprocesses, which are unavailable in Edge V8 isolates.",
+    suggestion:
+      "Replace subprocess invocations with HTTP/fetch calls or move this workload to AWS Lambda / Container tier.",
+  },
+};
+
+/**
+ * Static Edge compatibility diagnostics (`BUNEST_EDGE001` & `BUNEST_EDGE002`)
+ * active when `serverlessPreset` targets a WinterTC Edge isolate (`cloudflare`
+ * or `deno-deploy`).
+ */
+export function runServerlessEdgeDiagnostics(
+  sourceFiles: readonly SourceFile[],
+  serverlessPreset?: string,
+): BunestDiagnostic[] {
+  if (serverlessPreset !== "cloudflare" && serverlessPreset !== "deno-deploy") {
+    return [];
+  }
+
+  const diagnostics: BunestDiagnostic[] = [];
+
+  for (const sf of sourceFiles) {
+    // 1. BUNEST_EDGE001 — Edge-incompatible imports (LocalDisk, SqliteOrmDriver, RedisQueueDriver, WorkerPoolModule)
+    const reportedLines = new Set<string>();
+    for (const imp of sf.getImportDeclarations()) {
+      for (const named of imp.getNamedImports()) {
+        const name = named.getName();
+        const rule = EDGE_INCOMPATIBLE_SYMBOLS[name];
+        if (!rule) continue;
+        const loc = nodeToLocation(named);
+        const key = `${loc.filePath}:${loc.line}:${name}`;
+        if (reportedLines.has(key)) continue;
+        reportedLines.add(key);
+        diagnostics.push({
+          code: "BUNEST_EDGE001",
+          severity: "warning",
+          message: `Edge preset "${serverlessPreset}" cannot use "${name}": ${rule.reason}`,
+          location: loc,
+          suggestion: rule.suggestion,
+        });
+      }
+    }
+
+    // 2. BUNEST_EDGE001 — Direct `Bun.serve(...)` / `Bun.spawn(...)` call expressions
+    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+      const expr = call.getExpression();
+      if (Node.isPropertyAccessExpression(expr)) {
+        const target = expr.getExpression();
+        const method = expr.getName();
+        if (
+          Node.isIdentifier(target) &&
+          target.getText() === "Bun" &&
+          Object.prototype.hasOwnProperty.call(
+            EDGE_INCOMPATIBLE_BUN_CALLS,
+            method,
+          )
+        ) {
+          const rule = EDGE_INCOMPATIBLE_BUN_CALLS[method]!;
+          diagnostics.push({
+            code: "BUNEST_EDGE001",
+            severity: "warning",
+            message: `Edge preset "${serverlessPreset}" cannot call "Bun.${method}()": ${rule.reason}`,
+            location: nodeToLocation(call),
+            suggestion: rule.suggestion,
+          });
+        }
+      }
+    }
+
+    // 3. BUNEST_EDGE002 — `@AutoModule({ scan: ... })` without static `manifest`
+    for (const cls of sf.getClasses()) {
+      for (const dec of cls.getDecorators()) {
+        if (dec.getName() !== "AutoModule") continue;
+        const args = dec.getArguments();
+        const firstArg = args[0];
+        if (!firstArg || !Node.isObjectLiteralExpression(firstArg)) continue;
+        const hasScan = Boolean(firstArg.getProperty("scan"));
+        const hasManifest = Boolean(firstArg.getProperty("manifest"));
+        if (hasScan && !hasManifest) {
+          diagnostics.push({
+            code: "BUNEST_EDGE002",
+            severity: "warning",
+            message: `@AutoModule({ scan }) on "${cls.getName() ?? "<anonymous>"}" uses filesystem glob scanning without a static \`manifest\`, which requires AOT expansion for Edge preset "${serverlessPreset}".`,
+            location: nodeToLocation(dec),
+            suggestion: `Build with \`bunest build --preset ${serverlessPreset}\` (AOT glob expansion) or pass an explicit \`manifest: [() => import("./...")]\` array.`,
+          });
+        }
+      }
+    }
+  }
+
+  return diagnostics;
+}
+
 export interface AnalyzeProjectDiagnosticsOptions {
   readonly sourceFiles: readonly SourceFile[];
   readonly scan: TypegenScanResult;
@@ -1915,6 +2055,11 @@ export interface AnalyzeProjectDiagnosticsOptions {
   readonly customRules?: readonly CustomDiagnosticRule[];
   readonly presetRules?: readonly string[];
   readonly bunestConfig?: BunestConfigLike;
+  /**
+   * Optional active serverless preset (e.g. `"cloudflare"`, `"deno-deploy"`)
+   * enabling Edge compatibility diagnostics (`BUNEST_EDGE001`–`BUNEST_EDGE002`).
+   */
+  readonly serverlessPreset?: string;
 }
 
 /**
@@ -1922,7 +2067,8 @@ export interface AnalyzeProjectDiagnosticsOptions {
  * - Core (`BUNEST001`–`BUNEST011`)
  * - Declarative Repositories (`BUNEST_REPO001`–`BUNEST_REPO007`)
  * - Class Macros (`BUNEST_MACRO001`–`BUNEST_MACRO005`)
- * - Decorator Semantics & Safety (`BUNEST_DEC001`–`BUNEST_DEC008`)
+ * - Decorator Semantics & Safety (`BUNEST_DEC001`–`BUNEST_DEC009`)
+ * - Serverless Edge Compatibility (`BUNEST_EDGE001`–`BUNEST_EDGE002`)
  * - Custom Architecture & Project Rules (`BUNEST_ARCH001`–`BUNEST_ARCH002`, user rules from `bunest.config.ts`)
  */
 export function runAllBunestDiagnostics(
@@ -1940,6 +2086,10 @@ export function runAllBunestDiagnostics(
   const decorators = runDecoratorDiagnostics(
     options.sourceFiles,
     options.repositories ?? [],
+  );
+  const edge = runServerlessEdgeDiagnostics(
+    options.sourceFiles,
+    options.serverlessPreset,
   );
   const activeCustomRules = collectConfiguredDiagnosticRules(
     options.bunestConfig,
@@ -1962,6 +2112,7 @@ export function runAllBunestDiagnostics(
     ...options.repositoryDiagnostics,
     ...macro,
     ...decorators,
+    ...edge,
     ...custom,
   ];
 }

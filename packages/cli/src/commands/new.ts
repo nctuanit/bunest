@@ -12,13 +12,27 @@ import type {
   CreateProjectOptions,
   CreateProjectResult,
   ProjectPreset,
+  ServerlessBuildPreset,
   SpawnFn,
 } from "../types";
 import { writePlannedFiles } from "../utils/fs-writer";
 import { validateProjectName } from "../utils/naming";
+import { isServerlessBuildPreset } from "./serverless-build";
+
+const SERVERLESS_ENTRY_FILES: Readonly<Record<ServerlessBuildPreset, string>> = {
+  cloudflare: "worker",
+  "aws-lambda": "handler",
+  vercel: "handler",
+  "deno-deploy": "main",
+  container: "main",
+};
 
 const VALID_PACKAGE_MANAGERS = new Set(["bun", "npm", "yarn", "pnpm"]);
-const VALID_PRESETS = new Set<ProjectPreset>(["default", "rest-sqlite"]);
+const VALID_PRESETS = new Set<ProjectPreset>([
+  "default",
+  "rest-sqlite",
+  "serverless",
+]);
 const EXTRA_BOOTSTRAP_FILES = ["bunest.json", "preload.ts", "bunfig.toml"] as const;
 
 function formatShellPath(value: string): string {
@@ -62,6 +76,8 @@ export async function createProject(
   const strict = options.strict ?? true;
   const packageManager = options.packageManager ?? "bun";
   const preset: ProjectPreset = options.preset ?? "default";
+  const platform: ServerlessBuildPreset | undefined =
+    preset === "serverless" ? (options.platform ?? "cloudflare") : undefined;
   const force = options.force ?? false;
 
   if (!VALID_PACKAGE_MANAGERS.has(packageManager)) {
@@ -72,13 +88,20 @@ export async function createProject(
 
   if (!VALID_PRESETS.has(preset)) {
     throw new Error(
-      `Invalid preset "${String(preset)}". Expected one of: default, rest-sqlite.`,
+      `Invalid preset "${String(preset)}". Expected one of: default, rest-sqlite, serverless.`,
+    );
+  }
+
+  if (platform !== undefined && !isServerlessBuildPreset(platform)) {
+    throw new Error(
+      `Invalid serverless platform "${String(platform)}". Expected one of: aws-lambda, vercel, cloudflare, deno-deploy, container.`,
     );
   }
 
   const plannedFiles = buildProjectTemplateFiles(projectName, {
     strict,
     preset,
+    platform,
   });
   const files = await writePlannedFiles({
     baseDir: targetDir,
@@ -90,10 +113,12 @@ export async function createProject(
   if (!dryRun) {
     const bunestJsonPath = join(targetDir, "bunest.json");
     if (!existsSyncPath(bunestJsonPath) || force) {
+      const entryFile = platform ? SERVERLESS_ENTRY_FILES[platform] : "main";
       const defaultBunestConfig = {
         collection: "@bunest/schematics",
         sourceRoot: "src",
-        entryFile: "main",
+        entryFile,
+        ...(platform ? { serverless: { preset: platform } } : {}),
         compilerOptions: {
           deleteOutDir: true,
           assets: [],
@@ -201,6 +226,7 @@ export async function createProject(
     projectName,
     targetDir,
     preset,
+    ...(platform ? { platform } : {}),
     files,
     installed,
     gitInitialized,

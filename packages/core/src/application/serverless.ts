@@ -1,10 +1,20 @@
-import type { BunServerLike } from "../http/index";
-import type { IEntryNestModule } from "../interfaces/core-types.interface";
-import type { BunestApplication } from "./bunest-application";
 import {
-  BunestFactory,
-  type BunestFetchHandlerOptions,
-} from "./bunest-factory";
+  detectRuntime,
+  runtimeAllEnv,
+  type DetectedRuntime,
+} from "../common/index";
+import type { BunServerLike } from "../http/index";
+import type { BunestApplication } from "./bunest-application";
+import type { BunestFetchHandlerOptions } from "./bunest-factory";
+import {
+  createServerlessLifecycleHost,
+  type ServerlessAppOptions,
+  type ServerlessEntryTarget,
+} from "../serverless/invocation-lifecycle";
+import {
+  createServerlessContext,
+  type ServerlessPlatform,
+} from "../serverless/serverless-context";
 
 /**
  * WinterTC-compatible `{ fetch(req: Request): Promise<Response> }` handler
@@ -24,7 +34,7 @@ export interface WinterTcFetchHandler {
 }
 
 /** Options accepted by `createBunestServer(AppModule, options)`. */
-export interface BunestServerOptions extends BunestFetchHandlerOptions {
+export interface BunestServerOptions extends ServerlessAppOptions {
   /** Optional port exposed on the returned Bun default-export server object. */
   readonly port?: number;
   /** Optional hostname exposed on the returned Bun default-export server object. */
@@ -50,6 +60,17 @@ export interface BunestServerHandler extends WinterTcFetchHandler {
   readonly maxRequestBodySize?: number;
 }
 
+const RUNTIME_TO_SERVERLESS_PLATFORM: Readonly<
+  Record<DetectedRuntime, ServerlessPlatform>
+> = {
+  "cloudflare-workers": "cloudflare",
+  deno: "deno-deploy",
+  "vercel-edge": "vercel",
+  bun: "bun",
+  node: "wintertc",
+  unknown: "wintertc",
+};
+
 function isBunServerLike(value: unknown): value is BunServerLike {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -71,84 +92,52 @@ function isBunServerLike(value: unknown): value is BunServerLike {
  * request cleanly retries.
  */
 export function createFetchHandler(
-  rootModule: IEntryNestModule,
-  options: BunestFetchHandlerOptions = {},
+  rootModule: ServerlessEntryTarget,
+  options: ServerlessAppOptions = {},
 ): WinterTcFetchHandler {
-  const { configure, ...createOptions } = options;
-  let appInstance: BunestApplication | undefined;
-  let bootstrapPromise: Promise<BunestApplication> | undefined;
-  let closingPromise: Promise<void> | undefined;
-
-  const ensureBootstrapped = (): Promise<BunestApplication> => {
-    if (appInstance) {
-      return Promise.resolve(appInstance);
-    }
-    if (bootstrapPromise) {
-      return bootstrapPromise;
-    }
-
-    let pending: Promise<BunestApplication> | undefined;
-    pending = (async (): Promise<BunestApplication> => {
-      let createdApp: BunestApplication | undefined;
-      try {
-        createdApp = await BunestFactory.create(rootModule, createOptions);
-        if (configure) {
-          await configure(createdApp);
-        }
-        await createdApp.init();
-        appInstance = createdApp;
-        return createdApp;
-      } catch (err) {
-        if (createdApp) {
-          await createdApp.close().catch(() => {});
-        }
-        throw err;
-      } finally {
-        if (bootstrapPromise === pending) {
-          bootstrapPromise = undefined;
-        }
-      }
-    })();
-
-    bootstrapPromise = pending;
-    return pending;
-  };
-
-  const close = (signal?: string): Promise<void> => {
-    if (closingPromise) {
-      return closingPromise;
-    }
-    const runClose = (async (): Promise<void> => {
-      const inFlight = bootstrapPromise;
-      const target =
-        appInstance ??
-        (inFlight ? await inFlight.catch(() => undefined) : undefined);
-      appInstance = undefined;
-      bootstrapPromise = undefined;
-      if (target) {
-        await target.close(signal);
-      }
-    })();
-    closingPromise = runClose.finally(() => {
-      if (closingPromise === runClose) {
-        closingPromise = undefined;
-      }
-    });
-    return closingPromise;
-  };
+  const host = createServerlessLifecycleHost(rootModule, options);
 
   return {
-    async fetch(req: Request, envOrServer?: unknown): Promise<Response> {
-      const app = appInstance ?? (await ensureBootstrapped());
+    async fetch(
+      req: Request,
+      envOrServer?: unknown,
+      rawCtx?: unknown,
+    ): Promise<Response> {
       if (isBunServerLike(envOrServer)) {
+        const app = await host.ready();
         return app.getHttpAdapter().fetch(req, envOrServer);
       }
-      return app.fetch(req);
+
+      const envObj: Record<string, unknown> = { ...runtimeAllEnv() };
+      if (envOrServer && typeof envOrServer === "object") {
+        Object.assign(envObj, envOrServer as Record<string, unknown>);
+      }
+      const cfCtx = rawCtx as
+        | { waitUntil?: (p: Promise<unknown>) => void }
+        | undefined;
+      const nativeWaitUntil =
+        cfCtx && typeof cfCtx.waitUntil === "function"
+          ? (p: Promise<unknown>) => cfCtx.waitUntil!(p)
+          : undefined;
+      const platform: ServerlessPlatform =
+        RUNTIME_TO_SERVERLESS_PLATFORM[detectRuntime()];
+
+      const ctx = createServerlessContext({
+        platform,
+        env: envObj,
+        rawEvent: req,
+        rawContext: rawCtx,
+        nativeWaitUntil,
+      });
+
+      return host.runInvocation(ctx, (app) => app.fetch(req), {
+        deferFlushToWaitUntil: Boolean(nativeWaitUntil),
+      });
     },
-    ready: ensureBootstrapped,
-    close,
+    ready: host.ready,
+    close: host.close,
     [Symbol.asyncDispose](): Promise<void> {
-      return close();
+      return host.close();
     },
   };
 }
@@ -159,7 +148,7 @@ export function createFetchHandler(
  * single-flight cold-start initialization.
  */
 export function createBunestServer(
-  rootModule: IEntryNestModule,
+  rootModule: ServerlessEntryTarget,
   options: BunestServerOptions = {},
 ): BunestServerHandler {
   const {

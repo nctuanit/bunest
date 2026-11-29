@@ -118,6 +118,22 @@ export {
   type DelombokCommandResult,
 } from "./commands/codemod";
 export { buildProject } from "./commands/build";
+export {
+  CLOUDFLARE_FREE_WARN_GZIP_KB,
+  CLOUDFLARE_PAID_MAX_GZIP_KB,
+  VALID_SERVERLESS_PRESETS,
+  auditEdgeBundle,
+  createEdgeResolvePlugin,
+  detectReturnTypeMetadataConsumer,
+  discoverCronExpressions,
+  evaluateServerlessBundleBudget,
+  executeServerlessBuild,
+  isServerlessBuildPreset,
+  type EdgeBundleAuditIssue,
+  type EdgeResolvePluginOptions,
+  type ExecuteServerlessBuildInput,
+  type ServerlessBundleBudgetEvaluation,
+} from "./commands/serverless-build";
 export { runDevServer } from "./commands/dev";
 export { runStartCommand } from "./commands/start";
 export { resolveTypegenConfig, runTypegenCommand } from "./commands/typegen";
@@ -178,6 +194,7 @@ export {
   type PluginOptions,
   type ProjectConfiguration,
   type RspackBuilderOptions,
+  type ServerlessConfiguration,
   type SwcBuilderOptions,
   type TscBuilderOptions,
   type WebpackBuilderOptions,
@@ -240,7 +257,9 @@ export {
   type ResolvedDecoratorEntry,
 } from "./decorators";
 export {
+  compactEmittedMetadataJs,
   createBunestPlugin,
+  hasDecoratorCandidate,
   registerBunestPlugin,
   transformBunestSource,
   transformBunestSourceAsync,
@@ -248,6 +267,7 @@ export {
   type BunestPluginOptions,
   type BunestPluginStageName,
   type BunestSourceTransform,
+  type CompactMetadataOptions,
   type TransformBunestSourceResult,
 } from "./plugins/bunest.plugin";
 export {
@@ -281,6 +301,14 @@ export {
   type PlannedFile,
   type WriteFilesOptions,
 } from "./utils/fs-writer";
+export {
+  buildCompileHardeningArgs,
+  formatBunCodeGenFlag,
+  hasRuntimePreloadConfig,
+  normalizeDisallowCodeGenInput,
+  resolveCodeGenPolicy,
+  type ResolveCodeGenPolicyInput,
+} from "./utils/hardening.util";
 export {
   parseSchematicName,
   resolveSafeChildPath,
@@ -391,6 +419,7 @@ export {
   runAllBunestDiagnostics,
   runCustomDiagnosticRules,
   runDecoratorDiagnostics,
+  runServerlessEdgeDiagnostics,
   scanEntitiesAndRepositories,
   scanRouteBodyContracts,
   scanSqlPlaceholders,
@@ -439,6 +468,7 @@ export {
   type DiagnosticRuleContext,
   type DiffBodyContractsOptions,
   type DiffReplayEvidenceRecord,
+  type EdgeDiagnosticCode,
   type EntityFieldCategory,
   type EntityFieldInfo,
   type ErasedTypeKind,
@@ -511,14 +541,18 @@ export type {
   DeployProjectResult,
   DevServerOptions,
   DevServerResult,
+  DisallowCodeGenMode,
   EnvironmentInfo,
   GenerateSchematicOptions,
   GenerateSchematicResult,
   GeneratedFile,
   ParsedCliArgs,
+  ProjectPreset,
   ReplCommandOptions,
   ReplCommandResult,
+  ResolvedCodeGenPolicy,
   SchematicType,
+  ServerlessBuildPreset,
   SpawnFn,
   SpawnResult,
   StartCommandOptions,

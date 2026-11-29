@@ -1,3 +1,4 @@
+import { runtimeSleep } from "../runtime/runtime-compat";
 import { type Duration, parseDuration } from "./duration.util";
 import { include, not } from "./predicate.util";
 import {
@@ -123,7 +124,7 @@ export function sleep(duration: Duration, signal?: AbortSignal): Promise<void> {
     return Promise.resolve();
   }
   if (!signal) {
-    return Bun.sleep(ms);
+    return runtimeSleep(ms);
   }
   return new Promise<void>((resolve, reject) => {
     const onAbort = (): void => {

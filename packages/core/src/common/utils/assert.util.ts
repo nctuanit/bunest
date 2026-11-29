@@ -1,3 +1,8 @@
+import {
+  runtimeDeepEquals,
+  runtimeInspect,
+} from "../runtime/runtime-compat";
+
 /**
  * Pure-TypeScript strict assertion helpers powered by `Bun.deepEquals(a, b, true)`
  * (zero `node:assert` dependency).
@@ -44,7 +49,7 @@ export class AssertionError extends Error {
 
 function formatPreview(value: unknown): string {
   try {
-    return Bun.inspect(value, { colors: false, compact: true, depth: 3 });
+    return runtimeInspect(value, { colors: false, compact: true, depth: 3 });
   } catch {
     return String(value);
   }
@@ -112,7 +117,7 @@ function matchesErrorPredicate(
         if (typeof actualVal !== "string" || !expectedVal.test(actualVal)) {
           return false;
         }
-      } else if (!Bun.deepEquals(actualVal, expectedVal, true)) {
+      } else if (!runtimeDeepEquals(actualVal, expectedVal, true)) {
         return false;
       }
     }
@@ -191,7 +196,7 @@ function assertDeepEqual<T>(
   expected: T,
   message?: string | Error,
 ): asserts actual is T {
-  if (!Bun.deepEquals(actual, expected, true)) {
+  if (!runtimeDeepEquals(actual, expected, true)) {
     failWith(
       {
         actual,
@@ -209,7 +214,7 @@ function assertNotDeepEqual(
   expected: unknown,
   message?: string | Error,
 ): void {
-  if (Bun.deepEquals(actual, expected, true)) {
+  if (runtimeDeepEquals(actual, expected, true)) {
     failWith(
       {
         actual,

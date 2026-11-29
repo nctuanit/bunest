@@ -1,3 +1,7 @@
+import {
+  runtimeIsPromiseFulfilled,
+  runtimePeek,
+} from "../runtime/runtime-compat";
 import { type Duration, parseDuration } from "./duration.util";
 import { not } from "./predicate.util";
 import { sleep } from "./retry.util";
@@ -35,14 +39,14 @@ export function deferred<T = void>(): Deferred<T> {
  * delegating directly to Bun's Zig-native `Bun.peek()`.
  */
 export function peekPromise<T>(value: T | Promise<T>): T | Promise<T> {
-  return Bun.peek(value);
+  return runtimePeek(value);
 }
 
 /**
- * Returns `true` if `promise` is already fulfilled (non-blocking via `Bun.peek.status()`).
+ * Returns `true` if `promise` is already fulfilled (non-blocking via `Bun.peek.status()` on Bun).
  */
 export function isPromiseFulfilled(promise: Promise<unknown>): boolean {
-  return Bun.peek.status(promise) === "fulfilled";
+  return runtimeIsPromiseFulfilled(promise);
 }
 
 /**

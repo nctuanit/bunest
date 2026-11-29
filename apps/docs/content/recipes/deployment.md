@@ -141,3 +141,37 @@ export class HealthController {
 | **Graceful Shutdown** | `app.enableShutdownHooks()` called before `app.listen()` | [Lifecycle events](/fundamentals/lifecycle-events) |
 | **Observability** | Structured JSON logging, `/metrics` Prometheus scrape, OTLP traces configured | [Observability](/observability/observability) |
 | **Migrations** | Database migrations run as a release job before scaling new pods | [ORM & Adapters](/data/orm-adapters) |
+| **Hardened Runtime** | Opt-in `--hardened` (`--disallow-code-generation-from-strings=strict`) on compiled binaries & containers | [Hardened Runtime](#6-hardened-runtime-disallow-code-generation-from-strings) |
+
+## 6. Hardened Runtime (`--disallow-code-generation-from-strings`)
+
+Bunest's entire 19-package runtime executes **zero** `eval()` or `new Function()` calls. You can opt in to Bun's JavaScriptCore engine-level code-generation lock (`--disallow-code-generation-from-strings` / `=strict`) across CLI builds, containers, AWS Lambda binaries, and `bunest start`:
+
+```bash
+# Standalone native executable with =strict baked in (+ --no-compile-autoload-bunfig)
+bunest build --compile --bytecode --hardened
+
+# AWS Lambda Linux arm64 bootstrap binary with =strict baked in
+bunest build --preset aws-lambda --lambda-mode binary --arch arm64 --hardened
+
+# Scale-to-zero Alpine Dockerfile with CMD ["bun", "--disallow-code-generation-from-strings=strict", "run", "server.js"]
+bunest build --preset container --hardened
+
+# Hardened process launch (standard on TS with preload.ts, strict on pre-built dist/*.js)
+bunest start --hardened
+bunest start dist/main.js --disallow-code-gen=strict
+```
+
+Or configure permanently in `bunest.json` (override anytime via `--no-hardened`):
+
+```json
+{
+  "compilerOptions": {
+    "hardened": true,
+    "disallowCodeGenerationFromStrings": "strict"
+  }
+}
+```
+
+> [!TIP]
+> Under `=strict`, Bun blocks `eval()`, `new Function()`, `node:vm`, dynamic `import("data:...")`, `blob:` Workers (`createInlineWorkerPool`), and runtime `Bun.plugin()` source transforms (`preload.ts`). Pre-bundled artifacts (`--compile`, `preset: "container"`, `dist/*.js`) already expand DI metadata and `@AutoModule` globs AOT at build time, so they run cleanly under `=strict` with zero runtime plugins.

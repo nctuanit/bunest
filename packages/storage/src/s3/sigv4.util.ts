@@ -1,4 +1,10 @@
-import { compareAsc, sha256 } from "@bunest/core/common";
+import {
+  compareAsc,
+  isBunRuntime,
+  pureHmacSha256Bytes,
+  sha256,
+  toUtf8Bytes,
+} from "@bunest/core/common";
 import type { S3Credentials } from "../interfaces/storage-types";
 import { encodeRfc3986 } from "../utils/keys.util";
 
@@ -11,7 +17,10 @@ export function sha256Hex(data: string | Uint8Array): string {
 }
 
 function hmac(key: string | Uint8Array, data: string): Buffer {
-  const bytes = new Bun.CryptoHasher("sha256", key).update(data).digest();
+  const bytes =
+    isBunRuntime() && typeof Bun.CryptoHasher === "function"
+      ? new Bun.CryptoHasher("sha256", key).update(data).digest()
+      : pureHmacSha256Bytes(toUtf8Bytes(key), toUtf8Bytes(data));
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 

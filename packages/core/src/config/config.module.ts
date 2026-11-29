@@ -4,6 +4,7 @@ import {
   identity,
   type InjectionToken,
   isDefined,
+  isEdgeRuntime,
   isObject,
   Module,
   type Provider,
@@ -112,9 +113,14 @@ export class ConfigModule {
       return ConfigModule.forRootPreloaded(options);
     }
 
+    const effectiveIgnoreEnvFile =
+      options.ignoreEnvFile !== undefined
+        ? options.ignoreEnvFile
+        : isEdgeRuntime();
+
     const snapshot = loadEnvironmentSnapshot({
       envFilePath: options.envFilePath,
-      ignoreEnvFile: options.ignoreEnvFile,
+      ignoreEnvFile: effectiveIgnoreEnvFile,
       ignoreEnvVars: options.ignoreEnvVars,
       expandVariables: options.expandVariables,
       override: options.override,
@@ -136,7 +142,7 @@ export class ConfigModule {
       !snapshot.invalidNulKey &&
       !options.envSource &&
       !options.ignoreEnvVars &&
-      !options.ignoreEnvFile
+      !effectiveIgnoreEnvFile
     ) {
       if (!hasValidatorOption) {
         ConfigModule.assignVariablesToProcess(
@@ -236,7 +242,7 @@ export class ConfigModule {
       validated &&
       !options.envSource &&
       !options.ignoreEnvVars &&
-      !options.ignoreEnvFile
+      !effectiveIgnoreEnvFile
     ) {
       const stringified: Record<string, string> = {};
       for (const [k, v] of Object.entries(validated)) {

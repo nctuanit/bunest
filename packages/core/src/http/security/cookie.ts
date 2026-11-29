@@ -1,4 +1,8 @@
-import { timingSafeEqualBytes, type CookieOptions } from "../../common/index";
+import {
+  runtimeHmacSha256,
+  timingSafeEqualBytes,
+  type CookieOptions,
+} from "../../common/index";
 import { isDangerousKey } from "./prototype-sanitizer";
 
 const VALID_COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -54,10 +58,7 @@ export function normalizeCookieSecrets(
 }
 
 function hmacSignBase64(value: string, secret: string): string {
-  return new Bun.CryptoHasher("sha256", secret)
-    .update(value)
-    .digest("base64")
-    .replace(/=+$/, "");
+  return runtimeHmacSha256(secret, value, "base64").replace(/=+$/, "");
 }
 
 export const SIGNED_COOKIE_PREFIX = "s:";

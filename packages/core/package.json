@@ -4,6 +4,11 @@
   "description": "Bun-native core DI container, module graph, common decorators/exceptions/pipes, Bun.serve HTTP engine, ConfigModule, fetch HTTP client, native WebSocket gateways, and I18n for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "./src/common/metadata/reflect-shim.ts",
+    "./src/common/metadata/reflect-shim.edge.ts",
+    "./dist/index-*.js"
+  ],
   "engines": {
     "bun": ">=1.4.5"
   },
@@ -66,12 +71,18 @@
       "import": "./dist/i18n/index.js",
       "default": "./dist/i18n/index.js"
     },
+    "./serverless": {
+      "types": "./src/serverless/index.ts",
+      "bun": "./src/serverless/index.ts",
+      "import": "./dist/serverless/index.js",
+      "default": "./dist/serverless/index.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/index.ts ./src/common/index.ts ./src/http/index.ts ./src/config/index.ts ./src/client/index.ts ./src/client/typed-client-entry.ts ./src/ws/index.ts ./src/i18n/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting",
+    "build": "bun build ./src/index.ts ./src/common/index.ts ./src/http/index.ts ./src/config/index.ts ./src/client/index.ts ./src/client/typed-client-entry.ts ./src/ws/index.ts ./src/i18n/index.ts ./src/serverless/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting",
     "test": "bun test",
     "typecheck": "bun check"
   },

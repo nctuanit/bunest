@@ -26,6 +26,15 @@ import type {
   SpawnFn,
 } from "../types";
 import { resolveSafeChildPath } from "../utils/naming";
+import {
+  buildCompileHardeningArgs,
+  formatBunCodeGenFlag,
+  resolveCodeGenPolicy,
+} from "../utils/hardening.util";
+import {
+  executeServerlessBuild,
+  isServerlessBuildPreset,
+} from "./serverless-build";
 
 const VALID_TARGETS = new Set(["bun", "browser", "node"] as const);
 
@@ -301,17 +310,29 @@ export async function buildProject(
     options.sourceRoot ??
     project?.sourceRoot ??
     (project?.root ? join(project.root, "src") : undefined);
-  const effectiveEntryFile = options.entryFile ?? project?.entryFile;
+  const serverlessCfg = project?.serverless ?? config.serverless;
+  const rawPreset = options.preset ?? serverlessCfg?.preset;
+  if (rawPreset !== undefined && !isServerlessBuildPreset(rawPreset)) {
+    throw new Error(
+      `Invalid serverless build preset "${String(rawPreset)}". Expected one of: aws-lambda, vercel, cloudflare, deno-deploy, container.`,
+    );
+  }
+  const effectiveEntryFile =
+    options.entryFile ?? project?.entryFile ?? serverlessCfg?.entryFile;
 
   const entry = await resolveEntryFile(cwd, config, {
     entry: options.entry,
     entryFile: effectiveEntryFile,
     sourceRoot: effectiveSourceRoot,
   });
-  const defaultOutdir = project?.root ? join("dist", project.root) : "dist";
+  const defaultOutdir =
+    serverlessCfg?.outdir ??
+    (project?.root ? join("dist", project.root) : "dist");
   const outdir = resolve(cwd, options.outdir ?? defaultOutdir);
   const target = options.target ?? "bun";
-  const minify = options.minify ?? false;
+  const minify =
+    options.minify ??
+    (rawPreset !== undefined ? (serverlessCfg?.minify ?? true) : false);
   const sourcemap = normalizeSourcemap(options.sourcemap);
   const deleteOutDir =
     options.deleteOutDir ?? config.compilerOptions?.deleteOutDir ?? false;
@@ -370,6 +391,62 @@ export async function buildProject(
     cwd,
     effectiveSourceRoot ?? config.sourceRoot ?? "src",
   );
+  const codeGenPolicy = resolveCodeGenPolicy({
+    hardened: options.hardened,
+    disallowCodeGen: options.disallowCodeGen,
+    configHardened:
+      serverlessCfg?.hardened ??
+      project?.compilerOptions?.hardened ??
+      config.compilerOptions?.hardened,
+    configDisallowCodeGen:
+      serverlessCfg?.disallowCodeGenerationFromStrings ??
+      project?.compilerOptions?.disallowCodeGenerationFromStrings ??
+      config.compilerOptions?.disallowCodeGenerationFromStrings,
+    defaultHardenedMode: "strict",
+  });
+
+  // Serverless platform preset dispatch (ADR-021)
+  if (rawPreset !== undefined) {
+    const resolvedTsconfigPath = options.path
+      ? resolve(cwd, options.path)
+      : undefined;
+    const { config: bunestConfig } = await loadBunestConfig(cwd);
+    const mergedServerlessOptions: BuildProjectOptions = {
+      ...options,
+      preset: rawPreset,
+      arch: options.arch ?? serverlessCfg?.arch,
+      lambdaMode: options.lambdaMode ?? serverlessCfg?.lambdaMode,
+      streaming: options.streaming ?? serverlessCfg?.streaming,
+      slimReflectShim:
+        options.slimReflectShim ?? serverlessCfg?.slimReflectShim,
+      maxBundleSizeKb:
+        options.maxBundleSizeKb ?? serverlessCfg?.maxBundleSizeKb,
+    };
+    const presetResult = await executeServerlessBuild({
+      preset: rawPreset,
+      entry,
+      outdir,
+      cwd,
+      sourceRootDir,
+      minify,
+      sourcemap,
+      codeGenPolicy,
+      resolvedTsconfigPath,
+      bunestConfig,
+      options: mergedServerlessOptions,
+      spawn: options.spawn ?? defaultSpawn,
+      io,
+    });
+    if (presetResult.success && options.archive) {
+      const archivePath = await archiveBuildOutput(
+        presetResult.outdir,
+        cwd,
+        options.archive,
+      );
+      return { ...presetResult, archivePath };
+    }
+    return presetResult;
+  }
   const configuredWorkers = [
     ...(config.compilerOptions?.workers ?? []),
     ...(project?.compilerOptions?.workers ?? []),
@@ -483,12 +560,14 @@ export async function buildProject(
       }
     }
 
+    const hardeningArgs = buildCompileHardeningArgs(codeGenPolicy);
     const compileArgs = [
       process.execPath,
       "build",
       "--compile",
       ...(options.bytecode ? ["--bytecode"] : []),
       ...(minify ? ["--minify"] : []),
+      ...hardeningArgs,
       ...compileEntrypoints,
       "--outfile",
       outfile,
@@ -543,8 +622,10 @@ export async function buildProject(
     }
 
     if (io && !silent) {
+      const hardenedSuffix =
+        codeGenPolicy !== "off" ? ` [hardened=${codeGenPolicy}]` : "";
       io.stdout(
-        `Compiled standalone executable in ${durationMs.toFixed(1)}ms: ${outputs[0]!.relativePath}`,
+        `Compiled standalone executable${hardenedSuffix} in ${durationMs.toFixed(1)}ms: ${outputs[0]!.relativePath}`,
       );
       if (archivePath) {
         io.stdout(
@@ -561,6 +642,7 @@ export async function buildProject(
       durationMs,
       logs: [],
       compiledExecutable: outfile,
+      ...(codeGenPolicy !== "off" ? { codeGenPolicy } : {}),
       ...(archivePath ? { archivePath } : {}),
       ...(workerEntries.length > 0 ? { workerEntries } : {}),
       ...(cronEntries.length > 0 ? { cronEntries } : {}),
@@ -586,6 +668,12 @@ export async function buildProject(
   if (options.bytecode && io && !silent) {
     io.stderr(
       "Warning: --bytecode requires --compile for ESM bundles and was ignored for standard bundle output.",
+    );
+  }
+  const bundleCodeGenFlag = formatBunCodeGenFlag(codeGenPolicy);
+  if (bundleCodeGenFlag && io && !silent) {
+    io.stderr(
+      `Note: ${bundleCodeGenFlag} is enforced at runtime for ESM bundles (run \`bun ${bundleCodeGenFlag} <bundle>\` or \`bunest start --hardened\`), or pass \`--compile\` / \`--preset container\` to bake it into the artifact.`,
     );
   }
 

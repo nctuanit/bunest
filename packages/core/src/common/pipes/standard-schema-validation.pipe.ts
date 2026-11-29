@@ -455,4 +455,19 @@ export class StandardSchemaValidationPipe<
   }
 }
 
+const STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL = Symbol.for(
+  "bunest:standard_schema_validation_pipe",
+);
+
+Object.defineProperty(
+  StandardSchemaValidationPipe.prototype,
+  STANDARD_SCHEMA_VALIDATION_PIPE_SYMBOL,
+  {
+    value: true,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  },
+);
+
 DecoratorRegistry.markInternal(StandardSchemaValidationPipe);

@@ -22,6 +22,13 @@ export {
   type BunS3FileWriterLike,
 } from "./s3/bun-s3.disk";
 export {
+  CloudflareR2Disk,
+  type CloudflareR2BucketLike,
+  type CloudflareR2DiskOptions,
+  type CloudflareR2HttpMetadataLike,
+  type CloudflareR2ObjectLike,
+} from "./r2/cloudflare-r2.disk";
+export {
   archiveDiskPrefix,
   createTarArchive,
   extractArchiveToDisk,

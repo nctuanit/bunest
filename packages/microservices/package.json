@@ -4,6 +4,7 @@
   "description": "Bun-native TCP, in-memory, and broker (Redis, NATS, RabbitMQ) microservice transports, RPC patterns, and client proxies for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

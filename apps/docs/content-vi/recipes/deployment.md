@@ -141,3 +141,37 @@ export class HealthController {
 | **Graceful Shutdown** | Gọi `app.enableShutdownHooks()` trước `app.listen()` | [Lifecycle events](/fundamentals/lifecycle-events) |
 | **Observability** | Bật structured JSON log, Prometheus `/metrics`, OTLP traces | [Observability](/observability/observability) |
 | **Migrations** | Chạy migration database ở bước release job trước khi scale pod mới | [ORM & Adapters](/data/orm-adapters) |
+| **Hardened Runtime** | Bật opt-in `--hardened` (`--disallow-code-generation-from-strings=strict`) cho binary biên dịch & container | [Hardened Runtime](#6-hardened-runtime-disallow-code-generation-from-strings) |
+
+## 6. Hardened Runtime (`--disallow-code-generation-from-strings`)
+
+Toàn bộ 19 package runtime của Bunest **không dùng** `eval()` hay `new Function()`. Bạn có thể bật tùy chọn khóa sinh mã từ chuỗi ở tầng JavaScriptCore của Bun (`--disallow-code-generation-from-strings` / `=strict`) cho binary biên dịch, AWS Lambda, container và `bunest start`:
+
+```bash
+# Binary thực thi độc lập đóng cứng =strict (+ --no-compile-autoload-bunfig)
+bunest build --compile --bytecode --hardened
+
+# Binary Linux arm64 bootstrap cho AWS Lambda đóng cứng =strict
+bunest build --preset aws-lambda --lambda-mode binary --arch arm64 --hardened
+
+# Alpine Dockerfile sinh sẵn CMD ["bun", "--disallow-code-generation-from-strings=strict", "run", "server.js"]
+bunest build --preset container --hardened
+
+# Chạy ứng dụng với cờ bảo mật (tự chọn standard nếu chạy .ts có preload.ts, chọn strict nếu chạy dist/*.js)
+bunest start --hardened
+bunest start dist/main.js --disallow-code-gen=strict
+```
+
+Hoặc cấu hình cố định trong `bunest.json` (tắt tạm bất cứ lúc nào bằng `--no-hardened`):
+
+```json
+{
+  "compilerOptions": {
+    "hardened": true,
+    "disallowCodeGenerationFromStrings": "strict"
+  }
+}
+```
+
+> [!TIP]
+> Ở chế độ `=strict`, Bun chặn toàn bộ `eval()`, `new Function()`, `node:vm`, dynamic `import("data:...")`, `blob:` Worker (`createInlineWorkerPool`) và `Bun.plugin()` trả mã nguồn lúc runtime (`preload.ts`). Các bản build AOT (`--compile`, `preset: "container"`, `dist/*.js`) đã nhúng sẵn metadata DI và `@AutoModule` lúc build nên chạy mượt dưới `=strict` mà không cần plugin runtime.

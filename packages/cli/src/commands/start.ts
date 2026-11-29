@@ -13,6 +13,11 @@ import type {
   StartCommandResult,
 } from "../types";
 import { resolveTypegenConfig } from "./typegen";
+import {
+  formatBunCodeGenFlag,
+  hasRuntimePreloadConfig,
+  resolveCodeGenPolicy,
+} from "../utils/hardening.util";
 
 const defaultSpawn: SpawnFn = async (cmd, options) => {
   const proc = Bun.spawn(cmd, {
@@ -77,8 +82,38 @@ export async function runStartCommand(
   const envFiles = options.envFile ? toArray(options.envFile) : [];
   const execBinary = options.exec ?? config.exec;
 
+  const isTsEntry = /\.[cm]?tsx?$/i.test(entry);
+  const hasPreload = isTsEntry && hasRuntimePreloadConfig(cwd);
+  const defaultHardenedMode = hasPreload ? "standard" : "strict";
+  const codeGenPolicy = resolveCodeGenPolicy({
+    hardened: options.hardened,
+    disallowCodeGen: options.disallowCodeGen,
+    configHardened:
+      project?.compilerOptions?.hardened ?? config.compilerOptions?.hardened,
+    configDisallowCodeGen:
+      project?.compilerOptions?.disallowCodeGenerationFromStrings ??
+      config.compilerOptions?.disallowCodeGenerationFromStrings,
+    defaultHardenedMode,
+  });
+  const codeGenFlag = formatBunCodeGenFlag(codeGenPolicy);
+
+  if (
+    hasPreload &&
+    options.hardened === true &&
+    options.disallowCodeGen === undefined &&
+    io &&
+    !options.silent
+  ) {
+    io.stdout(
+      "Note: bunfig.toml configures a runtime preload plugin, so --hardened selected standard --disallow-code-generation-from-strings. For =strict mode, run a pre-built bundle (dist/*.js) or compiled binary (bunest build --compile --hardened).",
+    );
+  }
+
   const args: string[] = [];
   if (!execBinary) {
+    if (codeGenFlag) {
+      args.push(codeGenFlag);
+    }
     if (watch) {
       args.push("--watch");
     }
@@ -91,6 +126,11 @@ export async function runStartCommand(
       args.push("--env-file", resolve(cwd, envFilePath));
     }
   } else {
+    if (codeGenFlag && io && !options.silent) {
+      io.stderr(
+        `Warning: Bun hardening flag "${codeGenFlag}" is not forwarded automatically to custom --exec binary "${execBinary}".`,
+      );
+    }
     if (watch) {
       args.push("--watch");
     }
@@ -153,6 +193,7 @@ export async function runStartCommand(
       watch,
       debug,
       envFiles,
+      ...(codeGenPolicy !== "off" ? { codeGenPolicy } : {}),
       ...(watcher ? { typegen: watcher.initialResult } : {}),
     };
   } finally {

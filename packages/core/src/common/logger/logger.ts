@@ -14,6 +14,7 @@ import {
   getActiveLogContext,
   type LogContextProvider,
 } from "./log-context";
+import { runtimeInspect } from "../runtime/runtime-compat";
 
 export const ALL_LOG_LEVELS: readonly LogLevel[] = LOG_LEVELS;
 
@@ -547,7 +548,7 @@ export class Logger implements LoggerService {
       inlineParts.push(this.colorize(redactedMessage, level));
     } else {
       inlineParts.push(
-        Bun.inspect(redactedMessage, { colors: useColors, compact: true }),
+        runtimeInspect(redactedMessage, { colors: useColors, compact: true }),
       );
     }
 
@@ -558,7 +559,7 @@ export class Logger implements LoggerService {
         inlineParts.push(this.colorize(param, level));
       } else {
         inlineParts.push(
-          Bun.inspect(param, { colors: useColors, compact: true }),
+          runtimeInspect(param, { colors: useColors, compact: true }),
         );
       }
     }

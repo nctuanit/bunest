@@ -1,4 +1,5 @@
 import {
+  getAmbientEnv,
   Inject,
   Injectable,
   isFunction,
@@ -398,19 +399,30 @@ export class ConfigService<
         this.explicitlySetKeys.has(propertyPath) ||
         propertyPath.includes("."));
 
+    let fromAmbientServerless = false;
     if (
       !blockedFallback &&
       value === undefined &&
       this.canReadLiveProcessEnv() &&
       typeof propertyPath === "string"
     ) {
-      const fromEnv = readDotPathWithPresence(process.env, propertyPath);
-      if (fromEnv.found) {
-        value = fromEnv.value;
+      const ambientEnv = getAmbientEnv();
+      if (ambientEnv) {
+        const fromAmbient = readDotPathWithPresence(ambientEnv, propertyPath);
+        if (fromAmbient.found && fromAmbient.value !== undefined) {
+          value = fromAmbient.value;
+          fromAmbientServerless = true;
+        }
+      }
+      if (value === undefined && typeof process !== "undefined" && process.env) {
+        const fromEnv = readDotPathWithPresence(process.env, propertyPath);
+        if (fromEnv.found) {
+          value = fromEnv.value;
+        }
       }
     }
 
-    if (this._isCacheEnabled && value !== undefined) {
+    if (this._isCacheEnabled && value !== undefined && !fromAmbientServerless) {
       this.cache.set(propertyPath, value);
     }
 

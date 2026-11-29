@@ -19,6 +19,8 @@ import {
   REQUEST,
   REQUEST_CONTEXT,
   RequestMethod,
+  runtimeIsPromiseFulfilled,
+  runtimePeek,
   type RouteHttpMethod,
   Scope,
   type SecurityRequestHook,
@@ -366,9 +368,14 @@ export function executeFastSingletonRoute(
         if (isThenable(result)) {
           if (
             result instanceof Promise &&
-            Bun.peek.status(result) === "fulfilled"
+            runtimeIsPromiseFulfilled(result)
           ) {
-            return serializeFastOrFull(Bun.peek(result), compiled, ctx, runtime);
+            return serializeFastOrFull(
+              runtimePeek(result),
+              compiled,
+              ctx,
+              runtime,
+            );
           }
           return Promise.resolve(result)
             .then((val) => serializeFastOrFull(val, compiled, ctx, runtime))
@@ -410,10 +417,10 @@ export function executeFastSingletonRoute(
           if (isThenable(result)) {
             if (
               result instanceof Promise &&
-              Bun.peek.status(result) === "fulfilled"
+              runtimeIsPromiseFulfilled(result)
             ) {
               return serializeFastOrFull(
-                Bun.peek(result),
+                runtimePeek(result),
                 compiled,
                 ctx,
                 runtime,

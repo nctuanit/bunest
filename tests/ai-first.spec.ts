@@ -21,6 +21,7 @@ import {
   InvalidControllerException,
   InvalidRouteException,
 } from "../packages/core/src/http";
+import { createServerlessError } from "../packages/core/src/common";
 import {
   WorkerPoolSaturatedException,
   WorkerSpawnException,
@@ -47,6 +48,12 @@ describe("AI-first: error catalog", () => {
     [new InvalidModuleException(class NotAModule {}), "BUNEST_E005"],
     [new DuplicateProviderException("T", "M"), "BUNEST_E006"],
     [new InvalidExportException("T", "M", "not provided"), "BUNEST_E007"],
+    [createServerlessError("BUNEST_E060", "cold start timed out"), "BUNEST_E060"],
+    [createServerlessError("BUNEST_E061", "unsupported in edge"), "BUNEST_E061"],
+    [createServerlessError("BUNEST_E062", "binding DB not found"), "BUNEST_E062"],
+    [createServerlessError("BUNEST_E063", "cron trigger not found"), "BUNEST_E063"],
+    [createServerlessError("BUNEST_E064", "lambda runtime api failed"), "BUNEST_E064"],
+    [createServerlessError("BUNEST_E065", "invocation deadline exceeded"), "BUNEST_E065"],
     [
       new DuplicateRouteException({
         method: "GET",

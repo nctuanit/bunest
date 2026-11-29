@@ -1,3 +1,5 @@
+import { runtimeNanoseconds } from "../runtime/runtime-compat";
+
 export interface JsonlChunkResult<T = unknown> {
   readonly values: T[];
   readonly read: number;
@@ -53,7 +55,7 @@ export interface MonotonicAndUnixNano {
  * Re-anchors automatically if wall-clock drift exceeds 1 second (e.g. OS sleep or NTP step).
  */
 export function nowMonotonicAndUnixNano(): MonotonicAndUnixNano {
-  const monotonicNs = bunExtras().nanoseconds();
+  const monotonicNs = runtimeNanoseconds();
   const monoBig = BigInt(Math.trunc(monotonicNs));
   const wallNs = BigInt(Date.now()) * 1_000_000n;
   if (cachedEpochOriginNs === undefined) {
@@ -79,7 +81,7 @@ export function nowMonotonicAndUnixNano(): MonotonicAndUnixNano {
  * via Bun's native `Bun.nanoseconds()`.
  */
 export function nanoseconds(): number {
-  return bunExtras().nanoseconds();
+  return runtimeNanoseconds();
 }
 
 /**

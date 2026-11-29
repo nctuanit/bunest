@@ -1,6 +1,5 @@
 import {
   ClsContextPropagator,
-  ClsService,
   diagnosticsChannel,
   getAmbientClsStore,
   getAmbientTraceparent,
@@ -53,13 +52,22 @@ export const JOB_CLS_METADATA_KEY = "__bunestCls";
 const jobsEnqueueChannel = diagnosticsChannel(JOBS_ENQUEUE_CHANNEL);
 const jobsProcessChannel = diagnosticsChannel(JOBS_PROCESS_CHANNEL);
 
-let sharedDefaultClsService: ClsService | undefined;
+const CLS_ID_SYMBOL = Symbol.for("bunest:core:cls_id");
 
-function getDefaultClsService(): ClsService {
-  if (!sharedDefaultClsService) {
-    sharedDefaultClsService = new ClsService({ generateId: false });
-  }
-  return sharedDefaultClsService;
+function createAmbientStoreReader(
+  store: Map<string | symbol, unknown>,
+): ClsServiceLike {
+  return {
+    isActive: () => true,
+    getId: () => {
+      const id = store.get(CLS_ID_SYMBOL);
+      return typeof id === "string" ? id : undefined;
+    },
+    get: <T = unknown>(key: string | symbol) =>
+      store.get(key) as T | undefined,
+    has: (key: string | symbol) => store.has(key),
+    run: <T>(callback: () => T) => callback(),
+  };
 }
 
 function asNonEmptyString(value: unknown): string | undefined {
@@ -145,11 +153,12 @@ export class Queue<TData = unknown, TResult = unknown> {
   private readonly shutdownTimeoutMs: number;
   private readonly pollIntervalMs: number;
   private readonly idlePollIntervalMs: number;
+  private readonly passive: boolean;
 
   private concurrency: number;
   private groupConcurrency?: NormalizedGroupConcurrency;
   private limiter?: NormalizedRateLimiter;
-  private readonly clsService?: ClsServiceLike;
+  private clsService?: ClsServiceLike;
   private readonly clsPropagator: ClsContextPropagator;
   private readonly handlers = new Map<string, JobHandler<TData, TResult>>();
   private defaultHandler?: JobHandler<TData, TResult>;
@@ -187,6 +196,7 @@ export class Queue<TData = unknown, TResult = unknown> {
       config.clsKeys ? { keys: config.clsKeys } : {},
     );
     this.defaultJobOptions = config.defaultJobOptions ?? {};
+    this.passive = config.passive === true;
     this.shutdownTimeoutMs = Math.max(
       0,
       Math.floor(config.shutdownTimeoutMs ?? 5000),
@@ -253,6 +263,16 @@ export class Queue<TData = unknown, TResult = unknown> {
   setLimiter(limiter?: QueueRateLimiterOptions): void {
     this.limiter = normalizeRateLimiter(limiter);
     this.triggerPump();
+  }
+
+  /** @internal */
+  setClsService(clsService: ClsServiceLike | undefined): void {
+    this.clsService = clsService;
+  }
+
+  /** @internal */
+  hasClsService(): boolean {
+    return this.clsService !== undefined;
   }
 
   /**
@@ -428,9 +448,13 @@ export class Queue<TData = unknown, TResult = unknown> {
 
     const groupId = asNonEmptyString(options?.groupId ?? options?.tenantId);
 
-    const captureCls: ClsServiceLike | undefined =
-      this.clsService ??
-      (getAmbientClsStore() !== undefined ? getDefaultClsService() : undefined);
+    let captureCls: ClsServiceLike | undefined = this.clsService;
+    if (!captureCls) {
+      const ambientStore = getAmbientClsStore();
+      if (ambientStore !== undefined) {
+        captureCls = createAmbientStoreReader(ambientStore);
+      }
+    }
     const capturedCarrier = this.clsPropagator.capture(captureCls);
     const userMetadata = options?.metadata ? { ...options.metadata } : undefined;
     const explicitTraceparent = asNonEmptyString(userMetadata?.traceparent);
@@ -694,6 +718,57 @@ export class Queue<TData = unknown, TResult = unknown> {
     return this.defaultHandler !== undefined || this.handlers.size > 0;
   }
 
+  /**
+   * Executes a single incoming serverless queue message (AWS SQS / Cloudflare Queues)
+   * directly against the registered `@Processor()` / `@Process()` handler without
+   * starting a background polling worker loop (ADR-021).
+   */
+  async dispatchServerlessJob(message: {
+    readonly id: string;
+    readonly body: unknown;
+    readonly name?: string;
+    readonly attempts?: number;
+    readonly timestamp?: number;
+    readonly attributes?: Readonly<Record<string, unknown>>;
+  }): Promise<TResult> {
+    const jobName = message.name ?? "default";
+    const handler = this.resolveHandler(jobName);
+    if (!handler) {
+      throw new Error(
+        `No @Processor() handler registered on queue "${this.name}" for job "${jobName}".`,
+      );
+    }
+
+    const now = message.timestamp ?? Date.now();
+    const syntheticJob: Job<TData, TResult> = {
+      id: message.id,
+      name: jobName,
+      queueName: this.name,
+      data: message.body as TData,
+      status: "active",
+      priority: 0,
+      attemptsMade: Math.max(0, (message.attempts ?? 1) - 1),
+      maxAttempts: 1,
+      removeOnComplete: false,
+      createdAt: now,
+      processAfter: now,
+      startedAt: Date.now(),
+      stacktrace: [],
+      metadata: message.attributes ? { ...message.attributes } : undefined,
+    };
+
+    const runHandler = () => Promise.resolve(handler(syntheticJob));
+    const carrier = extractJobClsCarrier(syntheticJob);
+    if (carrier && this.clsService) {
+      return await this.clsPropagator.restore(
+        this.clsService,
+        carrier,
+        runHandler,
+      );
+    }
+    return await runHandler();
+  }
+
   private resolveHandler(
     jobName: string,
   ): JobHandler<TData, TResult> | undefined {
@@ -701,7 +776,13 @@ export class Queue<TData = unknown, TResult = unknown> {
   }
 
   private triggerPump(): void {
-    if (this.closed || this.workersClosing || this.paused || !this.hasHandlers()) {
+    if (
+      this.passive ||
+      this.closed ||
+      this.workersClosing ||
+      this.paused ||
+      !this.hasHandlers()
+    ) {
       return;
     }
     this.clearPollTimer();
@@ -880,11 +961,7 @@ export class Queue<TData = unknown, TResult = unknown> {
       await this.emitEvent("active", job);
 
       const carrier = extractJobClsCarrier(job);
-      const clsToRestore: ClsServiceLike | undefined =
-        this.clsService ??
-        (carrier !== undefined || getAmbientClsStore() !== undefined
-          ? getDefaultClsService()
-          : undefined);
+      const clsToRestore: ClsServiceLike | undefined = this.clsService;
       const processStartMs = performance.now();
       const attemptNumber = job.attemptsMade + 1;
 

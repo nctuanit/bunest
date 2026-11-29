@@ -1,5 +1,6 @@
 import { join, readTextSync, resolve, statPath } from "@bunest/core";
 import type { TypegenConfiguration } from "../typegen/types";
+import type { DisallowCodeGenMode, ServerlessBuildPreset } from "../types";
 import { stripJsonc } from "../utils/monorepo-updater";
 
 // ============================================================================
@@ -115,6 +116,14 @@ export interface CompilerOptions {
    * @default true
    */
   autoDiscoverCrons?: boolean;
+  /**
+   * Opt-in hardened runtime mode (`--disallow-code-generation-from-strings=strict`).
+   */
+  hardened?: boolean;
+  /**
+   * Explicit Bun `--disallow-code-generation-from-strings` mode (`true` | `"standard"` | `"strict"` | `false`).
+   */
+  disallowCodeGenerationFromStrings?: DisallowCodeGenMode;
 }
 
 export interface GenerateOptions {
@@ -129,6 +138,22 @@ export interface DeployConfiguration {
   compile?: boolean;
   outdir?: string;
   entryFile?: string;
+  hardened?: boolean;
+  disallowCodeGenerationFromStrings?: DisallowCodeGenMode;
+}
+
+export interface ServerlessConfiguration {
+  preset?: ServerlessBuildPreset;
+  arch?: "x64" | "arm64";
+  lambdaMode?: "binary" | "layer";
+  streaming?: boolean;
+  entryFile?: string;
+  outdir?: string;
+  minify?: boolean;
+  slimReflectShim?: boolean;
+  maxBundleSizeKb?: number;
+  hardened?: boolean;
+  disallowCodeGenerationFromStrings?: DisallowCodeGenMode;
 }
 
 export interface ProjectConfiguration {
@@ -140,6 +165,7 @@ export interface ProjectConfiguration {
   compilerOptions?: CompilerOptions;
   generateOptions?: GenerateOptions;
   deploy?: DeployConfiguration;
+  serverless?: ServerlessConfiguration;
   typegen?: boolean | TypegenConfiguration;
 }
 
@@ -153,6 +179,7 @@ export interface Configuration {
   compilerOptions?: CompilerOptions;
   generateOptions?: GenerateOptions;
   deploy?: DeployConfiguration;
+  serverless?: ServerlessConfiguration;
   typegen?: boolean | TypegenConfiguration;
   projects?: {
     [key: string]: ProjectConfiguration;

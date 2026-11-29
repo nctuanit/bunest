@@ -4,6 +4,7 @@
   "description": "Background job queues (BullMQ parity + native Bun.RedisClient driver), cron/interval/timeout task scheduler, and multi-threaded Bun Workers pool for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },
@@ -48,12 +49,18 @@
       "import": "./dist/workers/index.js",
       "default": "./dist/workers/index.js"
     },
+    "./serverless": {
+      "types": "./src/serverless.ts",
+      "bun": "./src/serverless.ts",
+      "import": "./dist/serverless.js",
+      "default": "./dist/serverless.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/index.ts ./src/queues/index.ts ./src/scheduler/index.ts ./src/redis/index.ts ./src/workers/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
+    "build": "bun build ./src/index.ts ./src/queues/index.ts ./src/scheduler/index.ts ./src/redis/index.ts ./src/workers/index.ts ./src/serverless.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
     "test": "bun test",
     "typecheck": "bun check"
   },

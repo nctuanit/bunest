@@ -8,6 +8,7 @@ import {
   HttpException,
   HttpStatus,
   identity,
+  invokeBunServe,
   isArray,
   isFunction,
   isInstanceof,
@@ -1137,9 +1138,7 @@ export class BunWebSocketAdapter extends AbstractWsAdapter {
       serveOptions.tls = opts.tls;
     }
 
-    const started = Bun.serve(
-      serveOptions as unknown as Parameters<typeof Bun.serve>[0],
-    ) as unknown as BunServerLike;
+    const started = invokeBunServe<BunServerLike>(serveOptions);
     this.standaloneServer = started;
     this.activeBunServer = started;
 

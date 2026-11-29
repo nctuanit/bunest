@@ -1,3 +1,4 @@
+import { runtimeUuidv7 } from "../runtime/runtime-compat";
 import { not } from "./predicate.util";
 import { isString, isUndefined } from "./type-guards.util";
 
@@ -14,7 +15,7 @@ export const UUID_NAMESPACE_X500 = "6ba7b814-9dad-11d1-80b4-00c04fd430c8";
  * Generates an RFC 9562 monotonic UUIDv7 using Bun's native `Bun.randomUUIDv7()`.
  */
 export function uuidv7(): string {
-  return Bun.randomUUIDv7();
+  return runtimeUuidv7();
 }
 
 /**

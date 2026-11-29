@@ -74,6 +74,7 @@ export async function runCheckCommand(
     bunestConfig,
     customRules: options.customRules,
     presetRules: options.presetRules,
+    serverlessPreset: loaded.config.serverless?.preset,
   });
 
   let snapshot = analyzer.analyze();

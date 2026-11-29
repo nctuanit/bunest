@@ -4,6 +4,13 @@
   "description": "Zero-dependency Bun-native DTO validation & transformation engine (compile-once validator, transformer, ValidationPipe, ClassSerializerInterceptor, Standard Schema)",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "./src/transformer/index.ts",
+    "./src/validator/index.ts",
+    "./src/prop/prop-metadata.ts",
+    "./dist/transformer/index.js",
+    "./dist/validator/index.js"
+  ],
   "engines": {
     "bun": ">=1.4.5"
   },

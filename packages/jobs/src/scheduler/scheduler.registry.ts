@@ -64,6 +64,41 @@ export class SchedulerRegistry implements OnModuleDestroy {
     this.cronJobs.delete(name);
   }
 
+  /**
+   * Executes registered `@Cron()` job(s) matching an exact job name, cron
+   * expression (`job.parsed.expression`), or normalized native expression.
+   * Used by `@bunest/core/serverless` adapters (Cloudflare `scheduled()`,
+   * AWS EventBridge, and Vercel Cron) when `ScheduleModule` runs in passive
+   * serverless mode (ADR-021).
+   */
+  async runCronJob(
+    nameOrPattern: string,
+    _payload?: unknown,
+  ): Promise<boolean> {
+    const direct = this.cronJobs.get(nameOrPattern);
+    if (direct) {
+      await direct.fireOnce();
+      return true;
+    }
+
+    const matched: CronJob[] = [];
+    for (const job of this.cronJobs.values()) {
+      if (
+        job.parsed?.expression === nameOrPattern ||
+        job.parsed?.nativeExpression === nameOrPattern
+      ) {
+        matched.push(job);
+      }
+    }
+    if (matched.length === 0) {
+      return false;
+    }
+    for (const job of matched) {
+      await job.fireOnce();
+    }
+    return true;
+  }
+
   // --- Intervals ---
 
   addInterval(name: string, intervalId: ReturnType<typeof setInterval>): void {

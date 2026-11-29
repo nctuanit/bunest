@@ -1,5 +1,3 @@
-import "../common/metadata/reflect-shim";
-
 export { HttpClientModule } from "./http-client.module";
 export {
   HTTP_CLIENT_MODULE_OPTIONS,

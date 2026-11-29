@@ -60,13 +60,36 @@ export type SpawnFn = (
   options: { cwd: string; env?: Record<string, string | undefined> },
 ) => Promise<SpawnResult>;
 
-export type ProjectPreset = "default" | "rest-sqlite";
+export type ServerlessBuildPreset =
+  | "aws-lambda"
+  | "vercel"
+  | "cloudflare"
+  | "deno-deploy"
+  | "container";
+
+/**
+ * Controls Bun's `--disallow-code-generation-from-strings` runtime hardening flag:
+ * - `true` / `"standard"`: disables `eval()` and `new Function()` (`EvalError`)
+ * - `"strict"`: blocks all runtime string-to-code paths (`eval`, `Function`, `node:vm`,
+ *   dynamic `data:` URL imports, `blob:` Workers, runtime `Bun.plugin()` raw source)
+ * - `false`: explicitly disables hardening (overrides `bunest.json`)
+ */
+export type DisallowCodeGenMode = boolean | "standard" | "strict";
+
+export type ResolvedCodeGenPolicy = "off" | "standard" | "strict";
+
+export type ProjectPreset = "default" | "rest-sqlite" | "serverless";
 
 export interface CreateProjectOptions {
   readonly projectName: string;
   readonly dir?: string;
   readonly cwd?: string;
   readonly preset?: ProjectPreset;
+  /**
+   * Target serverless platform when `preset === "serverless"`.
+   * @default "cloudflare"
+   */
+  readonly platform?: ServerlessBuildPreset;
   readonly skipInstall?: boolean;
   readonly skipGit?: boolean;
   readonly strict?: boolean;
@@ -80,6 +103,7 @@ export interface CreateProjectResult {
   readonly projectName: string;
   readonly targetDir: string;
   readonly preset?: ProjectPreset;
+  readonly platform?: ServerlessBuildPreset;
   readonly files: readonly GeneratedFile[];
   readonly installed: boolean;
   readonly gitInitialized?: boolean;
@@ -135,7 +159,34 @@ export interface BuildArtifactSummary {
   readonly path: string;
   readonly relativePath: string;
   readonly size: number;
+  readonly gzipSize?: number;
   readonly kind: string;
+}
+
+export interface CompactMetadataOptions {
+  /**
+   * Replace inline TDZ IIFEs with a hoisted 1-line helper `__bunestTdz(() => Ident)`.
+   * @default true
+   */
+  readonly compactTdz?: boolean;
+  /**
+   * Strip `__legacyMetadataTS("design:returntype", ...)` calls.
+   * Auto-disabled by serverless builds when `@bunest/swagger` or `@bunest/graphql` is detected.
+   * @default true
+   */
+  readonly stripReturnType?: boolean;
+  /**
+   * Strip redundant `__legacyMetadataTS("design:type", Function)` inside method decorator arrays.
+   * Never strips property `design:type` metadata.
+   * @default true
+   */
+  readonly stripMethodDesignType?: boolean;
+  /**
+   * Skip duplicate `runAotDiMetadataStage` emission when Stage 5 `ormCircularSafe` already
+   * transpiles the file with `emitDecoratorMetadata: true`.
+   * @default true
+   */
+  readonly skipRedundantAotDi?: boolean;
 }
 
 export interface BuildProjectOptions {
@@ -188,6 +239,53 @@ export interface BuildProjectOptions {
    * @default true
    */
   readonly autoDiscoverCrons?: boolean;
+  /**
+   * Serverless platform build preset (ADR-021):
+   * - `cloudflare`: Edge ESM bundle (`dist/worker.js`) + `wrangler.toml` + Edge audit
+   * - `deno-deploy`: Edge ESM bundle (`dist/deno/mod.js`) + `deno.json` + Edge audit
+   * - `vercel`: Build Output API v3 (`.vercel/output`, `bun1.x` runtime)
+   * - `aws-lambda`: Native Linux `bootstrap` binary OR Layer ESM bundle + `template.yaml`
+   * - `container`: Scale-to-zero Bun server bundle + Alpine `Dockerfile`
+   */
+  readonly preset?: ServerlessBuildPreset;
+  /**
+   * Target CPU architecture for `preset: "aws-lambda"` binary compilation.
+   * @default "arm64"
+   */
+  readonly arch?: "x64" | "arm64";
+  /**
+   * Packaging mode for `preset: "aws-lambda"` (`"binary"` compiled bootstrap vs `"layer"` ESM).
+   */
+  readonly lambdaMode?: "binary" | "layer";
+  /**
+   * Enables AWS Lambda Function URL `RESPONSE_STREAM` mode in generated `template.yaml`.
+   */
+  readonly streaming?: boolean;
+  /**
+   * Opt-in production hardening (`--hardened` / `--no-hardened`).
+   * Bakes `--disallow-code-generation-from-strings=strict` (plus `--no-compile-autoload-bunfig`)
+   * into compiled binaries and generated container `Dockerfile` commands.
+   */
+  readonly hardened?: boolean;
+  /**
+   * Explicit Bun `--disallow-code-generation-from-strings` policy (`true` | `"standard"` | `"strict"` | `false`).
+   */
+  readonly disallowCodeGen?: DisallowCodeGenMode;
+  /**
+   * Swap `reflect-shim.ts` to the slim 8-method `reflect-shim.edge.ts` on Edge presets
+   * (`cloudflare`, `deno-deploy`). Defaults to `true` on Edge presets; pass `false` (`--full-reflect`)
+   * to keep the full 10-method shim.
+   */
+  readonly slimReflectShim?: boolean;
+  /**
+   * Maximum compressed (gzipped) bundle size budget in KB for serverless builds (`--max-bundle-size <kb>`).
+   */
+  readonly maxBundleSizeKb?: number;
+  /**
+   * Build-time decorator metadata compaction options (TDZ helper hoisting, AOT DI dedup,
+   * conditional `design:returntype` & method `design:type: Function` stripping).
+   */
+  readonly compactMetadata?: boolean | CompactMetadataOptions;
   readonly silent?: boolean;
   readonly spawn?: SpawnFn;
 }
@@ -203,6 +301,9 @@ export interface BuildProjectResult {
   readonly archivePath?: string;
   readonly workerEntries?: readonly string[];
   readonly cronEntries?: readonly string[];
+  readonly preset?: ServerlessBuildPreset;
+  readonly generatedConfigs?: readonly string[];
+  readonly codeGenPolicy?: ResolvedCodeGenPolicy;
 }
 
 export interface DevServerOptions {
@@ -244,6 +345,8 @@ export interface StartCommandOptions {
   readonly typegen?: boolean;
   readonly typegenOutDir?: string;
   readonly clientTypes?: string;
+  readonly hardened?: boolean;
+  readonly disallowCodeGen?: DisallowCodeGenMode;
   readonly spawn?: SpawnFn;
 }
 
@@ -255,6 +358,7 @@ export interface StartCommandResult {
   readonly debug?: boolean | string;
   readonly envFiles: readonly string[];
   readonly typegen?: TypegenResult;
+  readonly codeGenPolicy?: ResolvedCodeGenPolicy;
 }
 
 export interface TypegenCommandOptions {
@@ -321,6 +425,14 @@ export interface DeployProjectOptions {
   readonly entryFile?: string;
   readonly outdir?: string;
   readonly config?: string;
+  /**
+   * Optional serverless deployment target (`aws-lambda`, `vercel`, `cloudflare`,
+   * `deno-deploy`, `container`). Falls back to `bunest.json#serverless.preset`.
+   */
+  readonly target?: ServerlessBuildPreset;
+  readonly arch?: "x64" | "arm64";
+  readonly lambdaMode?: "binary" | "layer";
+  readonly streaming?: boolean;
   readonly compile?: boolean;
   /**
    * Emit Bun bytecode snapshot (`--bytecode`) alongside `--compile` standalone
@@ -332,6 +444,8 @@ export interface DeployProjectOptions {
    * Pass `true` for `<outdir>/../<outdir-basename>.tar.gz` or an explicit file path.
    */
   readonly archive?: boolean | string;
+  readonly hardened?: boolean;
+  readonly disallowCodeGen?: DisallowCodeGenMode;
   readonly dryRun?: boolean;
   readonly silent?: boolean;
   readonly cwd?: string;
@@ -341,10 +455,12 @@ export interface DeployProjectOptions {
 export interface DeployProjectResult {
   readonly success: boolean;
   readonly dryRun: boolean;
-  readonly target: "bundle" | "compile" | "custom";
+  readonly target: "bundle" | "compile" | "custom" | ServerlessBuildPreset;
   readonly command?: readonly string[];
   readonly outdir: string;
   readonly archivePath?: string;
+  readonly generatedConfigs?: readonly string[];
+  readonly codeGenPolicy?: ResolvedCodeGenPolicy;
   readonly exitCode: number;
 }
 

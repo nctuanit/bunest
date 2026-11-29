@@ -172,10 +172,11 @@ describe("bunest generate (all schematics, flags, collision safety, and typechec
         expectedType: "endpoint",
         name: "create-post",
         expectedFiles: [
+          "create-post/create-post.dto.ts",
           "create-post/create-post.endpoint.ts",
           "create-post/create-post.endpoint.spec.ts",
         ],
-        expectedSymbol: "export class CreatePostEndpoint",
+        expectedSymbol: "export class CreatePostRequestDto",
       },
       {
         alias: "res",
@@ -204,11 +205,21 @@ describe("bunest generate (all schematics, flags, collision safety, and typechec
 
       const firstContent = await Bun.file(out.files[0]!.path).text();
       expect(firstContent).toContain(c.expectedSymbol);
-      if (
-        c.expectedType === "dto" ||
-        c.expectedType === "endpoint" ||
-        c.expectedType === "resource"
-      ) {
+      if (c.expectedType === "dto" || c.expectedType === "endpoint") {
+        expect(firstContent).toContain('from "@bunest/validation"');
+        expect(firstContent).toContain("@Prop(");
+        expect(firstContent).not.toContain("class-validator");
+        expect(firstContent).not.toContain("!:");
+      }
+      if (c.expectedType === "endpoint") {
+        const endpointContent = await Bun.file(out.files[1]!.path).text();
+        expect(endpointContent).toContain("export class CreatePostEndpoint");
+        expect(endpointContent).toContain(
+          'import { CreatePostRequestDto } from "./create-post.dto"',
+        );
+        expect(endpointContent).not.toContain("export class CreatePostRequestDto");
+      }
+      if (c.expectedType === "resource") {
         expect(firstContent).toContain('from "@bunest/validation/validator"');
         expect(firstContent).not.toContain("class-validator");
         expect(firstContent).not.toContain("!:");

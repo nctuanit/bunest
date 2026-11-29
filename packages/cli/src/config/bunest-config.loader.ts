@@ -294,6 +294,16 @@ export interface BunestConfigLike {
     readonly expandAutoModuleGlobs?: boolean;
     readonly aotMacros?: boolean;
     readonly aotDiMetadata?: boolean;
+    readonly compactMetadata?:
+      | boolean
+      | {
+          readonly compactTdz?: boolean;
+          readonly stripReturnType?: boolean;
+          readonly stripMethodDesignType?: boolean;
+          readonly skipRedundantAotDi?: boolean;
+        };
+    readonly slimReflectShim?: boolean;
+    readonly maxBundleSizeKb?: number;
     readonly transforms?: readonly BunestSourceTransformConfigLike[];
   };
 }

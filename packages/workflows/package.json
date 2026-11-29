@@ -4,6 +4,7 @@
   "description": "Durable workflows for Bunest: long-running processes written as plain async code that survive restarts, with replay, signals, timers, sagas, schedules, CQRS, and SQL stores.",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

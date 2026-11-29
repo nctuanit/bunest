@@ -4,6 +4,7 @@
   "description": "File storage for Bunest: unified API for local disks, in-memory storage, and S3/R2/MinIO with native SigV4 fetch, streamed uploads, and signed URLs",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },
@@ -42,12 +43,18 @@
       "import": "./dist/memory/index.js",
       "default": "./dist/memory/index.js"
     },
+    "./r2": {
+      "types": "./src/r2.ts",
+      "bun": "./src/r2.ts",
+      "import": "./dist/r2.js",
+      "default": "./dist/r2.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/index.ts ./src/s3/index.ts ./src/local/index.ts ./src/memory/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
+    "build": "bun build ./src/index.ts ./src/s3/index.ts ./src/local/index.ts ./src/memory/index.ts ./src/r2.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
     "test": "bun test",
     "typecheck": "bun check"
   },

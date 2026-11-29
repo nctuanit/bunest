@@ -1,3 +1,4 @@
+import { resolveServerlessBinding } from "@bunest/core";
 import { QueryFailedError } from "../errors";
 import type {
   CloudflareD1DatabaseLike,
@@ -12,11 +13,18 @@ import {
   type OrmDriver,
 } from "./driver.interface";
 
+export type D1BindingInput =
+  | CloudflareD1DatabaseLike
+  | string
+  | (() => CloudflareD1DatabaseLike);
+
 export interface D1OrmDriverOptions {
   /**
-   * Direct Cloudflare D1 binding (`env.DB`) when running inside Workers / local Miniflare.
+   * Direct Cloudflare D1 binding (`env.DB`), dynamic env binding key (`"DB"`),
+   * or resolver thunk `() => getServerlessEnv<Env>().DB` when running inside
+   * Cloudflare Workers / Miniflare.
    */
-  readonly binding?: CloudflareD1DatabaseLike;
+  readonly binding?: D1BindingInput;
   /**
    * Cloudflare REST API credentials (used over Bun's native `fetch()` when `binding` is omitted).
    */
@@ -105,6 +113,21 @@ export class D1OrmDriver implements OrmDriver {
     });
   }
 
+  private resolveBinding(): CloudflareD1DatabaseLike | undefined {
+    const raw = this.options.binding;
+    if (!raw) return undefined;
+    if (typeof raw === "string") {
+      return resolveServerlessBinding<CloudflareD1DatabaseLike>(
+        raw,
+        "Cloudflare D1Database",
+      );
+    }
+    if (typeof raw === "function") {
+      return raw();
+    }
+    return raw;
+  }
+
   async query<T = Record<string, unknown>>(
     sql: string,
     params: readonly unknown[] = [],
@@ -115,8 +138,9 @@ export class D1OrmDriver implements OrmDriver {
     let queryResult: OrmQueryResult<T>;
     let telemetryCount: number;
     try {
-      if (this.options.binding) {
-        const prepared = this.options.binding.prepare(sql);
+      const resolvedBinding = this.resolveBinding();
+      if (resolvedBinding) {
+        const prepared = resolvedBinding.prepare(sql);
         const stmt = bound.length > 0 ? prepared.bind(...bound) : prepared;
         const res = await stmt.all<T>();
         const rows = res.results ?? [];

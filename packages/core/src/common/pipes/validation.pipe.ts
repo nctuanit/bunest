@@ -1,7 +1,12 @@
 import { BODY_SANITIZED_SYMBOL } from "../constants/tokens";
 import { Inject, Injectable, Optional } from "../decorators/core.decorators";
+import { hasEntitySchema } from "../decorators/entity-schema.decorators";
 import { DecoratorRegistry } from "../metadata/decorator-registry";
 import { HttpStatus } from "../enums/scope.enum";
+import {
+  transformEntityWithPipe,
+  type ValidationPipeInternal,
+} from "../validation/entity-validation.hook";
 import type { ValidationErrorFormat } from "../interfaces/application.interface";
 import type {
   ArgumentMetadata,
@@ -472,6 +477,19 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
     }
 
     const metatype = this.expectedType ?? effectiveMeta.metatype;
+    if (
+      metatype &&
+      typeof metatype === "function" &&
+      hasEntitySchema(metatype)
+    ) {
+      return transformEntityWithPipe(
+        this as unknown as ValidationPipeInternal,
+        value,
+        effectiveMeta,
+        metatype,
+      );
+    }
+
     if (
       !metatype ||
       !this.toValidate({
@@ -1066,6 +1084,9 @@ export class ValidationPipe implements PipeTransform<unknown, unknown> {
   protected async hasValidationRules(
     metatype: Type<unknown>,
   ): Promise<boolean> {
+    if (hasEntitySchema(metatype)) {
+      return true;
+    }
     return getValidationMetadatasForTarget(metatype, false, false).length > 0;
   }
 

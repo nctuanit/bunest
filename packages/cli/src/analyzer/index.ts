@@ -1,4 +1,4 @@
-import { resolve } from "@bunest/core";
+import { existsSyncPath, join, readTextSync, resolve } from "@bunest/core";
 import type { Project, SourceFile } from "../ast";
 import type {
   BunestConfigLike,
@@ -92,11 +92,13 @@ import {
   analyzeProjectDiagnostics,
   runAllBunestDiagnostics,
   runDecoratorDiagnostics,
+  runServerlessEdgeDiagnostics,
   type AnalyzeProjectDiagnosticsOptions,
   type BunestDiagnostic,
   type BunestDiagnosticCode,
   type CoreDiagnosticCode,
   type DecoratorDiagnosticCode,
+  type EdgeDiagnosticCode,
 } from "./diagnostics";
 import {
   buildAddProviderToModuleEdit,
@@ -186,6 +188,26 @@ export interface BunestAnalyzerOptions {
   readonly macroPresets?: Readonly<Record<string, readonly string[]>>;
   readonly customMacros?: readonly CustomMacroPluginInput[];
   readonly customQueryOperators?: readonly CustomQueryOperatorConfigLike[];
+  /**
+   * Optional active serverless preset (e.g. `"cloudflare"`, `"deno-deploy"`).
+   * When omitted, auto-detected from `bunest.json#serverless.preset`.
+   */
+  readonly serverlessPreset?: string;
+}
+
+function readServerlessPresetFromConfig(cwd: string): string | undefined {
+  const cfgPath = join(cwd, "bunest.json");
+  if (!existsSyncPath(cfgPath)) return undefined;
+  try {
+    const parsed = JSON.parse(readTextSync(cfgPath)) as {
+      serverless?: { preset?: unknown };
+    };
+    return typeof parsed?.serverless?.preset === "string"
+      ? parsed.serverless.preset
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface BunestWorkspaceSnapshot {
@@ -210,6 +232,7 @@ export class BunestStaticAnalyzer {
   private readonly customRules?: readonly CustomDiagnosticRule[];
   private readonly presetRules?: readonly string[];
   private readonly customQueryOperators?: readonly CustomQueryOperatorConfigLike[];
+  private readonly explicitServerlessPreset?: string;
   private lastSnapshot?: BunestWorkspaceSnapshot;
 
   constructor(options: BunestAnalyzerOptions) {
@@ -217,6 +240,7 @@ export class BunestStaticAnalyzer {
     this.customRules = options.customRules;
     this.presetRules = options.presetRules;
     this.customQueryOperators = options.customQueryOperators;
+    this.explicitServerlessPreset = options.serverlessPreset;
     this.scanner = new BunestTypegenScanner({
       cwd: resolve(options.cwd),
       sourceRoot: options.sourceRoot ?? "src",
@@ -292,6 +316,9 @@ export class BunestStaticAnalyzer {
         customOperators: this.customQueryOperators,
       });
     const moduleGraph = buildStaticModuleGraph(sourceFiles);
+    const serverlessPreset =
+      this.explicitServerlessPreset ??
+      readServerlessPresetFromConfig(this.scanner.getCwd());
     const diagnostics = runAllBunestDiagnostics({
       sourceFiles,
       scan,
@@ -302,6 +329,7 @@ export class BunestStaticAnalyzer {
       customRules: this.customRules,
       presetRules: this.presetRules,
       bunestConfig: this.bunestConfig,
+      serverlessPreset,
     });
 
     const durationMs = Math.round((performance.now() - start) * 100) / 100;
@@ -396,6 +424,7 @@ export {
   runAllBunestDiagnostics,
   runCustomDiagnosticRules,
   runDecoratorDiagnostics,
+  runServerlessEdgeDiagnostics,
   scanEntitiesAndRepositories,
   scanRouteBodyContracts,
   scanSqlPlaceholders,
@@ -444,6 +473,7 @@ export type {
   DiagnosticRuleContext,
   DiffBodyContractsOptions,
   DiffReplayEvidenceRecord,
+  EdgeDiagnosticCode,
   EntityFieldCategory,
   EntityFieldInfo,
   ErasedTypeKind,

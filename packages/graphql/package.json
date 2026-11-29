@@ -4,6 +4,10 @@
   "description": "Code-first & schema-first GraphQL module, Apollo Server, Federation v2 Subgraph & Gateway drivers, PubSub subscriptions, and GraphiQL explorer for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "./src/decorators/type.decorators.ts",
+    "./dist/index-*.js"
+  ],
   "engines": {
     "bun": ">=1.4.5"
   },

@@ -1,5 +1,10 @@
-import type { OnModuleDestroy } from "@bunest/core";
-import { nowUnixNanoBigInt } from "@bunest/core/common";
+import {
+  registerServerlessFlushHook,
+  type OnInvocationEnd,
+  type OnModuleDestroy,
+  type ServerlessExecutionContext,
+} from "@bunest/core";
+import { isServerlessEnvironment, nowUnixNanoBigInt } from "@bunest/core/common";
 import {
   toOtlpAttributes,
   type OtlpKeyValue,
@@ -91,6 +96,12 @@ export interface OtlpHttpMetricsExporterOptions {
   readonly fetchImpl?: typeof fetch;
   readonly onError?: (error: unknown) => void;
   readonly registry?: MetricsRegistry;
+  /**
+   * When `true` (or `"auto"` in a serverless/edge runtime), disables the
+   * background `setInterval` push loop and flushes at the end of each
+   * serverless invocation via `OnInvocationEnd` / `ctx.waitUntil()`.
+   */
+  readonly serverless?: boolean | "auto";
 }
 
 function nowUnixNanoString(epochMs: number): string {
@@ -112,7 +123,7 @@ function toMetricAttributes(
  * (`histogram`) via native `fetch` to OpenTelemetry Collector, Grafana Mimir/OTLP,
  * Datadog OTLP, or Honeycomb.
  */
-export class OtlpHttpMetricsExporter implements OnModuleDestroy {
+export class OtlpHttpMetricsExporter implements OnModuleDestroy, OnInvocationEnd {
   private readonly endpoint: string;
   private readonly headers: Record<string, string>;
   private readonly timeoutMs: number;
@@ -128,6 +139,7 @@ export class OtlpHttpMetricsExporter implements OnModuleDestroy {
 
   private readonly inFlight = new Set<Promise<void>>();
   private flushTimer?: ReturnType<typeof setInterval>;
+  private readonly unregisterFlushHook?: () => void;
   private isShutDown = false;
 
   constructor(options: OtlpHttpMetricsExporterOptions);
@@ -161,7 +173,10 @@ export class OtlpHttpMetricsExporter implements OnModuleDestroy {
       ...(options.resourceAttributes ?? {}),
     };
 
-    const intervalMs = options.intervalMs ?? 60_000;
+    const isServerlessMode =
+      options.serverless === true ||
+      (options.serverless === "auto" && isServerlessEnvironment());
+    const intervalMs = isServerlessMode ? 0 : (options.intervalMs ?? 60_000);
     if (intervalMs > 0) {
       this.flushTimer = setInterval(() => {
         void this.flush();
@@ -175,6 +190,10 @@ export class OtlpHttpMetricsExporter implements OnModuleDestroy {
         this.flushTimer.unref();
       }
     }
+    this.unregisterFlushHook = registerServerlessFlushHook(
+      () => this.flush(),
+      this,
+    );
   }
 
   /**
@@ -313,6 +332,12 @@ export class OtlpHttpMetricsExporter implements OnModuleDestroy {
     }
   }
 
+  async onInvocationEnd(_ctx: ServerlessExecutionContext): Promise<void> {
+    if (!this.isShutDown) {
+      await this.flush();
+    }
+  }
+
   /**
    * Stops the periodic export timer and performs a final graceful flush.
    */
@@ -321,6 +346,7 @@ export class OtlpHttpMetricsExporter implements OnModuleDestroy {
       return;
     }
     this.isShutDown = true;
+    this.unregisterFlushHook?.();
     if (this.flushTimer !== undefined) {
       clearInterval(this.flushTimer);
       this.flushTimer = undefined;

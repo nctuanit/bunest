@@ -4,9 +4,9 @@
 
 **[Chạy API đầu tiên ->](/overview/first-steps)**
 
-Đoạn mã dưới đây là **trích đoạn controller** từ `examples/hello-world/src/app.module.ts`, sử dụng đúng endpoint `/health` mà bạn sẽ khởi chạy và kiểm chứng trong [Các bước đầu tiên](/overview/first-steps):
+Đoạn mã dưới đây là **trích đoạn controller** từ `examples/hello-world/src/app.controller.ts`, sử dụng đúng endpoint `/health` mà bạn sẽ khởi chạy và kiểm chứng trong [Các bước đầu tiên](/overview/first-steps):
 
-@@filename(examples/hello-world/src/app.module.ts)
+@@filename(examples/hello-world/src/app.controller.ts)
 
 ```ts
 @Controller()

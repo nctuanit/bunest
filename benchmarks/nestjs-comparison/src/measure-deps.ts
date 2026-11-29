@@ -239,7 +239,7 @@ export function measureAllStackFootprints(
   // Measure @bunest/core's core-only closure by excluding @bunest/validation's validation libs
   const bunestCoreClosure = measureClosure(
     "Bunest (core HTTP + DI, excl. validation libs)",
-    ["@bunest/core", "@bunest/core/http", "reflect-metadata"],
+    ["@bunest/core", "@bunest/core/http"],
     repoRoot,
     [rootNodeModules],
     bunestCoreOnlyWs,
@@ -255,7 +255,6 @@ export function measureAllStackFootprints(
       "@bunest/core",
       "@bunest/core",
       "@bunest/core/http",
-      "reflect-metadata",
     ],
     totalPackages: bunestCoreClosure.totalPackages + 1,
     externalNpmPackages: bunestCoreClosure.externalNpmPackages,

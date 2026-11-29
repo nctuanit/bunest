@@ -1,6 +1,3 @@
-import "./mapped-types-transformer.hook";
-import "./entity-validation.hook";
-
 export {
   classTransformerMappedTypeHook,
   registerClassTransformerMappedTypeHook,

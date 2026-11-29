@@ -1,5 +1,4 @@
 import {
-  ClsService,
   DiscoveryService,
   Inject,
   Injectable,
@@ -7,12 +6,17 @@ import {
   ModuleRef,
   Optional,
   restoreClsContext,
+  type ClsServiceLike,
   type InstanceWrapper,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
   type OnModuleInit,
 } from "@bunest/core";
-import { isFunction, isObject } from "@bunest/core/common";
+import {
+  isFunction,
+  isObject,
+  isServerlessEnvironment,
+} from "@bunest/core/common";
 import { SCHEDULE_MODULE_OPTIONS } from "./constants";
 import { CronJob } from "./cron/cron-job";
 import {
@@ -27,6 +31,32 @@ import {
 } from "./scheduler-lock";
 import { SchedulerRegistry } from "./scheduler.registry";
 
+function isClsServiceLikeInstance(
+  value: unknown,
+  token?: unknown,
+): value is ClsServiceLike {
+  if (!isObject(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.isActive !== "function" ||
+    typeof candidate.get !== "function" ||
+    typeof candidate.run !== "function"
+  ) {
+    return false;
+  }
+  if (
+    typeof candidate.getId === "function" &&
+    typeof candidate.set === "function" &&
+    typeof candidate.runWith === "function" &&
+    typeof candidate.runChild === "function"
+  ) {
+    return true;
+  }
+  return typeof token === "function" && token.name === "ClsService";
+}
+
 /**
  * Discovers `@Cron()`, `@Interval()`, and `@Timeout()` methods across all
  * loaded module providers and controllers, respects `ScheduleModuleOptions`
@@ -39,6 +69,7 @@ export class SchedulerExplorer
 {
   private autoCounter = 0;
   private explored = false;
+  private discoveredClsService?: ClsServiceLike;
   private readonly initialDelayTimers = new Map<
     string,
     ReturnType<typeof setTimeout>
@@ -56,8 +87,6 @@ export class SchedulerExplorer
     @Optional()
     @Inject(SCHEDULER_LOCK_DRIVER)
     private readonly lockDriver?: SchedulerLockDriver,
-    @Optional()
-    private readonly clsService?: ClsService,
   ) {}
 
   onModuleInit(): void {
@@ -163,9 +192,14 @@ export class SchedulerExplorer
     }
 
     const className = ctor.name || "Anonymous";
+    const isServerlessPassive =
+      this.moduleOptions.mode === "serverless" ||
+      (this.moduleOptions.mode === "auto" && isServerlessEnvironment());
     const cronEnabled = this.moduleOptions.cronJobs !== false;
-    const intervalsEnabled = this.moduleOptions.intervals !== false;
-    const timeoutsEnabled = this.moduleOptions.timeouts !== false;
+    const intervalsEnabled =
+      !isServerlessPassive && this.moduleOptions.intervals !== false;
+    const timeoutsEnabled =
+      !isServerlessPassive && this.moduleOptions.timeouts !== false;
 
     if (cronEnabled) {
       for (const cronMeta of getCronMetadata(ctor)) {
@@ -211,7 +245,9 @@ export class SchedulerExplorer
           },
         );
         this.registry.addCronJob(name, job);
-        this.startCronJob(name, job, cronMeta.options);
+        if (!isServerlessPassive) {
+          this.startCronJob(name, job, cronMeta.options);
+        }
       }
     }
 
@@ -378,16 +414,21 @@ export class SchedulerExplorer
     };
   }
 
-  private resolveClsService(): ClsService | undefined {
-    let cls = this.clsService;
-    if (!cls && this.moduleRef) {
-      try {
-        cls = this.moduleRef.get(ClsService, { strict: false });
-      } catch {
-        cls = undefined;
+  private resolveClsService(): ClsServiceLike | undefined {
+    if (this.discoveredClsService !== undefined) {
+      return this.discoveredClsService;
+    }
+    const discovery = this.resolveDiscoveryService();
+    if (!discovery) {
+      return undefined;
+    }
+    for (const wrapper of discovery.getProviders()) {
+      if (isClsServiceLikeInstance(wrapper.instance, wrapper.token)) {
+        this.discoveredClsService = wrapper.instance;
+        return wrapper.instance;
       }
     }
-    return cls;
+    return undefined;
   }
 
   private resolveDiscoveryService(): DiscoveryService | undefined {

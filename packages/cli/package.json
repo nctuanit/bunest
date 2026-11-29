@@ -4,6 +4,7 @@
   "description": "Bun-native CLI for scaffolding, code generation, dev watch, and building Bunest applications",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

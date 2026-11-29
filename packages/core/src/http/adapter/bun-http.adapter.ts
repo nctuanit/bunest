@@ -10,6 +10,7 @@ import {
   type HttpSecurityHeadersOptions,
   type HttpsOptions,
   type InterceptorLike,
+  invokeBunServe,
   isFunction,
   Logger,
   type LoggerService,
@@ -2686,9 +2687,7 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     }
 
     try {
-      const started = Bun.serve(
-        serveOptions as unknown as Parameters<typeof Bun.serve>[0],
-      ) as unknown as BunServerLike;
+      const started = invokeBunServe<BunServerLike>(serveOptions);
       this.httpServer = started;
 
       const boundPort = started.port ?? (opts.unix ? 0 : (opts.port ?? 0));

@@ -318,6 +318,39 @@ export class RequestContext {
   }
 
   /**
+   * Returns the active `ServerlessExecutionContext` (if handling a serverless/edge invocation)
+   * without introducing a runtime import cycle between `http/` and `serverless/`.
+   */
+  get serverlessContext():
+    | {
+        readonly platform: string;
+        readonly invocationId: string;
+        readonly env: Readonly<Record<string, unknown>>;
+        readonly rawEvent?: unknown;
+        readonly rawContext?: unknown;
+        readonly deadlineMs?: number;
+        readonly signal?: AbortSignal;
+        waitUntil(promise: Promise<unknown>): void;
+      }
+    | undefined {
+    const storage = (globalThis as Record<PropertyKey, unknown>)[
+      Symbol.for("bunest:serverless:context-storage")
+    ] as { getStore?: () => unknown } | undefined;
+    return storage?.getStore?.() as
+      | {
+          readonly platform: string;
+          readonly invocationId: string;
+          readonly env: Readonly<Record<string, unknown>>;
+          readonly rawEvent?: unknown;
+          readonly rawContext?: unknown;
+          readonly deadlineMs?: number;
+          readonly signal?: AbortSignal;
+          waitUntil(promise: Promise<unknown>): void;
+        }
+      | undefined;
+  }
+
+  /**
    * Adjusts Bun's per-request idle timeout (`server.timeout(req, seconds)`).
    * Pass `0` to disable idle timeout for long-lived streams such as SSE.
    */
@@ -433,7 +466,7 @@ export class RequestContext {
       const parsed = await this.bodyPromise;
       for (let i = 0; i < parsed.files.length; i++) {
         const file = parsed.files[i] as UploadedFileInfo & { path?: string };
-        if (file?.path) {
+        if (file?.path && typeof Bun !== "undefined" && typeof Bun.file === "function") {
           await Bun.file(file.path)
             .delete()
             .catch(() => {});

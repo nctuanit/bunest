@@ -256,15 +256,13 @@ export class ${pascal}Module {}
     case "dto": {
       files.push({
         relativePath: joinRel(folder, `${kebab}.dto.ts`),
-        content: `import { IsOptional, IsString, MinLength } from "@bunest/validation/validator";
+        content: `import { Prop } from "@bunest/validation";
 
 export class ${pascal}Dto {
-  @IsString()
-  @MinLength(1)
+  @Prop({ minLength: 1 })
   name: string;
 
-  @IsOptional()
-  @IsString()
+  @Prop({ optional: true })
   description?: string;
 }
 `,
@@ -873,15 +871,19 @@ describe("${pascal}Middleware", () => {
 
     case "endpoint": {
       files.push({
-        relativePath: joinRel(folder, `${kebab}.endpoint.ts`),
-        content: `import { Body, Controller, Post } from "@bunest/core";
-import { IsString, MinLength } from "@bunest/validation/validator";
+        relativePath: joinRel(folder, `${kebab}.dto.ts`),
+        content: `import { Prop } from "@bunest/validation";
 
 export class ${pascal}RequestDto {
-  @IsString()
-  @MinLength(1)
+  @Prop({ minLength: 1 })
   name: string;
 }
+`,
+      });
+      files.push({
+        relativePath: joinRel(folder, `${kebab}.endpoint.ts`),
+        content: `import { Body, Controller, Post } from "@bunest/core";
+import { ${pascal}RequestDto } from "./${kebab}.dto";
 
 @Controller("/${kebab}")
 export class ${pascal}Endpoint {

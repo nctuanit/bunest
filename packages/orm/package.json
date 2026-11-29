@@ -4,6 +4,7 @@
   "description": "Circular-safe, zero-dependency Bun-native ORM, declarative compiled-once repositories, migrations, and SQL store kit for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },
@@ -66,12 +67,18 @@
       "import": "./dist/integrations/prisma.module.js",
       "default": "./dist/integrations/prisma.module.js"
     },
+    "./d1": {
+      "types": "./src/d1.ts",
+      "bun": "./src/d1.ts",
+      "import": "./dist/d1.js",
+      "default": "./dist/d1.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/index.ts ./src/plugin.ts ./src/store-kit/index.ts ./src/store-kit/postgres/index.ts ./src/store-kit/mysql/index.ts ./src/store-kit/testing/index.ts ./src/integrations/drizzle.module.ts ./src/integrations/prisma.module.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external bun --external bun:sqlite --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
+    "build": "bun build ./src/index.ts ./src/plugin.ts ./src/store-kit/index.ts ./src/store-kit/postgres/index.ts ./src/store-kit/mysql/index.ts ./src/store-kit/testing/index.ts ./src/integrations/drizzle.module.ts ./src/integrations/prisma.module.ts ./src/d1.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external bun --external bun:sqlite --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
     "test": "bun test",
     "typecheck": "bun check"
   },

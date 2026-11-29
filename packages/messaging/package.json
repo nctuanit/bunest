@@ -4,6 +4,7 @@
   "description": "EventEmitter, CQRS, Transactional Outbox/Inbox, and Outbound/Inbound Webhooks with PostgreSQL & MySQL stores for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

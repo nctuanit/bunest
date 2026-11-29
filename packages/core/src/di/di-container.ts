@@ -324,8 +324,8 @@ export class DIContainer
   private readonly _contextOptions: BunestApplicationContextOptions;
   private readonly modulesContainer = new ModulesContainer();
   private readonly externalContextCreator: ExternalContextCreator;
-  private readonly _serializedGraph = new SerializedGraph();
-  private readonly graphInspector: GraphInspector;
+  private _serializedGraph?: SerializedGraph;
+  private _graphInspector?: GraphInspector;
   private readonly dynamicModulesMetadata = new Map<
     string,
     Partial<DynamicModule>
@@ -460,7 +460,10 @@ export class DIContainer
 
     this.discoveryService = new DiscoveryService(this);
     this.lazyModuleLoader = new LazyModuleLoader(this);
-    this.graphInspector = new GraphInspector(this);
+    if (this.snapshotEnabled) {
+      this._serializedGraph = new SerializedGraph();
+      this._graphInspector = new GraphInspector(this);
+    }
     this.externalContextCreator = ExternalContextCreator.fromContainer(this);
 
     for (const mod of this.topologicalModules) {
@@ -481,7 +484,7 @@ export class DIContainer
   }
 
   get serializedGraph(): SerializedGraph {
-    return this._serializedGraph;
+    return this.getSerializedGraph();
   }
 
   getHttpAdapterHost(): HttpAdapterHost {
@@ -497,11 +500,13 @@ export class DIContainer
   }
 
   getSerializedGraph(): SerializedGraph {
+    this._serializedGraph ??= new SerializedGraph();
     return this._serializedGraph;
   }
 
   getGraphInspector(): GraphInspector {
-    return this.graphInspector;
+    this._graphInspector ??= new GraphInspector(this);
+    return this._graphInspector;
   }
 
   // =========================================================================
@@ -1688,7 +1693,7 @@ export class DIContainer
     }
 
     if (this.snapshotEnabled) {
-      this.graphInspector.inspectModules(this.modulesMap);
+      this.getGraphInspector().inspectModules(this.modulesMap);
     }
 
     try {
@@ -1705,7 +1710,7 @@ export class DIContainer
         if (this.bootProfileEnabled) {
           const modStart = performance.now();
           await this.instantiateModuleSingletons(mod);
-          this._serializedGraph.setNodeInitTime(
+          this.getSerializedGraph().setNodeInitTime(
             mod.id,
             Math.max(0, performance.now() - modStart),
           );
@@ -1715,13 +1720,13 @@ export class DIContainer
       }
 
       if (this.snapshotEnabled) {
-        this._serializedGraph.status = "complete";
+        this.getSerializedGraph().status = "complete";
       }
 
       this.initialized = true;
     } catch (err) {
       if (this.snapshotEnabled) {
-        this.graphInspector.registerPartial(err);
+        this.getGraphInspector().registerPartial(err);
       }
       throw err;
     }
@@ -1887,7 +1892,7 @@ export class DIContainer
             undefined,
             new Set(),
           )) as object;
-          this._serializedGraph.setNodeInitTime(
+          this.getSerializedGraph().setNodeInitTime(
             `${mod.id}:controller:${ctrl.name || "<AnonymousController>"}`,
             Math.max(0, performance.now() - ctrlStart),
           );
@@ -3737,10 +3742,10 @@ export class DIContainer
       return { found: true, value: this.externalContextCreator };
     }
     if (Object.is(token, SerializedGraph)) {
-      return { found: true, value: this._serializedGraph };
+      return { found: true, value: this.getSerializedGraph() };
     }
     if (Object.is(token, GraphInspector)) {
-      return { found: true, value: this.graphInspector };
+      return { found: true, value: this.getGraphInspector() };
     }
     return { found: false };
   }
@@ -4975,7 +4980,7 @@ export class DIContainer
             allowRoot,
             inquirer,
           );
-          this._serializedGraph.setNodeInitTime(
+          this.getSerializedGraph().setNodeInitTime(
             `${owner.id}:provider:${formatToken(provider.token)}`,
             Math.max(0, performance.now() - providerStart),
           );

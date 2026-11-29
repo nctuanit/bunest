@@ -4,6 +4,7 @@
   "description": "Language models, agents, streaming, and Model Context Protocol (MCP) server for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

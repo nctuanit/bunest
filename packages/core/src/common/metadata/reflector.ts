@@ -1,7 +1,5 @@
 import { METADATA_KEYS, type MetadataKey } from "../constants/metadata-keys";
 import { Scope } from "../enums/scope.enum";
-import { ternary } from "../utils/ternary.util";
-import { isPlainObject, isUndefined } from "../utils/type-guards.util";
 import { MetadataRegistry } from "./metadata-registry";
 
 export type CustomDecorator<TKey extends MetadataKey = string> =
@@ -25,12 +23,14 @@ export type ReflectableDecorator<TParam, TTransformed = TParam> = ((
 export type MetadataKeyInput<TResult = any> =
   MetadataKey | KeyedMetadataSource<TResult>;
 
-function resolveKey(input: MetadataKeyInput): MetadataKey {
-  if (typeof input === "string" || typeof input === "symbol") {
-    return input;
-  }
-  return input.KEY;
-}
+const resolveKey = (input: MetadataKeyInput): MetadataKey =>
+  typeof input === "string" || typeof input === "symbol" ? input : input.KEY;
+
+const isPlain = (v: unknown): v is Record<string, unknown> => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const p = Object.getPrototypeOf(v);
+  return p === Object.prototype || p === null;
+};
 
 /**
  * Helper service for reading and merging custom metadata across
@@ -40,37 +40,30 @@ export class Reflector {
   static createDecorator<TParam = void, TTransformed = TParam>(
     options: CreateDecoratorOptions<TParam, TTransformed> = {},
   ): ReflectableDecorator<TParam, TTransformed> {
-    const metadataKey: MetadataKey =
-      options.key ?? Symbol("bunest:custom_decorator");
+    const key: MetadataKey = options.key ?? Symbol("bunest:custom_decorator");
 
-    const decoratorFn = (
-      metadataValue?: TParam,
-    ): CustomDecorator<MetadataKey> => {
-      const value = ternary(
-        Boolean(options.transform),
-        () => options.transform!(metadataValue as TParam),
-      )
-        .elseIf(isUndefined(metadataValue), () => ({}) as TTransformed)
-        .elseEval(metadataValue as TTransformed);
+    const factory = (metadataValue?: TParam): CustomDecorator<MetadataKey> => {
+      const value = options.transform
+        ? options.transform(metadataValue as TParam)
+        : metadataValue === undefined
+          ? ({} as TTransformed)
+          : (metadataValue as TTransformed);
 
-      const decorator = (
+      const dec = (
         target: object,
-        _key?: string | symbol,
-        descriptor?: PropertyDescriptor,
+        _k?: string | symbol,
+        desc?: PropertyDescriptor,
       ) => {
-        if (descriptor && descriptor.value !== undefined) {
-          MetadataRegistry.define(metadataKey, value, descriptor.value);
-          return descriptor;
-        }
-        MetadataRegistry.define(metadataKey, value, target);
-        return target;
+        const hasVal = desc && desc.value !== undefined;
+        MetadataRegistry.define(key, value, hasVal ? desc.value : target);
+        return hasVal ? desc : target;
       };
-      decorator.KEY = metadataKey;
-      return decorator as CustomDecorator<MetadataKey>;
+      dec.KEY = key;
+      return dec as CustomDecorator<MetadataKey>;
     };
 
-    decoratorFn.KEY = metadataKey;
-    return decoratorFn as ReflectableDecorator<TParam, TTransformed>;
+    factory.KEY = key;
+    return factory as ReflectableDecorator<TParam, TTransformed>;
   }
 
   get<TResult = any>(
@@ -78,20 +71,21 @@ export class Reflector {
     target: object,
     propertyKey?: string | symbol,
   ): TResult | undefined {
-    const key = resolveKey(metadataKeyOrDecorator);
-    return MetadataRegistry.get<TResult>(key, target, propertyKey);
+    return MetadataRegistry.get<TResult>(
+      resolveKey(metadataKeyOrDecorator),
+      target,
+      propertyKey,
+    );
   }
 
   getAll<TResult extends any[] = any[]>(
     metadataKeyOrDecorator: MetadataKeyInput,
     targets: ReadonlyArray<object | undefined> | null | undefined,
   ): TResult {
-    if (!Array.isArray(targets)) {
-      return [] as unknown as TResult;
-    }
+    if (!Array.isArray(targets)) return [] as unknown as TResult;
     const key = resolveKey(metadataKeyOrDecorator);
-    return targets.map((target) =>
-      target ? MetadataRegistry.get(key, target) : undefined,
+    return targets.map((t) =>
+      t ? MetadataRegistry.get(key, t) : undefined,
     ) as TResult;
   }
 
@@ -99,114 +93,48 @@ export class Reflector {
     metadataKeyOrDecorator: MetadataKeyInput<TResult>,
     targets: ReadonlyArray<object | undefined> | null | undefined,
   ): TResult {
-    if (!Array.isArray(targets)) {
-      return [] as unknown as TResult;
-    }
+    if (!Array.isArray(targets)) return [] as unknown as TResult;
     const key = resolveKey(metadataKeyOrDecorator);
-    const targetSet = new Set<object>();
-    for (let i = 0; i < targets.length; i++) {
-      const t = targets[i];
-      if (t) targetSet.add(t);
-    }
-
-    const expandedAncestors = new Set<Function>();
+    const targetSet = new Set(targets);
+    const expanded = new Set<Function>();
     const values: unknown[] = [];
 
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[i];
+    for (const target of targets) {
       if (!target) continue;
-
       if (typeof target === "function") {
         const chain = MetadataRegistry.getPrototypeChain(target);
         if (chain.length > 1) {
-          const chainEntries: Array<{ cls: Function; value: unknown }> = [];
-          for (let j = 0; j < chain.length; j++) {
-            const cls = chain[j]!;
-            if (
-              cls !== target &&
-              (targetSet.has(cls) || expandedAncestors.has(cls))
-            ) {
+          const entries: Array<[Function, unknown]> = [];
+          for (const cls of chain) {
+            if (cls !== target && (targetSet.has(cls) || expanded.has(cls))) {
               continue;
             }
             const own = MetadataRegistry.getOwn(key, cls);
-            if (own !== undefined) {
-              chainEntries.push({ cls, value: own });
-            }
+            if (own !== undefined) entries.push([cls, own]);
           }
-
-          if (chainEntries.length > 1) {
-            const sample = chainEntries[0]!.value;
-            if (Array.isArray(sample) || isPlainObject(sample)) {
-              for (let j = 0; j < chainEntries.length; j++) {
-                const entry = chainEntries[j]!;
-                if (entry.cls !== target) {
-                  expandedAncestors.add(entry.cls);
-                }
-                values.push(entry.value);
+          if (entries.length) {
+            const first = entries[0]![1];
+            if (entries.length === 1 || Array.isArray(first) || isPlain(first)) {
+              for (const [cls, v] of entries) {
+                if (cls !== target) expanded.add(cls);
+                values.push(v);
               }
-              continue;
+            } else {
+              values.push(entries[entries.length - 1]![1]);
             }
-            // Non-mergeable primitives along prototype chain: most-derived wins
-            values.push(chainEntries[chainEntries.length - 1]!.value);
             continue;
           }
-
-          if (chainEntries.length === 1) {
-            const singleEntry = chainEntries[0]!;
-            if (singleEntry.cls !== target) {
-              expandedAncestors.add(singleEntry.cls);
-            }
-            values.push(singleEntry.value);
-            continue;
-          }
-
-          // Fallback for metadata defined outside chain (e.g. Function.prototype)
-          const fallback = MetadataRegistry.get(key, target);
-          if (fallback !== undefined) {
-            values.push(fallback);
-          }
-          continue;
         }
       }
-
       const val = MetadataRegistry.get(key, target);
-      if (val !== undefined) {
-        values.push(val);
-      }
+      if (val !== undefined) values.push(val);
     }
 
-    if (values.length === 0) {
-      return [] as unknown as TResult;
-    }
-
-    if (values.length === 1) {
-      const single = values[0];
-      if (Array.isArray(single)) {
-        return [...single] as unknown as TResult;
-      }
-      if (isPlainObject(single)) {
-        return { ...single } as unknown as TResult;
-      }
-      return [single] as unknown as TResult;
-    }
-
-    if (values.every((item) => isPlainObject(item))) {
-      let merged: Record<string, unknown> = {};
-      for (const item of values) {
-        merged = { ...merged, ...(item as Record<string, unknown>) };
-      }
-      return merged as unknown as TResult;
-    }
-
-    const merged: unknown[] = [];
-    for (const item of values) {
-      if (Array.isArray(item)) {
-        merged.push(...item);
-      } else {
-        merged.push(item);
-      }
-    }
-    return merged as unknown as TResult;
+    if (!values.length) return [] as unknown as TResult;
+    if (values.every(isPlain)) return Object.assign({}, ...values) as TResult;
+    const out: unknown[] = [];
+    for (const v of values) Array.isArray(v) ? out.push(...v) : out.push(v);
+    return out as unknown as TResult;
   }
 
   getAllAndOverride<TResult = any>(
@@ -217,9 +145,7 @@ export class Reflector {
     for (const target of targets) {
       if (!target) continue;
       const value = MetadataRegistry.get<TResult>(key, target);
-      if (value !== undefined) {
-        return value;
-      }
+      if (value !== undefined) return value;
     }
     return undefined;
   }

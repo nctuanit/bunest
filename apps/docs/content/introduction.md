@@ -4,9 +4,9 @@
 
 **[Run your first API ->](/overview/first-steps)**
 
-The snippet below is a **controller excerpt** from `examples/hello-world/src/app.module.ts`, using the exact `/health` endpoint you will boot and verify in [First steps](/overview/first-steps):
+The snippet below is a **controller excerpt** from `examples/hello-world/src/app.controller.ts`, using the exact `/health` endpoint you will boot and verify in [First steps](/overview/first-steps):
 
-@@filename(examples/hello-world/src/app.module.ts)
+@@filename(examples/hello-world/src/app.controller.ts)
 
 ```ts
 @Controller()

@@ -1,16 +1,24 @@
+import {
+  runtimeCrc32,
+  runtimeFastHash,
+  runtimeHmacSha256,
+  runtimeSha256,
+  toUtf8Bytes,
+} from "../runtime/runtime-compat";
 import { not } from "./predicate.util";
 import { isInteger, isString } from "./type-guards.util";
 
 export type HashEncoding = "hex" | "base64" | "base64url";
 
 /**
- * Computes a SHA-256 digest of a UTF-8 string or byte array using Bun's native `Bun.CryptoHasher`.
+ * Computes a SHA-256 digest of a UTF-8 string or byte array using Bun's native
+ * `Bun.CryptoHasher` on Bun and a pure-TS FIPS 180-4 fallback on Edge runtimes.
  */
 export function sha256(
   input: string | Uint8Array,
   encoding: HashEncoding = "hex",
 ): string {
-  return Bun.CryptoHasher.hash("sha256", input, encoding);
+  return runtimeSha256(input, encoding);
 }
 
 /**
@@ -34,34 +42,35 @@ export function md5(
 }
 
 /**
- * Computes an ultra-fast non-cryptographic 64-bit xxHash64 digest via Bun's Zig-native `Bun.hash.xxHash64`.
+ * Computes an ultra-fast non-cryptographic 64-bit digest via Bun's Zig-native
+ * `Bun.hash.xxHash64` on Bun and FNV-1a 64-bit fallback on Edge runtimes.
  * Ideal for cache keys, ETags, sharding, and deduplication fingerprints.
  */
 export function fastHash(
   input: string | Uint8Array | ArrayBuffer,
   seed?: bigint,
 ): bigint {
-  return seed !== undefined
-    ? Bun.hash.xxHash64(input, seed)
-    : Bun.hash.xxHash64(input);
+  return runtimeFastHash(input, seed);
 }
 
 /**
- * Computes a hardware-accelerated 32-bit CRC32 checksum via Bun's Zig-native `Bun.hash.crc32`.
+ * Computes a hardware-accelerated 32-bit CRC32 checksum via Bun's Zig-native
+ * `Bun.hash.crc32` on Bun and IEEE CRC32 fallback on Edge runtimes.
  */
 export function crc32(input: string | Uint8Array | ArrayBuffer): number {
-  return Bun.hash.crc32(input);
+  return runtimeCrc32(input);
 }
 
 /**
- * Computes an HMAC-SHA256 signature for `data` using `secret` via Bun's native `Bun.CryptoHasher`.
+ * Computes an HMAC-SHA256 signature for `data` using `secret` via Bun's native
+ * `Bun.CryptoHasher` on Bun and a pure-TS RFC 2104 fallback on Edge runtimes.
  */
 export function hmacSha256(
   secret: string | Uint8Array,
   data: string | Uint8Array,
   encoding: HashEncoding = "hex",
 ): string {
-  return new Bun.CryptoHasher("sha256", secret).update(data).digest(encoding);
+  return runtimeHmacSha256(secret, data, encoding);
 }
 
 /**
@@ -91,8 +100,8 @@ export function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
  * Handles differing lengths without leaking early-exit timing on same-length secrets.
  */
 export function timingSafeEqualStr(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
+  const bufA = toUtf8Bytes(a);
+  const bufB = toUtf8Bytes(b);
   return timingSafeEqualBytes(bufA, bufB);
 }
 

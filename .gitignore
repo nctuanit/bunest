@@ -5,6 +5,8 @@ node_modules
 out
 dist
 .bunest
+.vercel
+.wrangler
 .smoke-logs
 *.tgz
 

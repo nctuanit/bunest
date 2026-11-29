@@ -11,6 +11,7 @@ import {
   type LogContextProvider,
 } from "./log-context";
 import { isPlainObject } from "../utils/type-guards.util";
+import { runtimeInspect } from "../runtime/runtime-compat";
 
 export interface ConsoleInspectOptions {
   colors?: boolean;
@@ -91,7 +92,7 @@ function inspect(value: unknown, options: ConsoleInspectOptions): string {
 
     const obj = val as object;
     if (obj instanceof Date || obj instanceof RegExp) {
-      return Bun.inspect(obj, { colors: options.colors });
+      return runtimeInspect(obj, { colors: options.colors });
     }
     if (obj instanceof Error) {
       const header = `${obj.name}: ${obj.message}`;
@@ -190,12 +191,12 @@ function inspect(value: unknown, options: ConsoleInspectOptions): string {
       }
     }
     if (ArrayBuffer.isView(obj) || obj instanceof ArrayBuffer) {
-      return Bun.inspect(obj, {
+      return runtimeInspect(obj, {
         colors: options.colors,
         depth: maxDepth === Infinity ? Infinity : Math.max(0, maxDepth - depth),
         sorted: Boolean(options.sorted),
         compact: compact === true,
-      } as Parameters<typeof Bun.inspect>[1]);
+      });
     }
 
     if (ancestors.has(obj)) {

@@ -4,6 +4,7 @@
   "description": "Unified security, authentication (JWT/JWKS, sessions, TOTP MFA, magic links, OIDC/OAuth2, API keys, Bun.password), policy authorization (@Policy/@Can), CSRF (Bun.CSRF), rate limiting, and security headers for Bunest",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.5"
   },

@@ -364,3 +364,19 @@ export async function runSubprocess(
     }
   });
 }
+
+/**
+ * Starts a native `Bun.serve()` HTTP/WebSocket server instance.
+ * Routed through `fs-runtime` so Edge builds (`fs-runtime.edge.ts`) swap it out
+ * with a zero-`Bun.serve()` stub emitting `BUNEST_E061` (ADR-021).
+ */
+export function invokeBunServe<TServer = unknown>(options: unknown): TServer {
+  if (typeof Bun === "undefined" || typeof Bun.serve !== "function") {
+    throw new Error(
+      "BUNEST_E061: Native TCP server `Bun.serve()` is unavailable on this runtime. Export a Web Fetch handler via `@bunest/core/serverless` instead.",
+    );
+  }
+  return Bun.serve(
+    options as Parameters<typeof Bun.serve>[0],
+  ) as unknown as TServer;
+}

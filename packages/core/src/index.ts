@@ -445,3 +445,20 @@ export {
   type BunestServerOptions,
   type WinterTcFetchHandler,
 } from "./application/serverless";
+export {
+  ExecutionCtx,
+  getServerlessContext,
+  getServerlessEnv,
+  RawEvent,
+  registerServerlessFlushHook,
+  resolveServerlessBinding,
+  SERVERLESS_CONTEXT,
+  SERVERLESS_ENV,
+  ServerlessContextService,
+  ServerlessEnv,
+  waitUntil,
+  type OnInvocationEnd,
+  type ServerlessExecutionContext,
+  type ServerlessFlushHook,
+  type ServerlessPlatform,
+} from "./serverless/serverless-context";

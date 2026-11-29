@@ -34,6 +34,9 @@ import {
   transformDtoMetadataSource,
   type BunestMetadataPluginOptions,
 } from "./metadata.plugin";
+import type { CompactMetadataOptions } from "../types";
+
+export type { CompactMetadataOptions } from "../types";
 
 // ============================================================================
 // Public Types
@@ -123,6 +126,13 @@ export interface BunestPluginOptions {
    */
   readonly aotDiMetadata?: boolean;
   /**
+   * Build-time decorator metadata compaction (hoisted `__bunestTdz` helper, AOT DI dedup
+   * when Stage 5 already emits `design:paramtypes`, and conditional `design:returntype` +
+   * method `design:type: Function` stripping).
+   * @default false
+   */
+  readonly compactMetadata?: boolean | CompactMetadataOptions;
+  /**
    * Custom tsconfig passed to `Bun.Transpiler` in Stage 5.
    */
   readonly tsconfig?: Record<string, unknown>;
@@ -180,6 +190,438 @@ const DEFAULT_CONTROLLER_SUFFIXES = [".controller.ts"] as const;
  */
 const TDZ_METADATA_PATTERN =
   /typeof\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*===\s*"undefined"\s*\?\s*Object\s*:\s*\1\b/g;
+
+/**
+ * Matches TDZ IIFEs previously emitted by `transformCircularMetadataJs`:
+ * `(() => { try { return typeof X === "undefined" ? Object : X; } catch { return Object; } })()`
+ */
+const TDZ_IIFE_PATTERN =
+  /\(\(\)\s*=>\s*\{\s*try\s*\{\s*return\s+typeof\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*===\s*"undefined"\s*\?\s*Object\s*:\s*\1;\s*\}\s*catch\s*\{\s*return\s+Object;\s*\}\s*\}\)\(\)/g;
+
+const LEGACY_DECORATE_CLASS_RE = /\b__legacyDecorateClassTS(?:_[A-Za-z0-9]+)?\(/g;
+const LEGACY_METADATA_RETURN_TYPE_RE =
+  /^__legacyMetadataTS(?:_[A-Za-z0-9]+)?\(\s*["']design:returntype["']\s*,/;
+const LEGACY_METADATA_PARAM_TYPES_RE =
+  /^__legacyMetadataTS(?:_[A-Za-z0-9]+)?\(\s*["']design:paramtypes["']\s*,/;
+const LEGACY_METADATA_METHOD_DESIGN_TYPE_RE =
+  /^__legacyMetadataTS(?:_[A-Za-z0-9]+)?\(\s*["']design:type["']\s*,\s*Function\s*\)$/;
+
+const COMPACT_TDZ_HELPER =
+  "const __bunestTdz = (f) => { try { const v = f(); return v === undefined ? Object : v; } catch { return Object; } };\n";
+
+interface ResolvedCompactMetadataOptions {
+  readonly compactTdz: boolean;
+  readonly stripReturnType: boolean;
+  readonly stripMethodDesignType: boolean;
+  readonly skipRedundantAotDi: boolean;
+}
+
+function resolveCompactMetadataOptions(
+  raw: boolean | CompactMetadataOptions | undefined,
+): ResolvedCompactMetadataOptions {
+  if (!raw) {
+    return {
+      compactTdz: false,
+      stripReturnType: false,
+      stripMethodDesignType: false,
+      skipRedundantAotDi: false,
+    };
+  }
+  if (raw === true) {
+    return {
+      compactTdz: true,
+      stripReturnType: true,
+      stripMethodDesignType: true,
+      skipRedundantAotDi: true,
+    };
+  }
+  return {
+    compactTdz: raw.compactTdz ?? true,
+    stripReturnType: raw.stripReturnType ?? true,
+    stripMethodDesignType: raw.stripMethodDesignType ?? true,
+    skipRedundantAotDi: raw.skipRedundantAotDi ?? true,
+  };
+}
+
+function isIdentStartCharCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 || // _
+    code === 36 // $
+  );
+}
+
+/**
+ * Fast linear scan detecting whether TypeScript source contains a real `@Decorator`
+ * token outside `//` line comments, `/* ... *\/` block comments, and string/template
+ * literals (preventing false triggers on `"@bunest/..."` imports and JSDoc `@param`).
+ */
+export function hasDecoratorCandidate(source: string): boolean {
+  if (!source.includes("@")) {
+    return false;
+  }
+  const len = source.length;
+  let i = 0;
+  // Stack of brace depths for active template-literal `${...}` interpolations
+  const templateBraceStack: number[] = [];
+
+  while (i < len) {
+    const ch = source.charCodeAt(i);
+
+    // Line comment `// ...`
+    if (ch === 47 && i + 1 < len && source.charCodeAt(i + 1) === 47) {
+      i += 2;
+      while (i < len && source.charCodeAt(i) !== 10) i++;
+      continue;
+    }
+
+    // Block comment `/* ... */`
+    if (ch === 47 && i + 1 < len && source.charCodeAt(i + 1) === 42) {
+      i += 2;
+      while (
+        i + 1 < len &&
+        !(source.charCodeAt(i) === 42 && source.charCodeAt(i + 1) === 47)
+      ) {
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+
+    // Single or double-quoted string literal
+    if (ch === 34 || ch === 39) {
+      const quote = ch;
+      i++;
+      while (i < len) {
+        const c = source.charCodeAt(i);
+        if (c === 92) {
+          i += 2;
+          continue;
+        }
+        if (c === quote || c === 10) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // Template literal start `` ` ``
+    if (ch === 96) {
+      i++;
+      while (i < len) {
+        const c = source.charCodeAt(i);
+        if (c === 92) {
+          i += 2;
+          continue;
+        }
+        if (c === 96) {
+          i++;
+          break;
+        }
+        if (c === 36 && i + 1 < len && source.charCodeAt(i + 1) === 123) {
+          // Enter `${...}` expression inside template literal
+          templateBraceStack.push(0);
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // Track braces when inside template `${...}` expression
+    if (templateBraceStack.length > 0) {
+      if (ch === 123) {
+        templateBraceStack[templateBraceStack.length - 1]! += 1;
+        i++;
+        continue;
+      }
+      if (ch === 125) {
+        const top = templateBraceStack[templateBraceStack.length - 1]!;
+        if (top > 0) {
+          templateBraceStack[templateBraceStack.length - 1] = top - 1;
+          i++;
+          continue;
+        }
+        // Exit `${...}` and resume scanning the enclosing template literal
+        templateBraceStack.pop();
+        i++;
+        while (i < len) {
+          const c = source.charCodeAt(i);
+          if (c === 92) {
+            i += 2;
+            continue;
+          }
+          if (c === 96) {
+            i++;
+            break;
+          }
+          if (c === 36 && i + 1 < len && source.charCodeAt(i + 1) === 123) {
+            templateBraceStack.push(0);
+            i += 2;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+    }
+
+    // Real `@Ident` candidate in code!
+    if (ch === 64 && i + 1 < len && isIdentStartCharCode(source.charCodeAt(i + 1))) {
+      return true;
+    }
+
+    i++;
+  }
+
+  return false;
+}
+
+/**
+ * Finds the matching closing delimiter (`)` or `]`) for the opening delimiter at `openIndex`,
+ * respecting nested delimiters, comments, and string/template literals.
+ */
+function findMatchingDelimiter(
+  code: string,
+  openIndex: number,
+  openChar: string,
+  closeChar: string,
+): number {
+  let depth = 0;
+  const len = code.length;
+  for (let i = openIndex; i < len; i++) {
+    const ch = code[i]!;
+    if (ch === "/" && code[i + 1] === "/") {
+      i += 2;
+      while (i < len && code[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && code[i + 1] === "*") {
+      i += 2;
+      while (i + 1 < len && !(code[i] === "*" && code[i + 1] === "/")) i++;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const q = ch;
+      i++;
+      while (i < len) {
+        if (code[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (code[i] === q) break;
+        i++;
+      }
+      continue;
+    }
+    if (ch === openChar) {
+      depth++;
+    } else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Splits a comma-separated list inside balanced `(...)` or `[...]` at top-level depth 0.
+ */
+function splitTopLevelItems(
+  inner: string,
+): Array<{ readonly start: number; readonly end: number; readonly text: string }> {
+  const items: Array<{ readonly start: number; readonly end: number; readonly text: string }> = [];
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let itemStart = 0;
+  const len = inner.length;
+
+  for (let i = 0; i < len; i++) {
+    const ch = inner[i]!;
+    if (ch === "/" && inner[i + 1] === "/") {
+      i += 2;
+      while (i < len && inner[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && inner[i + 1] === "*") {
+      i += 2;
+      while (i + 1 < len && !(inner[i] === "*" && inner[i + 1] === "/")) i++;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const q = ch;
+      i++;
+      while (i < len) {
+        if (inner[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (inner[i] === q) break;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "(") paren++;
+    else if (ch === ")") paren--;
+    else if (ch === "[") bracket++;
+    else if (ch === "]") bracket--;
+    else if (ch === "{") brace++;
+    else if (ch === "}") brace--;
+    else if (ch === "," && paren === 0 && bracket === 0 && brace === 0) {
+      items.push({ start: itemStart, end: i, text: inner.slice(itemStart, i) });
+      itemStart = i + 1;
+    }
+  }
+  if (itemStart < len || items.length > 0) {
+    const tail = inner.slice(itemStart);
+    if (tail.trim().length > 0) {
+      items.push({ start: itemStart, end: len, text: tail });
+    }
+  }
+  return items;
+}
+
+/**
+ * Compacts emitted TypeScript/Bun legacy decorator metadata JS:
+ * 1. Conditionally strips `__legacyMetadataTS("design:returntype", ...)` calls.
+ * 2. Conditionally strips redundant `__legacyMetadataTS("design:type", Function)` inside
+ *    method decoration arrays (never touching property fields where 4th arg is `undefined`/`void 0`).
+ * 3. Rewrites TDZ metadata guards to a hoisted 1-line helper `__bunestTdz(() => Ident)`.
+ */
+export function compactEmittedMetadataJs(
+  jsCode: string,
+  options: CompactMetadataOptions = {},
+): string {
+  const opts = resolveCompactMetadataOptions(options);
+  if (!opts.compactTdz && !opts.stripReturnType && !opts.stripMethodDesignType) {
+    return jsCode;
+  }
+  if (
+    !jsCode.includes("__legacyMetadataTS") &&
+    !jsCode.includes("design:type") &&
+    !jsCode.includes("design:paramtypes") &&
+    !jsCode.includes("design:returntype")
+  ) {
+    return jsCode;
+  }
+
+  let code = jsCode;
+
+  // Step 1: Balanced-paren stripping inside `__legacyDecorateClassTS*( [...], ... )`
+  if (opts.stripReturnType || opts.stripMethodDesignType) {
+    const edits: Array<{ readonly start: number; readonly end: number; readonly replacement: string }> = [];
+    LEGACY_DECORATE_CLASS_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = LEGACY_DECORATE_CLASS_RE.exec(code)) !== null) {
+      const openParenIdx = match.index + match[0].length - 1;
+      const closeParenIdx = findMatchingDelimiter(code, openParenIdx, "(", ")");
+      if (closeParenIdx === -1) continue;
+
+      const argsInner = code.slice(openParenIdx + 1, closeParenIdx);
+      const args = splitTopLevelItems(argsInner);
+      if (args.length < 2) continue;
+
+      const arrArg = args[0]!;
+      const arrTrimmed = arrArg.text.trim();
+      if (!arrTrimmed.startsWith("[") || !arrTrimmed.endsWith("]")) continue;
+
+      const arrLeadingOffset = arrArg.text.indexOf("[");
+      const arrAbsStart = openParenIdx + 1 + arrArg.start + arrLeadingOffset;
+      const arrAbsEnd = findMatchingDelimiter(code, arrAbsStart, "[", "]");
+      if (arrAbsEnd === -1) continue;
+
+      const elemInner = code.slice(arrAbsStart + 1, arrAbsEnd);
+      const elements = splitTopLevelItems(elemInner);
+      if (elements.length === 0) continue;
+
+      const hasSiblingParamTypes = elements.some((el) =>
+        LEGACY_METADATA_PARAM_TYPES_RE.test(el.text.trim()),
+      );
+      const fourthArg = args[3]?.text.trim();
+      const isMethodDecoration =
+        args.length >= 3 && (fourthArg === "null" || hasSiblingParamTypes);
+
+      const kept: string[] = [];
+      let strippedAny = false;
+      for (const el of elements) {
+        const trimmed = el.text.trim();
+        if (
+          opts.stripReturnType &&
+          LEGACY_METADATA_RETURN_TYPE_RE.test(trimmed)
+        ) {
+          strippedAny = true;
+          continue;
+        }
+        if (
+          opts.stripMethodDesignType &&
+          isMethodDecoration &&
+          LEGACY_METADATA_METHOD_DESIGN_TYPE_RE.test(trimmed)
+        ) {
+          strippedAny = true;
+          continue;
+        }
+        kept.push(trimmed);
+      }
+
+      if (strippedAny) {
+        const replacement =
+          kept.length > 0 ? `[\n  ${kept.join(",\n  ")}\n]` : "[]";
+        edits.push({ start: arrAbsStart, end: arrAbsEnd + 1, replacement });
+      }
+      LEGACY_DECORATE_CLASS_RE.lastIndex = closeParenIdx + 1;
+    }
+
+    if (edits.length > 0) {
+      let out = "";
+      let cursor = 0;
+      for (const e of edits) {
+        out += code.slice(cursor, e.start) + e.replacement;
+        cursor = e.end;
+      }
+      out += code.slice(cursor);
+      code = out;
+    }
+  }
+
+  // Step 2: Compact TDZ guards into hoisted `__bunestTdz(() => Ident)`
+  if (opts.compactTdz) {
+    let tdzCount = 0;
+    code = code.replace(TDZ_IIFE_PATTERN, (_match, ident: string) => {
+      tdzCount++;
+      return `__bunestTdz(() => ${ident})`;
+    });
+    if (
+      code.includes("__legacyMetadataTS") ||
+      code.includes("design:type") ||
+      code.includes("design:paramtypes") ||
+      code.includes("design:returntype")
+    ) {
+      code = code.replace(TDZ_METADATA_PATTERN, (_match, ident: string) => {
+        tdzCount++;
+        return `__bunestTdz(() => ${ident})`;
+      });
+    }
+    if (
+      tdzCount > 0 &&
+      !code.includes("const __bunestTdz") &&
+      !code.includes("var __bunestTdz") &&
+      !code.includes("function __bunestTdz")
+    ) {
+      const insertAt = findImportInsertionOffset(code);
+      code =
+        code.slice(0, insertAt) + COMPACT_TDZ_HELPER + code.slice(insertAt);
+    }
+  }
+
+  return code;
+}
 
 // ============================================================================
 // Standalone Stage 5 Helper (Zero `@bunest/orm` Import)
@@ -991,6 +1433,15 @@ function createStage5Transpiler(
   });
 }
 
+function isStage5EmitDecoratorMetadataEnabled(
+  tsconfig?: Record<string, unknown>,
+): boolean {
+  const compilerOptions = tsconfig?.compilerOptions as
+    | { readonly emitDecoratorMetadata?: unknown }
+    | undefined;
+  return compilerOptions?.emitDecoratorMetadata !== false;
+}
+
 function resolveMergedPluginOptions(
   options: BunestPluginOptions,
 ): {
@@ -1001,6 +1452,7 @@ function resolveMergedPluginOptions(
   readonly expandAutoModuleGlobs: boolean;
   readonly swaggerMetadata: boolean | BunestMetadataPluginOptions;
   readonly ormCircularSafe: boolean;
+  readonly compactMetadata: ResolvedCompactMetadataOptions;
   readonly transforms: readonly BunestSourceTransform[];
 } {
   const cfgPlugin = options.config?.plugin;
@@ -1021,6 +1473,9 @@ function resolveMergedPluginOptions(
     true;
   const ormCircularSafe =
     options.ormCircularSafe ?? cfgPlugin?.ormCircularSafe ?? true;
+  const compactMetadata = resolveCompactMetadataOptions(
+    options.compactMetadata ?? cfgPlugin?.compactMetadata,
+  );
   const transforms: BunestSourceTransform[] = [
     ...(cfgPlugin?.transforms ?? []),
     ...(options.transforms ?? []),
@@ -1033,6 +1488,7 @@ function resolveMergedPluginOptions(
     expandAutoModuleGlobs,
     swaggerMetadata,
     ormCircularSafe,
+    compactMetadata,
     transforms,
   };
 }
@@ -1275,7 +1731,12 @@ export function transformBunestSource(
     }
   }
 
-  if (merged.aotDiMetadata) {
+  const skipAotDi =
+    merged.compactMetadata.skipRedundantAotDi &&
+    merged.ormCircularSafe &&
+    isStage5EmitDecoratorMetadataEnabled(options.tsconfig);
+
+  if (merged.aotDiMetadata && !skipAotDi) {
     const res = runAotDiMetadataStage(code, options);
     if (res.modified) {
       code = res.code;
@@ -1327,10 +1788,15 @@ export function transformBunestSource(
   }
 
   const tsLoader: "ts" | "tsx" = filePath.endsWith(".tsx") ? "tsx" : "ts";
-  if (merged.ormCircularSafe && (modified || code.includes("@"))) {
+  if (merged.ormCircularSafe && (modified || hasDecoratorCandidate(code))) {
     const transpiler = createStage5Transpiler(tsLoader, options.tsconfig);
     const js = transpiler.transformSync(code);
-    const safeJs = transformCircularMetadataJs(js);
+    const safeJs = merged.compactMetadata.compactTdz
+      ? compactEmittedMetadataJs(js, merged.compactMetadata)
+      : compactEmittedMetadataJs(
+          transformCircularMetadataJs(js),
+          merged.compactMetadata,
+        );
     stagesApplied.push("ormCircularSafe");
     return {
       code: safeJs,
@@ -1413,7 +1879,12 @@ export async function transformBunestSourceAsync(
     }
   }
 
-  if (merged.aotDiMetadata) {
+  const skipAotDi =
+    merged.compactMetadata.skipRedundantAotDi &&
+    merged.ormCircularSafe &&
+    isStage5EmitDecoratorMetadataEnabled(options.tsconfig);
+
+  if (merged.aotDiMetadata && !skipAotDi) {
     const res = runAotDiMetadataStage(code, options);
     if (res.modified) {
       code = res.code;
@@ -1460,12 +1931,17 @@ export async function transformBunestSourceAsync(
   }
 
   const tsLoader: "ts" | "tsx" = filePath.endsWith(".tsx") ? "tsx" : "ts";
-  if (merged.ormCircularSafe && (modified || code.includes("@"))) {
+  if (merged.ormCircularSafe && (modified || hasDecoratorCandidate(code))) {
     const transpiler =
       cachedTranspilers?.[tsLoader] ??
       createStage5Transpiler(tsLoader, options.tsconfig);
     const js = transpiler.transformSync(code);
-    const safeJs = transformCircularMetadataJs(js);
+    const safeJs = merged.compactMetadata.compactTdz
+      ? compactEmittedMetadataJs(js, merged.compactMetadata)
+      : compactEmittedMetadataJs(
+          transformCircularMetadataJs(js),
+          merged.compactMetadata,
+        );
     stagesApplied.push("ormCircularSafe");
     return {
       code: safeJs,
@@ -1576,7 +2052,11 @@ export function createBunestPlugin(
                 : DEFAULT_CONTROLLER_SUFFIXES,
             ));
 
-        if (!source.includes("@") && !mayNeedSwagger && !hasUserTransforms) {
+        if (
+          !hasDecoratorCandidate(source) &&
+          !mayNeedSwagger &&
+          !hasUserTransforms
+        ) {
           if (detectedBuildMode) return undefined;
           return { contents: source, loader: defaultLoader };
         }

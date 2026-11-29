@@ -119,6 +119,75 @@ export class ReportService {}`,
       "Or import the module that provides it and re-export that module.",
     ],
   },
+  BUNEST_E060: {
+    code: "BUNEST_E060",
+    name: "ServerlessColdStartException",
+    title: "Serverless cold-start bootstrap failed or timed out",
+    summary:
+      "The serverless handler failed to bootstrap the Bunest application or exceeded its configured `coldStartTimeoutMs` budget.",
+    fixes: [
+      "Check module providers, async `onModuleInit` hooks, and database/cache connections for slow or failing startup logic.",
+      "Enable AOT metadata bundling via `bunest build --preset=<platform>` and defer heavy remote connections until first use (`lazyConnect: true`).",
+      "Increase `coldStartTimeoutMs` if initialization legitimately needs more time.",
+    ],
+  },
+  BUNEST_E061: {
+    code: "BUNEST_E061",
+    name: "ServerlessUnsupportedRuntimeException",
+    title: "API or feature is unavailable in this serverless/edge runtime",
+    summary:
+      "An operation requiring POSIX filesystem, OS subprocesses, raw TCP sockets, or a Bun-only native API was invoked inside an isolated Edge runtime.",
+    fixes: [
+      "Replace disk-based storage (`LocalDisk`, `SqliteOrmDriver`) with edge-compatible drivers (`CloudflareR2Disk`, `S3Disk`, `D1OrmDriver`, `LibSqlOrmDriver`, `HttpSqlOrmDriver`).",
+      "Build with `bunest build --preset=cloudflare` (or `deno-deploy`) so `@AutoModule` globs expand to static manifests at build time.",
+      "If you need full POSIX/Bun APIs, deploy to a Tier-1 Bun serverless target (`aws-lambda`, `vercel`, or `container`).",
+    ],
+  },
+  BUNEST_E062: {
+    code: "BUNEST_E062",
+    name: "ServerlessBindingNotFoundException",
+    title: "Serverless environment binding not found",
+    summary:
+      "A driver or handler attempted to resolve a dynamic runtime binding (such as Cloudflare `D1`, `KV`, or `R2`) from the active serverless `env`, but the binding key was missing.",
+    fixes: [
+      "Verify the binding name in `wrangler.toml` / platform settings matches the string key configured in Bunest (e.g. `d1Binding: \"DB\"`, `binding: \"KV\"`, `binding: \"BUCKET\"`).",
+      "Ensure the code executes inside a serverless handler (`createCloudflareHandler`, `createVercelHandler`, `createLambdaHandler`) so per-invocation `env` is populated.",
+    ],
+  },
+  BUNEST_E063: {
+    code: "BUNEST_E063",
+    name: "ServerlessTriggerNotFoundException",
+    title: "Serverless trigger handler not found",
+    summary:
+      "An incoming Cron, Queue, SQS, or EventBridge invocation could not be matched to any registered `@Cron()` job or `@Processor()` queue consumer.",
+    fixes: [
+      "Verify the cron name/expression or queue name matches the `@Cron(...)` / `@Processor(...)` registration in your modules.",
+      "Import `ScheduleModule.forRoot({ mode: \"serverless\" })` or `QueueModule.forRoot({ mode: \"serverless\" })` in your root module.",
+      "Configure explicit routing maps via `scheduled: { ... }` or `queues: { ... }` in your serverless adapter options.",
+    ],
+  },
+  BUNEST_E064: {
+    code: "BUNEST_E064",
+    name: "LambdaRuntimeApiException",
+    title: "AWS Lambda Custom Runtime API error",
+    summary:
+      "The Bunest AWS Lambda custom runtime loop failed to communicate with `AWS_LAMBDA_RUNTIME_API`.",
+    fixes: [
+      "Confirm `AWS_LAMBDA_RUNTIME_API` is set in the environment (provided automatically by AWS Lambda custom runtimes).",
+      "Verify the Lambda execution role and network configuration permit loopback access to the runtime API host.",
+    ],
+  },
+  BUNEST_E065: {
+    code: "BUNEST_E065",
+    name: "ServerlessDeadlineExceededException",
+    title: "Serverless invocation deadline exceeded",
+    summary:
+      "The active serverless invocation approached or exceeded its platform execution timeout and was aborted so telemetry and logs could flush cleanly.",
+    fixes: [
+      "Optimize slow downstream I/O, pass `ctx.signal` to outbound `fetch()` / DB calls, or move long-running work to an async queue or `@bunest/workflows`.",
+      "Adjust the platform timeout (e.g. Lambda Timeout / Vercel `maxDuration`) or `deadlineBufferMs` in adapter options.",
+    ],
+  },
   BUNEST_E101: {
     code: "BUNEST_E101",
     name: "DuplicateRouteException",

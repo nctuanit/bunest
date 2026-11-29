@@ -6,6 +6,7 @@ import {
   NotFoundException,
   type RedirectMetadata,
   type RouteHttpMethod,
+  runtimeSleep,
   type SseMessageEvent,
   type SseOptions,
   StreamableFile,
@@ -716,7 +717,7 @@ export function serializeResponse(
         async pull(controller) {
           const step = await reader.read();
           if (step.done) {
-            await Bun.sleep(0);
+            await runtimeSleep(0);
             controller.close();
             return;
           }
@@ -885,7 +886,7 @@ function createBufferedOrChunkedResponse(
             controller.enqueue(bytes);
           }
         } else {
-          await Bun.sleep(0);
+          await runtimeSleep(0);
           controller.close();
         }
       },
@@ -1163,7 +1164,7 @@ function createStreamableForwardingStream(
           if (step.done || cleanedUp || signal.aborted) {
             cleanup();
             if (options?.delayClose) {
-              await Bun.sleep(0);
+              await runtimeSleep(0);
             }
             try {
               controller.close();
@@ -1181,7 +1182,7 @@ function createStreamableForwardingStream(
           signal.removeEventListener("abort", onAbort);
           void reader.cancel().catch(() => {});
           const action = options?.onError ? options.onError(err) : "error";
-          await Bun.sleep(5);
+          await runtimeSleep(5);
           try {
             if (action === "close") {
               controller.close();
@@ -1263,7 +1264,7 @@ function createResumedReaderStream(
         if (step.done || cleanedUp || signal.aborted) {
           cleanup();
           if (options?.delayClose) {
-            await Bun.sleep(0);
+            await runtimeSleep(0);
           }
           try {
             controller.close();
@@ -1282,7 +1283,7 @@ function createResumedReaderStream(
         void reader.cancel().catch(() => {});
         const action = options?.onError ? options.onError(err) : "error";
         // Allow Bun.serve to flush any already-enqueued first chunk before aborting the stream
-        await Bun.sleep(5);
+        await runtimeSleep(5);
         try {
           if (action === "close") {
             controller.close();
