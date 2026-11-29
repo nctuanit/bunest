@@ -119,7 +119,17 @@ describeConformance(
           pathToSource: "src",
           outDir: "src",
         });
-        Bun.spawnSync(["touch", "-t", "202001010000.00", first.outputPath]);
+        if (process.platform === "win32") {
+          const escapedPath = first.outputPath.replace(/'/g, "''");
+          Bun.spawnSync([
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            `(Get-Item -LiteralPath '${escapedPath}').LastWriteTimeUtc = [DateTime]'2020-01-01T00:00:00Z'`,
+          ]);
+        } else {
+          Bun.spawnSync(["touch", "-t", "202001010000.00", first.outputPath]);
+        }
         const beforeMtime = statSyncPath(first.outputPath).mtimeMs;
 
         await generateMetadataFile({

@@ -2694,7 +2694,14 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
       const boundPort = started.port ?? (opts.unix ? 0 : (opts.port ?? 0));
       const boundHost =
         started.hostname ?? (opts.unix ? "" : (opts.hostname ?? "localhost"));
-      const url = started.url.toString();
+      let url: string;
+      try {
+        url = started.url.toString();
+      } catch {
+        url = opts.unix
+          ? `unix://${opts.unix.replace(/\\/g, "/")}`
+          : `http://${boundHost}:${boundPort}/`;
+      }
 
       if (onListen) {
         onListen();

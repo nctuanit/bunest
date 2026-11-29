@@ -44,7 +44,7 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
     class UnixModule {}
 
     const sockPath = join(
-      "/tmp",
+      Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp",
       `bunest-unix-${Date.now()}-${Math.random().toString(16).slice(2)}.sock`,
     );
     const app = await BunestFactory.create(UnixModule);
@@ -821,7 +821,7 @@ describe("Wave 2 — Bun 1.4.5 Native HTTP & WebSocket optimizations", () => {
 
     // Standalone BunWebSocketAdapter.listen({ unix })
     const sockPath = join(
-      "/tmp",
+      Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp",
       `bunest-ws-unix-${Date.now()}-${Math.random().toString(16).slice(2)}.sock`,
     );
     try {

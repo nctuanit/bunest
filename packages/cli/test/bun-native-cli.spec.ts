@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { BunSecretsBackend } from "@bunest/core/config";
-import { ensureDir, join, removePath } from "@bunest/core";
+import { ensureDir, join, removePath, resolve } from "@bunest/core";
 import {
   buildProject,
   deleteCliSecret,
@@ -71,8 +71,8 @@ describe("Wave 8 — @bunest/cli Bun 1.4.5 Native Features", () => {
   });
 
   it("buildProject & deployProject support --bytecode for --compile and --archive (.tar.gz verified via Bun.Archive)", async () => {
-    const tmpDir = join(
-      "/tmp",
+    const tmpDir = resolve(
+      Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp",
       `bunest-cli-w8-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await ensureDir(join(tmpDir, "src"));

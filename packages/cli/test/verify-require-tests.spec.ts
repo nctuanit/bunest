@@ -339,10 +339,12 @@ describe("OrderFlow", () => {
 
     const parsed = parseTestOutput(
       [
-        "test/orders.spec.ts:",
+        "::group::test/orders.spec.ts:",
         "(fail) Orders > a [1ms]",
-        "my tests\\order flow.spec.ts:",
+        "::endgroup::",
+        "::group::my tests\\order flow.spec.ts:",
         "(fail) OrderFlow > b [1ms]",
+        "::endgroup::",
         " 0 pass",
         " 2 fail",
       ].join("\n"),

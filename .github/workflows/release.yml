@@ -80,22 +80,29 @@ jobs:
         run: bun run scripts/publish-packages.ts --dry-run --expect-version="$TAG"
 
       - name: Publish packages to npm (when NPM_TOKEN is configured)
-        if: ${{ secrets.NPM_TOKEN != '' }}
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
         run: |
+          if [ -z "$NPM_CONFIG_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not configured — skipping npm publish."
+            exit 0
+          fi
           echo "//registry.npmjs.org/:_authToken=${NPM_CONFIG_TOKEN}" > ~/.npmrc
           bun run scripts/publish-packages.ts --expect-version="$TAG" --skip-existing --provenance
 
       - name: Verify all published packages are live on npm
-        if: ${{ secrets.NPM_TOKEN != '' }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-        run: bun run scripts/publish-packages.ts --status --registry=https://registry.npmjs.org --version="$TAG"
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not configured — skipping npm publish verification."
+            exit 0
+          fi
+          bun run scripts/publish-packages.ts --status --registry=https://registry.npmjs.org --version="$TAG"
 
       - name: Write npm publish summary
         env:
@@ -183,18 +190,26 @@ jobs:
           fi
 
       - name: Publish to VS Code Marketplace (when VSCE_PAT is configured)
-        if: ${{ secrets.VSCE_PAT != '' }}
         working-directory: apps/vscode-bunest
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: bunx @vscode/vsce publish --packagePath "${{ steps.vsix.outputs.file }}" -p "$VSCE_PAT"
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "VSCE_PAT secret is not configured — skipping VS Code Marketplace publish."
+            exit 0
+          fi
+          bunx @vscode/vsce publish --packagePath "${{ steps.vsix.outputs.file }}" -p "$VSCE_PAT"
 
       - name: Publish to Open VSX (when OVSX_PAT is configured)
-        if: ${{ secrets.OVSX_PAT != '' }}
         working-directory: apps/vscode-bunest
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: bunx ovsx publish "${{ steps.vsix.outputs.file }}" -p "$OVSX_PAT"
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "OVSX_PAT secret is not configured — skipping Open VSX publish."
+            exit 0
+          fi
+          bunx ovsx publish "${{ steps.vsix.outputs.file }}" -p "$OVSX_PAT"
 
       - name: Write job summary
         env:

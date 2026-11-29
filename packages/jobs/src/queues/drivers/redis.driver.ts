@@ -144,7 +144,11 @@ export class RedisQueueDriver implements QueueDriver {
     options: RedisQueueDriverOptions = {},
   ) {
     if (typeof redis === "string") {
-      const client = new Bun.RedisClient(redis);
+      const client = new Bun.RedisClient(redis, {
+        autoReconnect: true,
+        maxRetries: 25,
+        connectionTimeout: 3_000,
+      });
       this.nativeRedis = client;
       this.redis = createBunRedisQueueClient(client);
     } else if (redis instanceof Bun.RedisClient) {
@@ -181,12 +185,14 @@ export class RedisQueueDriver implements QueueDriver {
 
   /**
    * Health probe verifying that the underlying Redis connection is reachable.
+   * Bounded by `timeoutMs` (default `2000ms`) so offline-queued `Bun.RedisClient`
+   * probes never hang indefinitely during a live Redis outage.
    */
-  async ping(): Promise<boolean> {
+  async ping(timeoutMs = 2_000): Promise<boolean> {
     if (this.closed) {
       return false;
     }
-    try {
+    const probe = (async (): Promise<boolean> => {
       if (this.nativeRedis) {
         const res = await this.nativeRedis.send("PING", []);
         return res === "PONG" || res === true;
@@ -200,8 +206,27 @@ export class RedisQueueDriver implements QueueDriver {
       }
       await this.redis.get(`${this.prefix}:__ping__`);
       return true;
-    } catch {
-      return false;
+    })().catch(() => false);
+
+    if (timeoutMs <= 0) {
+      return probe;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        probe,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+          if (typeof (timer as { unref?: () => void }).unref === "function") {
+            (timer as { unref: () => void }).unref();
+          }
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
   }
 

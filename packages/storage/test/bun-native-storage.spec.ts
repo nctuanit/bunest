@@ -430,14 +430,30 @@ describe("Wave 5 — @bunest/storage Bun 1.4.5 Native APIs (S3File.writer, Bun.A
     expect(pngRes.format).toBe("png");
     expect(pngRes.contentType).toBe("image/png");
 
-    const avifRes = await transformImage(PNG_1X1, {
-      width: 4,
-      height: 4,
-      format: "avif",
-      quality: 60,
-    });
-    expect(avifRes.format).toBe("avif");
-    expect(avifRes.contentType).toBe("image/avif");
+    try {
+      const avifRes = await transformImage(PNG_1X1, {
+        width: 4,
+        height: 4,
+        format: "avif",
+        quality: 60,
+      });
+      expect(avifRes.format).toBe("avif");
+      expect(avifRes.contentType).toBe("image/avif");
+      expect(avifRes.bytes.byteLength).toBeGreaterThan(0);
+    } catch (err) {
+      // AVIF encoding in Bun.Image requires an OS AV1 encoder (available on macOS;
+      // absent on minimal Ubuntu/Windows runners where Bun throws ERR_IMAGE_FORMAT_UNSUPPORTED or ERR_IMAGE_ENCODE_FAILED).
+      expect(err).toBeInstanceOf(StorageError);
+      const cause = (err as StorageError).cause as
+        | { code?: string; message?: string }
+        | undefined;
+      const msg = `${(err as Error).message} ${cause?.message ?? ""}`;
+      expect(
+        cause?.code === "ERR_IMAGE_FORMAT_UNSUPPORTED" ||
+          cause?.code === "ERR_IMAGE_ENCODE_FAILED" ||
+          /format not supported|encode failed/i.test(msg),
+      ).toBe(true);
+    }
 
     // Empty & invalid buffers and invalid rotate angles fail cleanly with StorageError
     await expect(inspectImage(new Uint8Array(0))).rejects.toBeInstanceOf(

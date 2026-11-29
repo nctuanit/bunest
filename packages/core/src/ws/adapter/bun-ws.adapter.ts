@@ -1143,10 +1143,22 @@ export class BunWebSocketAdapter extends AbstractWsAdapter {
     this.standaloneServer = started;
     this.activeBunServer = started;
 
+    const boundPort = started.port ?? (opts.unix ? 0 : (opts.port ?? 0));
+    const boundHost =
+      started.hostname ?? (opts.unix ? "" : (opts.hostname ?? "localhost"));
+    let url: string;
+    try {
+      url = started.url.toString();
+    } catch {
+      url = opts.unix
+        ? `unix://${opts.unix.replace(/\\/g, "/")}`
+        : `http://${boundHost}:${boundPort}/`;
+    }
+
     return {
-      port: started.port ?? (opts.unix ? 0 : (opts.port ?? 0)),
-      hostname: started.hostname ?? (opts.unix ? "" : (opts.hostname ?? "localhost")),
-      url: started.url.toString(),
+      port: boundPort,
+      hostname: boundHost,
+      url,
     };
   }
 

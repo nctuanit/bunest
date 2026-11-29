@@ -46,7 +46,9 @@ import { DiMultiplyContract } from "./fixtures/di.worker";
 
 const BASIC_WORKER_URL = new URL("./fixtures/basic.worker.ts", import.meta.url);
 const DI_WORKER_URL = new URL("./fixtures/di.worker.ts", import.meta.url);
-const PRELOAD_PATH = new URL("./fixtures/preload.ts", import.meta.url).pathname;
+const PRELOAD_PATH = Bun.fileURLToPath(
+  new URL("./fixtures/preload.ts", import.meta.url),
+);
 const CLUSTER_WORKER_URL = new URL(
   "./fixtures/cluster-server.worker.ts",
   import.meta.url,
@@ -575,8 +577,11 @@ describe("@bunest/jobs/workers — Bun Runtime Workers", () => {
   });
 
   it("does not hang process exit when unrefWhenIdle is enabled", async () => {
+    const workersEntryPath = Bun.fileURLToPath(
+      new URL("../../src/workers/index.ts", import.meta.url),
+    );
     const script = `
-      import { createInlineWorkerPool } from "${new URL("../../src/workers/index.ts", import.meta.url).pathname}";
+      import { createInlineWorkerPool } from ${JSON.stringify(workersEntryPath)};
       const pool = createInlineWorkerPool((n: number) => n + 1, { maxThreads: 1, unrefWhenIdle: true });
       const res = await pool.run("default", 41);
       if (res !== 42) process.exit(2);

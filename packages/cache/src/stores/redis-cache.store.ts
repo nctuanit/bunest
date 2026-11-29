@@ -255,10 +255,10 @@ export class RedisCacheStore implements CacheStore {
   /**
    * Probes Redis cache availability using `PING` (with a safe read fallback
    * when the client does not expose `ping()` or `send()`). Never throws;
-   * returns `true` when reachable and `false` on error.
+   * returns `true` when reachable and `false` on error or timeout.
    */
-  async ping(): Promise<boolean> {
-    try {
+  async ping(timeoutMs = 2_000): Promise<boolean> {
+    const probe = (async (): Promise<boolean> => {
       const probeClient = this.client as RedisClientLike & {
         ping?: () => Promise<unknown>;
         send?: (command: string, args: string[]) => Promise<unknown>;
@@ -287,8 +287,27 @@ export class RedisCacheStore implements CacheStore {
       }
       await this.client.get(this.prefixKey("__ping__"));
       return true;
-    } catch {
-      return false;
+    })().catch(() => false);
+
+    if (timeoutMs <= 0) {
+      return probe;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        probe,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+          if (typeof (timer as { unref?: () => void }).unref === "function") {
+            (timer as { unref: () => void }).unref();
+          }
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
   }
 

@@ -195,14 +195,18 @@ const AT_BARE_RE =
   /^\s*at ((?:[A-Za-z]:[\\/]|\/|\.)[^():]+\.(?:[cm]?[jt]sx?)):(\d+):(\d+)\s*$/;
 
 function parseTestFileHeader(line: string, cwd: string): string | undefined {
+  // Strip GitHub Actions log-grouping prefix emitted by `bun test` under GITHUB_ACTIONS=true
+  const cleaned = line.startsWith("::group::")
+    ? line.slice("::group::".length)
+    : line;
   if (
-    /^(?:error|Error|TypeError|ReferenceError|AssertionError|Expected|Received|at |\(pass\)|\(fail\)|\(skip\)|#|\d+\s*\|)/.test(
-      line,
+    /^(?:::|error|Error|TypeError|ReferenceError|AssertionError|Expected|Received|at |\(pass\)|\(fail\)|\(skip\)|#|\d+\s*\|)/.test(
+      cleaned,
     )
   ) {
     return undefined;
   }
-  const m = TEST_FILE_HEADER_RE.exec(line);
+  const m = TEST_FILE_HEADER_RE.exec(cleaned);
   if (!m) return undefined;
   return toRel(cwd, m[1]!);
 }

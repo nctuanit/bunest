@@ -89,9 +89,15 @@ describe("@bunest/cli — Bun Workers generate & build integration", () => {
       expect(compileResult.success).toBe(true);
       expect(compileResult.workerEntries).toHaveLength(1);
       expect(capturedCmd).toContain("--compile");
-      expect(capturedCmd.some((arg) => arg.endsWith("src/main.ts"))).toBe(true);
       expect(
-        capturedCmd.some((arg) => arg.endsWith("src/workers/hash.worker.ts")),
+        capturedCmd.some((arg) =>
+          arg.replace(/\\/g, "/").endsWith("src/main.ts"),
+        ),
+      ).toBe(true);
+      expect(
+        capturedCmd.some((arg) =>
+          arg.replace(/\\/g, "/").endsWith("src/workers/hash.worker.ts"),
+        ),
       ).toBe(true);
     });
   });

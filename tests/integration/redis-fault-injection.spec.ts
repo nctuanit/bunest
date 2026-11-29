@@ -378,11 +378,15 @@ describe.skipIf(!REDIS_URL)(
             threw = true;
           }
           expect(threw).toBe(true);
-          expect(await queueDriver.ping()).toBe(false);
+          expect(await queueDriver.ping(1_500)).toBe(false);
         } finally {
           // Always restart Redis so container is never left down
           await runShell(REDIS_START_CMD!);
-          await store.close?.();
+          try {
+            await store.close?.();
+          } catch {
+            // Ignore close errors on already-severed sockets
+          }
         }
 
         try {

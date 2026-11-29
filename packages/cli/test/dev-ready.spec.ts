@@ -3,6 +3,7 @@ import {
   ensureDir,
   join,
   readDirNames,
+  realpathSyncOf,
   removePath,
   resolve,
 } from "@bunest/core";
@@ -17,8 +18,9 @@ const CORE_ENTRY = resolve(
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
+  const rawDir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
+  await ensureDir(rawDir);
+  const dir = realpathSyncOf(rawDir);
   tempDirs.push(dir);
   return dir;
 }
