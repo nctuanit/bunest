@@ -16,6 +16,7 @@ import {
   BunestTypeReferenceNode,
   Node,
   SyntaxKind,
+  extractStringLiteral,
   type ClassDeclaration,
   type Decorator,
   type Expression,
@@ -571,17 +572,6 @@ function getDecoratorShortName(dec: Decorator): string {
   const name = dec.getName();
   const idx = name.lastIndexOf(".");
   return idx !== -1 ? name.slice(idx + 1) : name;
-}
-
-function extractStringLiteral(expr: Expression | undefined): string | undefined {
-  if (!expr) return undefined;
-  if (
-    Node.isStringLiteral(expr) ||
-    Node.isNoSubstitutionTemplateLiteral(expr)
-  ) {
-    return expr.getLiteralValue();
-  }
-  return undefined;
 }
 
 function getObjectProp(

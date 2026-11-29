@@ -1,3 +1,9 @@
+import type {
+  BunestSignatureLike,
+  BunestSymbolLike,
+  BunestTypeLike,
+  TypeResolverLike,
+} from "./resolver-types";
 import { SyntaxKind, TypeFormatFlags } from "./syntax-kind";
 import type {
   BunestArrayLiteralExpression,
@@ -41,7 +47,7 @@ export interface ResolverProjectHost {
   resolveModulePath(fromFilePath: string, specifier: string): string | undefined;
 }
 
-export class BunestSymbol {
+export class BunestSymbol implements BunestSymbolLike<BunestNode> {
   readonly name: string;
   readonly declarations: readonly BunestNode[];
   readonly valueDeclaration?: BunestNode;
@@ -95,7 +101,7 @@ export class BunestSymbol {
   }
 }
 
-export class BunestSignature {
+export class BunestSignature implements BunestSignatureLike<BunestNode> {
   private readonly parameters: readonly BunestSymbol[];
   private readonly returnType: BunestType;
 
@@ -155,7 +161,7 @@ export interface BunestTypeData {
   readonly underlyingType?: BunestType;
 }
 
-export class BunestType {
+export class BunestType implements BunestTypeLike<BunestNode> {
   readonly data: BunestTypeData;
   private readonly resolver: TypeResolver;
 
@@ -565,7 +571,20 @@ function stripQuotes(s: string): string {
   return s;
 }
 
-export class TypeResolver {
+export class TypeResolver
+  implements
+    TypeResolverLike<
+      BunestNode,
+      BunestSourceFile,
+      BunestClassDeclaration,
+      BunestParameterDeclaration,
+      BunestPropertyDeclaration,
+      | BunestMethodDeclaration
+      | BunestFunctionDeclaration
+      | BunestArrowFunction
+      | BunestFunctionExpression
+    >
+{
   private readonly project: ResolverProjectHost;
   private readonly exportsCache = new Map<string, Map<string, BunestNode[]>>();
 

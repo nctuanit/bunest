@@ -3354,11 +3354,6 @@ class TypeScriptParser {
     return depth === 0 && braceDepth === 0;
   }
 
-  private isInsideTypeConstraint(): boolean {
-    // Allow `{ ... }` object type constraints inside `<T extends { a: string }>`
-    return true;
-  }
-
   private parseTypeArguments(): { args: RawNode[]; end: number } {
     const args: RawNode[] = [];
     this.match(SyntaxKind.LessThanToken);

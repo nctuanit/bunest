@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { dirname, join, mkdirSyncPath, removePath, writeTextSync } from "@bunest/core";
+import { join } from "@bunest/core";
 import {
   BUILTIN_CLASS_MACRO_NAMES,
   BUILTIN_DECORATOR_SPECS,
@@ -10,27 +10,16 @@ import {
   emitBunestDeclaration,
   transformBunestSource,
 } from "../src";
+import { cleanupTempDirs, createTempProjectSync } from "./_helpers";
 
 const tempDirs: string[] = [];
 
 function createTempProject(files: Record<string, string>): string {
-  const base = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
-  const dir = join(base, `bunest-dec-opt-${crypto.randomUUID().slice(0, 8)}`);
-  mkdirSyncPath(dir, { recursive: true });
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSyncPath(dirname(abs), { recursive: true });
-    writeTextSync(abs, content);
-  }
-  return dir;
+  return createTempProjectSync(files, "bunest-dec-opt-", { track: tempDirs });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(tempDirs);
 });
 
 describe("Decorator Optimization Pillars 1, 4, and 5 (@bunest/cli)", () => {

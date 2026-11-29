@@ -1,57 +1,28 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { ensureDir, join, removePath, statPath } from "@bunest/core";
+import { ensureDir, join } from "@bunest/core";
 import {
   buildProject,
   createProject,
   runCli,
   runDevServer,
   type BuildProjectResult,
-  type CliIO,
   type CreateProjectResult,
 } from "../src";
+import {
+  cleanupTempDirs,
+  createCapturedIO,
+  fileExists,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
-}
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await statPath(path);
-    return true;
-  } catch {
-    return false;
-  }
+  return makeSharedTempDir(prefix, { track: tempDirs });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(tempDirs);
 });
 
 describe("bunest new, bunest build, and bunest dev", () => {

@@ -31,15 +31,15 @@
     "./analyzer": {
       "types": "./src/analyzer/index.ts",
       "bun": "./src/analyzer/index.ts",
-      "import": "./dist/analyzer.js",
-      "default": "./dist/analyzer.js"
+      "import": "./dist/analyzer/index.js",
+      "default": "./dist/analyzer/index.js"
     },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
-    "build": "bun build ./src/cli.ts --outfile ./dist/cli.js --target bun --format esm --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n && bun build ./src/index.ts --outfile ./dist/index.js --target bun --format esm --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n && bun build ./src/analyzer/index.ts --outfile ./dist/analyzer.js --target bun --format esm --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n",
+    "build": "bun build ./src/cli.ts ./src/index.ts ./src/analyzer/index.ts --root ./src --outdir ./dist --target bun --format esm --splitting --external @bunest/core --external @bunest/core/common --external @bunest/core/http --external @bunest/core/config --external @bunest/core/client --external @bunest/core/ws --external @bunest/core/i18n --external @bunest/core/serverless",
     "test": "bun test",
     "typecheck": "bun check"
   },

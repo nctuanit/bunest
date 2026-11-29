@@ -1,5 +1,5 @@
 import { Module } from "@bunest/core";
-import { ScheduleModule } from "@bunest/jobs";
+import { ScheduleModule } from "@bunest/jobs/serverless";
 import { DigestService } from "./digest/digest.service";
 import { VercelController } from "./vercel/vercel.controller";
 

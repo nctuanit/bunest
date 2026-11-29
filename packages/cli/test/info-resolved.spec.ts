@@ -14,19 +14,16 @@ import {
   resolveDeclaredBunestPackages,
   type ExtendedEnvironmentInfo,
 } from "../src/commands/info";
-import { runCli, type CliIO } from "../src";
+import { runCli } from "../src";
+import {
+  createCapturedIO,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(
-    TMP_DIR,
-    `${prefix}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
+  return makeSharedTempDir(prefix, { track: tempDirs });
 }
 
 async function writeJson(filePath: string, value: unknown): Promise<void> {
@@ -54,24 +51,6 @@ function createDirLink(targetDir: string, linkPath: string): void {
       `Failed to create directory link from "${absLink}" -> "${absTarget}": ${res.stderr.toString("utf8")}`,
     );
   }
-}
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
 }
 
 afterAll(async () => {

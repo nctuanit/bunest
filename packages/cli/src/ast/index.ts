@@ -1,4 +1,14 @@
 export {
+  DEFAULT_IGNORED_TS_DIRS,
+  extractStringLiteral,
+  extractStringOrArrayLiterals,
+  isSourceTsFile,
+  unwrapExpr,
+  unwrapParensAndAs,
+  unwrapRawExpr,
+  walkTsSourceFiles,
+} from "./ast-helpers";
+export {
   computeLineStarts,
   getLineAndColumnAtPos,
   lexTypeScript,
@@ -35,6 +45,7 @@ export {
   type RawVariableDeclaration,
   type RawVariableStatement,
 } from "./parser";
+export { BunestProject, type BunestProjectOptions } from "./project";
 export {
   BunestSignature,
   BunestSymbol,
@@ -45,6 +56,13 @@ export {
   type BunestTypeKind,
   type ResolverProjectHost,
 } from "./resolver";
+export type {
+  BunestSignatureLike,
+  BunestSymbolLike,
+  BunestTypeLike,
+  SourceFileHost,
+  TypeResolverLike,
+} from "./resolver-types";
 export {
   BunestArrayLiteralExpression,
   BunestArrayTypeNode,
@@ -73,7 +91,6 @@ export {
   BunestObjectLiteralExpression,
   BunestParameterDeclaration,
   BunestParenthesizedExpression,
-  BunestProject,
   BunestPropertyAccessExpression,
   BunestPropertyAssignment,
   BunestPropertyDeclaration,
@@ -89,14 +106,13 @@ export {
   BunestUnionTypeNode,
   BunestVariableDeclaration,
   BunestVariableStatement,
-  type BunestProjectOptions,
 } from "./source-file";
 export { SyntaxKind, TypeFormatFlags } from "./syntax-kind";
 
 // Compatibility aliases matching the `ts-morph` facade surface used across CLI & VS Code
+export { BunestProject as Project } from "./project";
 export {
   BunestNode as Node,
-  BunestProject as Project,
   BunestSourceFile as SourceFile,
   type BunestCallExpression as CallExpression,
   type BunestClassDeclaration as ClassDeclaration,
@@ -107,4 +123,6 @@ export {
   type BunestParameterDeclaration as ParameterDeclaration,
   type BunestPropertyDeclaration as PropertyDeclaration,
 } from "./source-file";
-export type { BunestType as Type } from "./resolver";
+import type { BunestTypeLike } from "./resolver-types";
+import type { BunestNode } from "./source-file";
+export type Type = BunestTypeLike<BunestNode>;

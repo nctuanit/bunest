@@ -19,48 +19,32 @@ import {
   runCli,
   transformBunestSource,
   transformCircularMetadataJs,
-  type CliIO,
 } from "../src/index";
+import { createServerlessSlimPlugin } from "../src/commands/serverless-build";
+import {
+  cleanupTempDirs,
+  createSilentIO,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
 const tempDirs: string[] = [];
+const WORKSPACE_TMP_BASE = join(
+  process.cwd(),
+  "packages",
+  "cli",
+  ".tmp-test-diet",
+);
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(
-    process.cwd(),
-    "packages",
-    "cli",
-    ".tmp-test-diet",
-    `${prefix}-${crypto.randomUUID().slice(0, 8)}`,
-  );
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
-}
-
-function createSilentIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
+  return makeSharedTempDir(`${prefix}-`, {
+    baseDir: WORKSPACE_TMP_BASE,
+    track: tempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
-  await removePath(join(process.cwd(), "packages", "cli", ".tmp-test-diet"), {
+  await cleanupTempDirs(tempDirs);
+  await removePath(WORKSPACE_TMP_BASE, {
     recursive: true,
     force: true,
   });
@@ -384,6 +368,66 @@ describe("Phase 2a & 5b: Serverless minify default, Edge swaps, Swagger detectio
     for (const name of modules.slice(1)) {
       expect(fullRefCode).toContain(`${name}:edge`);
     }
+  });
+
+  it("swaps static-assets, error-catalog, os-cron, and worker-pool in createServerlessSlimPlugin while keeping fs-runtime & reflect-shim intact", async () => {
+    const dir = await makeTempDir("serverless-slim-swaps");
+    await ensureDir(join(dir, "src"));
+    const swappedModules = [
+      "static-assets",
+      "error-catalog",
+      "os-cron",
+      "worker-pool",
+    ];
+    const preservedModules = ["fs-runtime", "reflect-shim"];
+    for (const name of [...swappedModules, ...preservedModules]) {
+      writeTextSync(join(dir, "src", `${name}.ts`), `export const tag = "${name}:full";\n`);
+      writeTextSync(join(dir, "src", `${name}.edge.ts`), `export const tag = "${name}:edge";\n`);
+    }
+    const allModules = [...swappedModules, ...preservedModules];
+    writeTextSync(
+      join(dir, "src", "entry.ts"),
+      allModules
+        .map((n, idx) => `import { tag as t${idx} } from "./${n}";`)
+        .join("\n") +
+        `\nexport const all = [${allModules.map((_, idx) => `t${idx}`).join(", ")}];\n`,
+    );
+
+    const slimRes = await Bun.build({
+      entrypoints: [join(dir, "src", "entry.ts")],
+      target: "bun",
+      format: "esm",
+      plugins: [createServerlessSlimPlugin()],
+    });
+    expect(slimRes.success).toBe(true);
+    const slimCode = await slimRes.outputs[0]!.text();
+    for (const name of swappedModules) {
+      expect(slimCode).toContain(`${name}:edge`);
+      expect(slimCode).not.toContain(`${name}:full`);
+    }
+    for (const name of preservedModules) {
+      expect(slimCode).toContain(`${name}:full`);
+      expect(slimCode).not.toContain(`${name}:edge`);
+    }
+
+    // Opting out of individual swaps preserves the full module
+    const optOutRes = await Bun.build({
+      entrypoints: [join(dir, "src", "entry.ts")],
+      target: "bun",
+      format: "esm",
+      plugins: [
+        createServerlessSlimPlugin({
+          workerPool: false,
+          osCron: false,
+        }),
+      ],
+    });
+    expect(optOutRes.success).toBe(true);
+    const optOutCode = await optOutRes.outputs[0]!.text();
+    expect(optOutCode).toContain("worker-pool:full");
+    expect(optOutCode).toContain("os-cron:full");
+    expect(optOutCode).toContain("static-assets:edge");
+    expect(optOutCode).toContain("error-catalog:edge");
   });
 
   it("reports gzipped sizes, warns >1 MB, fails >10 MB on cloudflare, and enforces --max-bundle-size", async () => {

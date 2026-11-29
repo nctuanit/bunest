@@ -278,6 +278,12 @@ export interface BuildProjectOptions {
    */
   readonly slimReflectShim?: boolean;
   /**
+   * Swap server-only modules (`static-assets`, `error-catalog`, `os-cron`, `worker-pool`)
+   * to their slim `.edge.ts` stubs on Bun serverless presets (`vercel`, `aws-lambda`).
+   * @default true
+   */
+  readonly serverlessSlim?: boolean;
+  /**
    * Maximum compressed (gzipped) bundle size budget in KB for serverless builds (`--max-bundle-size <kb>`).
    */
   readonly maxBundleSizeKb?: number;

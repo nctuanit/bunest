@@ -4,17 +4,20 @@ import {
   existsSyncPath,
   extname,
   join,
-  readDirSyncNames,
   readTextSync,
   relative,
   resolve,
-  statSyncPath,
 } from "@bunest/core";
 import {
   Node,
   Project,
   SyntaxKind,
   TypeFormatFlags,
+  extractStringLiteral,
+  extractStringOrArrayLiterals,
+  isSourceTsFile,
+  unwrapParensAndAs,
+  walkTsSourceFiles,
   type CallExpression,
   type ClassDeclaration,
   type Decorator,
@@ -111,16 +114,6 @@ export function nodeToLocation(node: Node): SourceLocation {
   };
 }
 
-const IGNORED_DIRS = new Set([
-  "node_modules",
-  "dist",
-  ".git",
-  ".bunest",
-  "coverage",
-  ".cache",
-  ".turbo",
-]);
-
 const DEFAULT_ENV_FILES = [
   ".env.example",
   ".env",
@@ -149,115 +142,10 @@ const HTTP_METHOD_DECORATORS: Readonly<Record<string, string>> = {
   Sse: "GET",
 };
 
-const REQUEST_METHOD_ENUM_MAP: Readonly<Record<string, string>> = {
-  "0": "GET",
-  "1": "POST",
-  "2": "PUT",
-  "3": "DELETE",
-  "4": "PATCH",
-  "5": "ALL",
-  "6": "OPTIONS",
-  "7": "HEAD",
-  "8": "SEARCH",
-  GET: "GET",
-  POST: "POST",
-  PUT: "PUT",
-  DELETE: "DELETE",
-  PATCH: "PATCH",
-  ALL: "ALL",
-  OPTIONS: "OPTIONS",
-  HEAD: "HEAD",
-  SEARCH: "SEARCH",
-};
-
-function isSourceTsFile(filePath: string): boolean {
-  if (!filePath.endsWith(".ts") && !filePath.endsWith(".tsx")) return false;
-  if (filePath.endsWith(".d.ts")) return false;
-  if (/\.(?:spec|test)\.tsx?$/i.test(filePath)) return false;
-  return true;
-}
-
-function walkTsSourceFiles(dir: string): string[] {
-  if (!existsSyncPath(dir)) return [];
-  const results: string[] = [];
-  let entries: string[];
-  try {
-    entries = readDirSyncNames(dir);
-  } catch {
-    return [];
-  }
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry)) continue;
-    const full = join(dir, entry);
-    let stat;
-    try {
-      stat = statSyncPath(full);
-    } catch {
-      continue;
-    }
-    if (stat.isDirectory()) {
-      results.push(...walkTsSourceFiles(full));
-    } else if (stat.isFile() && isSourceTsFile(full)) {
-      results.push(full);
-    }
-  }
-  return results.sort();
-}
-
 function getDecoratorShortName(dec: Decorator): string {
   const name = dec.getName();
   const dotIdx = name.lastIndexOf(".");
   return dotIdx !== -1 ? name.slice(dotIdx + 1) : name;
-}
-
-function unwrapParensAndAs(
-  expr: Expression | undefined,
-): Expression | undefined {
-  let current = expr;
-  while (current) {
-    if (Node.isParenthesizedExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isAsExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isSatisfiesExpression(current)) {
-      current = current.getExpression();
-    } else {
-      break;
-    }
-  }
-  return current;
-}
-
-function extractStringLiteral(
-  expr: Expression | undefined,
-): string | undefined {
-  const unwrapped = unwrapParensAndAs(expr);
-  if (!unwrapped) return undefined;
-  if (
-    Node.isStringLiteral(unwrapped) ||
-    Node.isNoSubstitutionTemplateLiteral(unwrapped)
-  ) {
-    return unwrapped.getLiteralValue();
-  }
-  return undefined;
-}
-
-function extractStringOrArrayLiterals(expr: Expression | undefined): string[] {
-  const unwrapped = unwrapParensAndAs(expr);
-  if (!unwrapped) return [];
-  const single = extractStringLiteral(unwrapped);
-  if (single !== undefined) return [single];
-  if (Node.isArrayLiteralExpression(unwrapped)) {
-    const out: string[] = [];
-    for (const el of unwrapped.getElements()) {
-      if (Node.isExpression(el)) {
-        const s = extractStringLiteral(el);
-        if (s !== undefined) out.push(s);
-      }
-    }
-    return out;
-  }
-  return [];
 }
 
 function extractStaticJsonValue(

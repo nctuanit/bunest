@@ -1,5 +1,6 @@
 {
   "name": "vscode-bunest",
+  "private": true,
   "displayName": "Bunest — Framework IntelliSense, Declarative Repositories & Class Macros",
   "description": "First-class VS Code DX for Bunest: Standard SQL Syntax Highlighting & IntelliSense for @Query(...) and Raw SQL Calls, Live Global Typegen, Declarative Repository Derived Query Autocomplete & SQL Preview (@SoftDelete/@TenantScoped/@Projection/Page<T>/Custom Operators), Custom Class Macros & Presets (Hover / Diagnostics), bunest.config.ts Hot-Reload, Static & Architecture Diagnostics with TextEditor AST Quick Fixes, Inline HTTP & SQL Runners, and Interactive DI Module Graph.",
   "version": "0.1.0",
@@ -390,7 +391,6 @@
     "@bunest/core": "workspace:*"
   },
   "devDependencies": {
-    "@types/vscode": "^1.95.0",
-    "typescript": "^7.0.2"
+    "@types/vscode": "^1.95.0"
   }
 }

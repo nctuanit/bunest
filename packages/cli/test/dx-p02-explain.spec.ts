@@ -27,32 +27,24 @@ import {
   runExplainRouteCommand,
 } from "../src/commands/explain";
 import { BUNEST_MCP_TOOLS, handleMcpRequest } from "../src/commands/mcp";
+import {
+  cleanupTempDirs,
+  createTempProject as createSharedTempProject,
+} from "./_helpers";
 
 const createdTempDirs: string[] = [];
 
 async function createTempProject(
   files: Record<string, string>,
 ): Promise<string> {
-  const dir = join(
-    process.cwd(),
-    ".tmp-dx-p02-explain-" +
-      Date.now().toString(36) +
-      "-" +
-      Math.random().toString(36).slice(2, 8),
-  );
-  createdTempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    await Bun.write(abs, content);
-  }
-  return dir;
+  return createSharedTempProject(files, ".tmp-dx-p02-explain-", {
+    baseDir: process.cwd(),
+    track: createdTempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (createdTempDirs.length > 0) {
-    const dir = createdTempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(createdTempDirs);
 });
 
 describe("P0.2 Route & DI Explainer (dx-p02-explain)", () => {

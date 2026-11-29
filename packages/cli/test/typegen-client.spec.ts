@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { ensureDir, join, removePath, statPath } from "@bunest/core";
+import { ensureDir, join, removePath } from "@bunest/core";
 import { createTypedClient } from "@bunest/core/client";
 import {
   BunestTypegenScanner,
@@ -9,46 +9,19 @@ import {
   runTypegenCommand,
   startTypegenWatcher,
   validateGeneratedDeclaration,
-  type CliIO,
   type TypegenCommandResult,
 } from "../src";
 import { emitClientRouteTypes } from "../src/typegen";
+import {
+  createCapturedIO,
+  fileExists,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
-}
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await statPath(p);
-    return true;
-  } catch {
-    return false;
-  }
+  return makeSharedTempDir(prefix, { track: tempDirs });
 }
 
 async function createMonorepoFixture(rootDir: string): Promise<void> {

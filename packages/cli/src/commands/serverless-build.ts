@@ -57,6 +57,90 @@ export interface EdgeResolvePluginOptions {
   readonly slimReflectShim?: boolean;
 }
 
+export interface ServerlessSlimPluginOptions {
+  /** Swap `static-assets` to `static-assets.edge.ts`. @default true */
+  readonly staticAssets?: boolean;
+  /** Swap `error-catalog` to `error-catalog.edge.ts`. @default true */
+  readonly errorCatalog?: boolean;
+  /** Swap `os-cron` to `os-cron.edge.ts`. @default true */
+  readonly osCron?: boolean;
+  /** Swap `worker-pool` to `worker-pool.edge.ts`. @default true */
+  readonly workerPool?: boolean;
+}
+
+function registerSiblingEdgeSwap(
+  build: Parameters<BunPlugin["setup"]>[0],
+  filter: RegExp,
+  edgeFileName: string,
+): void {
+  build.onResolve({ filter }, (args) => {
+    if (!args.importer || args.importer.endsWith(edgeFileName)) {
+      return undefined;
+    }
+    const baseDir = dirname(args.importer);
+    const direct = resolve(
+      baseDir,
+      `${args.path.replace(/(?:\.[cm]?[jt]s)?$/, "")}.edge.ts`,
+    );
+    if (existsSyncPath(direct)) {
+      return { path: direct };
+    }
+    const fallback = resolve(baseDir, edgeFileName);
+    if (existsSyncPath(fallback)) {
+      return { path: fallback };
+    }
+    return undefined;
+  });
+}
+
+/**
+ * Bun.build plugin trimming server-only modules (`static-assets`, `error-catalog`,
+ * `os-cron`, `worker-pool`) on Bun-hosted serverless presets (`vercel`, `aws-lambda`)
+ * while preserving full Bun runtime APIs (`fs-runtime`, `bun:*`, `reflect-shim`).
+ */
+export function createServerlessSlimPlugin(
+  options: ServerlessSlimPluginOptions = {},
+): BunPlugin {
+  const swapStaticAssets = options.staticAssets ?? true;
+  const swapErrorCatalog = options.errorCatalog ?? true;
+  const swapOsCron = options.osCron ?? true;
+  const swapWorkerPool = options.workerPool ?? true;
+
+  return {
+    name: "bunest-serverless-slim",
+    setup(build) {
+      if (swapStaticAssets) {
+        registerSiblingEdgeSwap(
+          build,
+          /(?:^|[\\/])static-assets(?:\.[cm]?[jt]s)?$/,
+          "static-assets.edge.ts",
+        );
+      }
+      if (swapErrorCatalog) {
+        registerSiblingEdgeSwap(
+          build,
+          /(?:^|[\\/])error-catalog(?:\.[cm]?[jt]s)?$/,
+          "error-catalog.edge.ts",
+        );
+      }
+      if (swapWorkerPool) {
+        registerSiblingEdgeSwap(
+          build,
+          /(?:^|[\\/])worker-pool(?:\.[cm]?[jt]s)?$/,
+          "worker-pool.edge.ts",
+        );
+      }
+      if (swapOsCron) {
+        registerSiblingEdgeSwap(
+          build,
+          /(?:^|[\\/])os-cron(?:\.[cm]?[jt]s)?$/,
+          "os-cron.edge.ts",
+        );
+      }
+    },
+  };
+}
+
 /**
  * Bun.build plugin preparing `@bunest/*` packages for WinterTC V8 Edge bundles
  * (Cloudflare Workers / Deno Deploy):
@@ -90,50 +174,35 @@ export function createEdgeResolvePlugin(
         return undefined;
       });
 
-      const registerEdgeSwap = (filter: RegExp, edgeFileName: string): void => {
-        build.onResolve({ filter }, (args) => {
-          if (!args.importer || args.importer.endsWith(edgeFileName)) {
-            return undefined;
-          }
-          const baseDir = dirname(args.importer);
-          const direct = resolve(
-            baseDir,
-            `${args.path.replace(/(?:\.[cm]?[jt]s)?$/, "")}.edge.ts`,
-          );
-          if (existsSyncPath(direct)) {
-            return { path: direct };
-          }
-          const fallback = resolve(baseDir, edgeFileName);
-          if (existsSyncPath(fallback)) {
-            return { path: fallback };
-          }
-          return undefined;
-        });
-      };
-
       if (slimReflectShim) {
-        registerEdgeSwap(
+        registerSiblingEdgeSwap(
+          build,
           /(?:^|[\\/])reflect-shim(?:\.[cm]?[jt]s)?$/,
           "reflect-shim.edge.ts",
         );
       }
-      registerEdgeSwap(
+      registerSiblingEdgeSwap(
+        build,
         /(?:^|[\\/])static-assets(?:\.[cm]?[jt]s)?$/,
         "static-assets.edge.ts",
       );
-      registerEdgeSwap(
+      registerSiblingEdgeSwap(
+        build,
         /(?:^|[\\/])agent-trace(?:\.[cm]?[jt]s)?$/,
         "agent-trace.edge.ts",
       );
-      registerEdgeSwap(
+      registerSiblingEdgeSwap(
+        build,
         /(?:^|[\\/])error-catalog(?:\.[cm]?[jt]s)?$/,
         "error-catalog.edge.ts",
       );
-      registerEdgeSwap(
+      registerSiblingEdgeSwap(
+        build,
         /(?:^|[\\/])worker-pool(?:\.[cm]?[jt]s)?$/,
         "worker-pool.edge.ts",
       );
-      registerEdgeSwap(
+      registerSiblingEdgeSwap(
+        build,
         /(?:^|[\\/])os-cron(?:\.[cm]?[jt]s)?$/,
         "os-cron.edge.ts",
       );
@@ -517,6 +586,17 @@ export async function executeServerlessBuild(
     compactMetadata: effectiveCompactMetadata,
   });
 
+  const bunServerlessPlugins: BunPlugin[] =
+    options.serverlessSlim !== false
+      ? [
+          createServerlessSlimPlugin({
+            osCron: !(options.crons && options.crons.length > 0),
+            workerPool: !(options.workers && options.workers.length > 0),
+          }),
+          aotPlugin,
+        ]
+      : [aotPlugin];
+
   // ==========================================================================
   // 1. Cloudflare Workers & Deno Deploy (Tier-2 WinterTC Edge Bundles)
   // ==========================================================================
@@ -702,7 +782,7 @@ export async function executeServerlessBuild(
       sourcemap,
       tsconfig: resolvedTsconfigPath,
       external: options.external ? [...options.external] : undefined,
-      plugins: [aotPlugin],
+      plugins: bunServerlessPlugins,
     });
 
     const durationMs = Math.round((performance.now() - startMs) * 100) / 100;
@@ -840,7 +920,7 @@ export async function executeServerlessBuild(
         format: "esm",
         minify,
         tsconfig: resolvedTsconfigPath,
-        plugins: [aotPlugin],
+        plugins: bunServerlessPlugins,
       });
       if (!preRes.success) {
         await removePath(tmpWrapperDir, { recursive: true, force: true });
@@ -938,7 +1018,7 @@ export async function executeServerlessBuild(
       sourcemap,
       tsconfig: resolvedTsconfigPath,
       external: options.external ? [...options.external] : undefined,
-      plugins: [aotPlugin],
+      plugins: bunServerlessPlugins,
     });
     const durationMs = Math.round((performance.now() - startMs) * 100) / 100;
     const logs = buildRes.logs.map((l) => `[${l.level}] ${l.message}`);

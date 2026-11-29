@@ -2,6 +2,8 @@ import { cond } from "@bunest/core/common";
 import {
   Node,
   SyntaxKind,
+  extractStringLiteral as readStringLiteral,
+  unwrapExpr,
   type Decorator,
   type Expression,
 } from "../ast";
@@ -379,31 +381,6 @@ export const CONFLICTING_CLASS_MACRO_PAIRS: readonly ConflictingDecoratorPair[] 
 // ============================================================================
 // Shared `@BaseEntity<Key>(options?)` AST Parser (Used by Scanner + Analyzer)
 // ============================================================================
-
-function unwrapExpr(expr: Expression | undefined): Expression | undefined {
-  let current = expr;
-  while (current) {
-    if (Node.isParenthesizedExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isAsExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isSatisfiesExpression(current)) {
-      current = current.getExpression();
-    } else {
-      break;
-    }
-  }
-  return current;
-}
-
-function readStringLiteral(expr: Expression | undefined): string | undefined {
-  const u = unwrapExpr(expr);
-  if (!u) return undefined;
-  if (Node.isStringLiteral(u) || Node.isNoSubstitutionTemplateLiteral(u)) {
-    return u.getLiteralValue();
-  }
-  return undefined;
-}
 
 function readObjProp(
   expr: Expression | undefined,

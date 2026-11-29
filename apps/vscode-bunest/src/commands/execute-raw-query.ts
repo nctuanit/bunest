@@ -19,6 +19,7 @@ import {
   parseObjectTypeProperties,
 } from "../providers/sql-intellisense.provider";
 import type { BunestWorkspaceIndex } from "../workspace/workspace-index";
+import { escapeHtml } from "../utils/text.util";
 
 export interface RawQueryExecutionRequest {
   readonly sql?: string;
@@ -37,15 +38,6 @@ const lastParamValues = new Map<string, string>();
 const lastConnectionByCwd = new Map<string, SqlConnectionConfig>();
 let activeResultPanel: vscode.WebviewPanel | undefined;
 let activeMessageListener: vscode.Disposable | undefined;
-
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function toCsv(
   columns: readonly string[],

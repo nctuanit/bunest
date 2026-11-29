@@ -2,15 +2,17 @@ import { cond } from "@bunest/core/common";
 import {
   existsSyncPath,
   join,
-  readDirSyncNames,
   relative,
   resolve,
-  statSyncPath,
 } from "@bunest/core";
 import {
   Node,
   Project,
   SyntaxKind,
+  extractStringLiteral,
+  extractStringOrArrayLiterals,
+  unwrapParensAndAs,
+  walkTsSourceFiles,
   type BunestArrayTypeNode,
   type BunestTypeReferenceNode,
   type ClassDeclaration,
@@ -105,16 +107,6 @@ export interface ScanBodyContractsResult {
 // Constants
 // ============================================================================
 
-const IGNORED_DIRS = new Set([
-  "node_modules",
-  "dist",
-  ".git",
-  ".bunest",
-  "coverage",
-  ".cache",
-  ".turbo",
-]);
-
 const HTTP_METHOD_DECORATORS: Readonly<Record<string, string>> = {
   Get: "GET",
   Post: "POST",
@@ -200,40 +192,6 @@ const PRIMITIVE_OR_BUILTIN_TYPES = new Set([
 // File & Path Helpers
 // ============================================================================
 
-function isSourceTsFile(filePath: string): boolean {
-  if (!filePath.endsWith(".ts") && !filePath.endsWith(".tsx")) return false;
-  if (filePath.endsWith(".d.ts")) return false;
-  if (/\.(?:spec|test)\.tsx?$/i.test(filePath)) return false;
-  return true;
-}
-
-function walkTsSourceFiles(dir: string): string[] {
-  if (!existsSyncPath(dir)) return [];
-  const results: string[] = [];
-  let entries: string[];
-  try {
-    entries = readDirSyncNames(dir);
-  } catch {
-    return [];
-  }
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry)) continue;
-    const full = join(dir, entry);
-    let stat;
-    try {
-      stat = statSyncPath(full);
-    } catch {
-      continue;
-    }
-    if (stat.isDirectory()) {
-      results.push(...walkTsSourceFiles(full));
-    } else if (stat.isFile() && isSourceTsFile(full)) {
-      results.push(full);
-    }
-  }
-  return results.sort();
-}
-
 function toRelativePosixPath(projectRoot: string, filePath: string): string {
   return relative(projectRoot, filePath).replace(/\\/g, "/");
 }
@@ -256,52 +214,6 @@ function joinRoutePath(prefix: string, routePath: string): string {
 // ============================================================================
 // AST Expression Helpers
 // ============================================================================
-
-function unwrapParensAndAs(expr: Expression | undefined): Expression | undefined {
-  let current = expr;
-  while (current) {
-    if (Node.isParenthesizedExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isAsExpression(current)) {
-      current = current.getExpression();
-    } else if (Node.isSatisfiesExpression(current)) {
-      current = current.getExpression();
-    } else {
-      break;
-    }
-  }
-  return current;
-}
-
-function extractStringLiteral(expr: Expression | undefined): string | undefined {
-  const unwrapped = unwrapParensAndAs(expr);
-  if (!unwrapped) return undefined;
-  if (
-    Node.isStringLiteral(unwrapped) ||
-    Node.isNoSubstitutionTemplateLiteral(unwrapped)
-  ) {
-    return unwrapped.getLiteralValue();
-  }
-  return undefined;
-}
-
-function extractStringOrArrayLiterals(expr: Expression | undefined): string[] {
-  const unwrapped = unwrapParensAndAs(expr);
-  if (!unwrapped) return [];
-  const single = extractStringLiteral(unwrapped);
-  if (single !== undefined) return [single];
-  if (Node.isArrayLiteralExpression(unwrapped)) {
-    const out: string[] = [];
-    for (const el of unwrapped.getElements()) {
-      if (Node.isExpression(el)) {
-        const s = extractStringLiteral(el);
-        if (s !== undefined) out.push(s);
-      }
-    }
-    return out;
-  }
-  return [];
-}
 
 function extractNumericLiteral(expr: Expression | undefined): number | undefined {
   const unwrapped = unwrapParensAndAs(expr);

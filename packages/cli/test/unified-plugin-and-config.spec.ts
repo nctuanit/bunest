@@ -19,15 +19,12 @@ import {
   transformBunestSourceAsync,
   transformCircularMetadataJs,
 } from "../src";
+import { makeTempDir as makeSharedTempDir } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
+  return makeSharedTempDir(prefix, { track: tempDirs });
 }
 
 async function writeFiles(

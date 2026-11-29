@@ -6,27 +6,9 @@ import {
   runCli,
   runVerifyCommand,
   selectAffectedTests,
-  type CliIO,
   type VerifyCommandResult,
 } from "../src";
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
+import { createCapturedIO, getTmpDir } from "./_helpers";
 
 async function writeFixtureFiles(
   rootDir: string,
@@ -40,7 +22,7 @@ async function writeFixtureFiles(
 
 describe("bunest verify --affected", () => {
   const tmpRoot = join(
-    Bun.env.TMPDIR ?? "/tmp",
+    getTmpDir(),
     `bunest-verify-affected-${Date.now()}-${crypto.randomUUID()}`,
   );
 

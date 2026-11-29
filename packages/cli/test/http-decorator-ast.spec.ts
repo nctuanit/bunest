@@ -3,7 +3,6 @@ import {
   dirname,
   ensureDir,
   join,
-  removePath,
   writeTextSync,
 } from "@bunest/core";
 import {
@@ -17,26 +16,19 @@ import {
 import { scanProjectRoutes } from "../src/commands/routes-diff";
 import { transformControllerMetadataSource } from "../src/plugins/metadata.plugin";
 import { BunestTypegenScanner } from "../src/typegen/scanner";
+import { cleanupTempDirs, makeTempDir } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(tempDirs);
 });
 
 async function makeTempProject(
   files: Record<string, string>,
 ): Promise<string> {
-  const dir = join(
-    TMP_DIR,
-    `bunest-cli-http-ast-${crypto.randomUUID().slice(0, 8)}`,
-  );
+  const dir = await makeTempDir("bunest-cli-http-ast-", { track: tempDirs });
   await ensureDir(join(dir, "src"));
-  tempDirs.push(dir);
   writeTextSync(
     join(dir, "tsconfig.json"),
     JSON.stringify(

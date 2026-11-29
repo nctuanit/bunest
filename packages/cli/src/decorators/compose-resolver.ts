@@ -3,6 +3,7 @@ import {
   BunestReturnStatement,
   Node,
   SyntaxKind,
+  unwrapExpr,
   type CallExpression,
   type ClassDeclaration,
   type Decorator,
@@ -31,18 +32,6 @@ export interface ResolvedDecoratorEntry {
   readonly resolvedTypeArgNodes: readonly Node[];
 }
 
-function getDecoratorNames(dec: Decorator): {
-  readonly fullName: string;
-  readonly shortName: string;
-} {
-  const fullName = dec.getName();
-  const dot = fullName.lastIndexOf(".");
-  return {
-    fullName,
-    shortName: dot !== -1 ? fullName.slice(dot + 1) : fullName,
-  };
-}
-
 function getCallCalleeNames(call: CallExpression): {
   readonly fullName: string;
   readonly shortName: string;
@@ -54,22 +43,6 @@ function getCallCalleeNames(call: CallExpression): {
     fullName,
     shortName: dot !== -1 ? fullName.slice(dot + 1) : fullName,
   };
-}
-
-function unwrapExpr(node: Node | undefined): Node | undefined {
-  let cur = node;
-  while (cur) {
-    if (Node.isParenthesizedExpression(cur)) {
-      cur = cur.getExpression();
-    } else if (Node.isAsExpression(cur)) {
-      cur = cur.getExpression();
-    } else if (Node.isSatisfiesExpression(cur)) {
-      cur = cur.getExpression();
-    } else {
-      break;
-    }
-  }
-  return cur;
 }
 
 interface ParsedTypeParam {

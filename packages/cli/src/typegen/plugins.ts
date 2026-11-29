@@ -11,6 +11,8 @@ import {
 import {
   Node,
   SyntaxKind,
+  extractStringLiteral,
+  unwrapExpr,
   type ClassDeclaration,
   type Decorator,
   type Expression,
@@ -53,32 +55,6 @@ function getDecoratorShortName(dec: Decorator): string {
   const name = dec.getName();
   const dot = name.lastIndexOf(".");
   return dot !== -1 ? name.slice(dot + 1) : name;
-}
-
-function unwrapExpr(expr: Expression | undefined): Expression | undefined {
-  let cur = expr;
-  while (cur) {
-    if (Node.isParenthesizedExpression(cur)) {
-      cur = cur.getExpression();
-    } else if (Node.isAsExpression(cur) || Node.isSatisfiesExpression(cur)) {
-      cur = cur.getExpression();
-    } else {
-      break;
-    }
-  }
-  return cur;
-}
-
-function extractStringLiteral(expr: Expression | undefined): string | undefined {
-  const cur = unwrapExpr(expr);
-  if (!cur) return undefined;
-  if (
-    Node.isStringLiteral(cur) ||
-    Node.isNoSubstitutionTemplateLiteral(cur)
-  ) {
-    return cur.getLiteralValue();
-  }
-  return undefined;
 }
 
 function getObjectPropInit(

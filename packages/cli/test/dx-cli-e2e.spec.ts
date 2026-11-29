@@ -2,33 +2,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSyncPath, join, removePath } from "@bunest/core";
 import {
   runCli,
-  type CliIO,
   type CreateProjectResult,
   type GenerateSchematicResult,
   type RouteExplainReport,
 } from "../src";
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
+import { createCapturedIO, getTmpDir } from "./_helpers";
 
 describe("P0 DX CLI E2E workflows (new --preset, generate --with-scenario, explain route, test-from-request)", () => {
   const tmpRoot = join(
-    Bun.env.TMPDIR ?? "/tmp",
+    getTmpDir(),
     `bunest-dx-e2e-${Date.now()}-${crypto.randomUUID()}`,
   );
   const projectDir = join(tmpRoot, "orders-api");

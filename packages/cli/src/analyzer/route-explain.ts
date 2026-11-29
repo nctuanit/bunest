@@ -2,6 +2,7 @@ import { cond, isArray, isString, toArray } from "@bunest/core/common";
 import {
   Node,
   SyntaxKind,
+  extractStringLiteral,
   type ClassDeclaration,
   type Decorator,
   type Expression,
@@ -247,17 +248,6 @@ const HTTP_METHOD_DECORATORS: Readonly<Record<string, string>> = {
   All: "ALL",
 };
 
-const REQUEST_METHOD_ENUM_MAP: Readonly<Record<string, string>> = {
-  GET: "GET",
-  POST: "POST",
-  PUT: "PUT",
-  DELETE: "DELETE",
-  PATCH: "PATCH",
-  ALL: "ALL",
-  OPTIONS: "OPTIONS",
-  HEAD: "HEAD",
-};
-
 const PARAM_DECORATORS = new Set(["Param", "Query", "Body", "Headers", "UploadedFile", "UploadedFiles"]);
 
 const APP_ENHANCER_STAGE_MAP: Readonly<Record<string, RouteExplainPipelineStage>> = {
@@ -319,14 +309,6 @@ function getObjectProp(
   const p = expr.getProperty(propName);
   if (p && Node.isPropertyAssignment(p)) return p.getInitializer();
   if (p && Node.isShorthandPropertyAssignment(p)) return p.getNameNode();
-  return undefined;
-}
-
-function extractStringLiteral(expr: Expression | undefined): string | undefined {
-  if (!expr) return undefined;
-  if (Node.isStringLiteral(expr) || Node.isNoSubstitutionTemplateLiteral(expr)) {
-    return expr.getLiteralValue();
-  }
   return undefined;
 }
 

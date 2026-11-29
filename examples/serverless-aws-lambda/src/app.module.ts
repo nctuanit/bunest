@@ -1,5 +1,5 @@
 import { Module } from "@bunest/core";
-import { QueueModule, ScheduleModule } from "@bunest/jobs";
+import { QueueModule, ScheduleModule } from "@bunest/jobs/serverless";
 import { OrdersModule } from "./orders/orders.module";
 
 @Module({

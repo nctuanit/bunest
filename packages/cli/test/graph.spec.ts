@@ -1,52 +1,20 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
-  dirname,
   join,
-  mkdirSyncPath,
   removePath,
   resolve,
-  writeTextSync,
 } from "@bunest/core";
-import { runCli, type CliIO } from "../src";
+import { runCli } from "../src";
 import {
   runGraphCommand,
   type StaticGraphJsonOutput,
 } from "../src/commands/graph";
+import { createCapturedIO, createTempProjectSync, getTmpDir } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 function createTempProject(files: Record<string, string>): string {
-  const dir = join(
-    TMP_DIR,
-    `bunest-graph-${crypto.randomUUID().slice(0, 8)}`,
-  );
-  mkdirSyncPath(dir, { recursive: true });
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSyncPath(dirname(abs), { recursive: true });
-    writeTextSync(abs, content);
-  }
-  return dir;
-}
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (m) => stdout.push(m),
-      stderr: (m) => stderr.push(m),
-    },
-  };
+  return createTempProjectSync(files, "bunest-graph-", { track: tempDirs });
 }
 
 function createSampleWorkspace(): string {
@@ -221,7 +189,7 @@ describe("bunest graph CLI command", () => {
     const projectDir = createSampleWorkspace();
 
     // Run from an unrelated cwd, pointing `--cwd` at projectDir and filtering to UsersModule
-    const cap = createCapturedIO(TMP_DIR);
+    const cap = createCapturedIO(getTmpDir());
     const res = await runCli(
       ["graph", "--format", "json", "--module", "UsersModule", "--cwd", projectDir],
       cap.io,

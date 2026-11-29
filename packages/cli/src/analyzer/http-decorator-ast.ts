@@ -2,6 +2,8 @@ import { HttpStatus } from "@bunest/core";
 import {
   Node,
   SyntaxKind,
+  extractStringLiteral,
+  unwrapExpr,
   type BunestObjectLiteralExpression,
   type Decorator,
   type Expression,
@@ -37,22 +39,6 @@ const SECURITY_OPTION_KEYS = [
   "cookieAuth",
 ] as const;
 
-function unwrapExpr(expr: Expression | undefined): Expression | undefined {
-  let current = expr;
-  while (current) {
-    if (
-      Node.isParenthesizedExpression(current) ||
-      Node.isAsExpression(current) ||
-      Node.isSatisfiesExpression(current)
-    ) {
-      current = current.getExpression();
-    } else {
-      break;
-    }
-  }
-  return current;
-}
-
 export function getObjectLiteralProp(
   obj: Expression | undefined,
   propName: string,
@@ -67,12 +53,7 @@ export function getObjectLiteralProp(
 export function extractStringLiteralValue(
   expr: Expression | undefined,
 ): string | undefined {
-  const u = unwrapExpr(expr);
-  if (!u) return undefined;
-  if (Node.isStringLiteral(u) || Node.isNoSubstitutionTemplateLiteral(u)) {
-    return u.getLiteralValue();
-  }
-  return undefined;
+  return extractStringLiteral(expr);
 }
 
 export function extractBooleanLiteralValue(

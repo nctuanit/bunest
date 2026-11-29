@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { ensureDir, existsSyncPath, join, removePath } from "@bunest/core";
+import { ensureDir, existsSyncPath, join } from "@bunest/core";
 import {
   buildProject,
   generateSchematic,
@@ -8,42 +8,22 @@ import {
   runCronRegisterCommand,
   runCronRemoveCommand,
   runCronRunCommand,
-  type CliIO,
 } from "../src";
-
-function createTestIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
+import {
+  cleanupTempDirs,
+  createCapturedIO as createTestIO,
+  makeTempDir,
+} from "./_helpers";
 
 describe("CLI Bun.cron Integration (`bunest cron`, `generate cron`, `build` auto-discovery)", () => {
   const tmpDirs: string[] = [];
 
   async function makeTmpDir(prefix: string): Promise<string> {
-    const baseTmp = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
-    const dir = join(baseTmp, `${prefix}-${crypto.randomUUID()}`);
-    await ensureDir(dir);
-    tmpDirs.push(dir);
-    return dir;
+    return makeTempDir(`${prefix}-`, { track: tmpDirs });
   }
 
   afterEach(async () => {
-    while (tmpDirs.length > 0) {
-      await removePath(tmpDirs.pop()!, { recursive: true, force: true });
-    }
+    await cleanupTempDirs(tmpDirs);
   });
 
   describe("bunest cron parse", () => {

@@ -14,51 +14,31 @@ import {
   createProject,
   deployProject,
   runCli,
-  type CliIO,
 } from "../src/index";
+import {
+  cleanupTempDirs,
+  createSilentIO,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
 const tempDirs: string[] = [];
+const WORKSPACE_TMP_BASE = join(
+  process.cwd(),
+  "packages",
+  "cli",
+  ".tmp-test-serverless",
+);
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(
-    process.cwd(),
-    "packages",
-    "cli",
-    ".tmp-test-serverless",
-    `${prefix}-${crypto.randomUUID().slice(0, 8)}`,
-  );
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
-}
-
-function createSilentIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
+  return makeSharedTempDir(`${prefix}-`, {
+    baseDir: WORKSPACE_TMP_BASE,
+    track: tempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
-  await removePath(
-    join(process.cwd(), "packages", "cli", ".tmp-test-serverless"),
-    { recursive: true, force: true },
-  );
+  await cleanupTempDirs(tempDirs);
+  await removePath(WORKSPACE_TMP_BASE, { recursive: true, force: true });
 });
 
 async function writeMinimalServerlessProject(

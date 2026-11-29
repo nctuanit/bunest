@@ -11,26 +11,8 @@ import {
   toKebabCase,
   toPascalCase,
   validateProjectName,
-  type CliIO,
 } from "../src";
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
+import { createCapturedIO } from "./_helpers";
 
 describe("CLI Parser, Naming Utilities, and Info/Help/Version", () => {
   it("parses commands, positionals, long/short flags, negated flags, and -- terminator", () => {

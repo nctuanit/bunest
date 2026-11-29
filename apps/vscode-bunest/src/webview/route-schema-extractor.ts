@@ -11,6 +11,10 @@ import {
 import * as vscode from "vscode";
 import type { ExtractedRouteEntry } from "@bunest/cli";
 import type { BunestWorkspaceIndex } from "../workspace/workspace-index";
+import {
+  findMatchingDelimiter,
+  splitTopLevel as splitTopLevelParams,
+} from "../utils/text.util";
 
 export interface RouteParamSpec {
   readonly name: string;
@@ -146,58 +150,6 @@ function resolveRelativeTsFile(
 }
 
 /**
- * Finds the matching closing delimiter starting at `openIdx`, skipping strings & comments.
- */
-function findMatchingDelimiter(
-  source: string,
-  openIdx: number,
-  openCh: string,
-  closeCh: string,
-): number {
-  if (source[openIdx] !== openCh) return -1;
-  let depth = 0;
-  let i = openIdx;
-  const n = source.length;
-  while (i < n) {
-    const ch = source[i]!;
-    if (ch === "/" && source[i + 1] === "/") {
-      i += 2;
-      while (i < n && source[i] !== "\n") i++;
-      continue;
-    }
-    if (ch === "/" && source[i + 1] === "*") {
-      i += 2;
-      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
-      i += 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const q = ch;
-      i++;
-      while (i < n) {
-        if (source[i] === "\\" && i + 1 < n) {
-          i += 2;
-          continue;
-        }
-        if (source[i] === q) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === openCh) depth++;
-    else if (ch === closeCh) {
-      depth--;
-      if (depth === 0) return i;
-    }
-    i++;
-  }
-  return -1;
-}
-
-/**
  * Extracts a balanced `{ ... }` block starting at `openBraceIdx`.
  */
 function extractBalancedBlock(
@@ -207,75 +159,6 @@ function extractBalancedBlock(
   const closeIdx = findMatchingDelimiter(source, openBraceIdx, "{", "}");
   if (closeIdx === -1) return undefined;
   return source.slice(openBraceIdx + 1, closeIdx);
-}
-
-/**
- * Splits a top-level comma-separated list while respecting quotes, comments, and nested brackets.
- */
-function splitTopLevelParams(raw: string): string[] {
-  const parts: string[] = [];
-  let cur = "";
-  let parenDepth = 0;
-  let braceDepth = 0;
-  let bracketDepth = 0;
-  let angleDepth = 0;
-  const n = raw.length;
-  let i = 0;
-
-  while (i < n) {
-    const ch = raw[i]!;
-    if (ch === "/" && raw[i + 1] === "/") {
-      while (i < n && raw[i] !== "\n") i++;
-      continue;
-    }
-    if (ch === "/" && raw[i + 1] === "*") {
-      i += 2;
-      while (i < n && !(raw[i] === "*" && raw[i + 1] === "/")) i++;
-      i += 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const q = ch;
-      cur += ch;
-      i++;
-      while (i < n) {
-        const sc = raw[i]!;
-        if (sc === "\\" && i + 1 < n) {
-          cur += raw.slice(i, i + 2);
-          i += 2;
-          continue;
-        }
-        cur += sc;
-        i++;
-        if (sc === q) break;
-      }
-      continue;
-    }
-    if (ch === "=" && raw[i + 1] === ">") {
-      cur += "=>";
-      i += 2;
-      continue;
-    }
-    if (ch === "(") parenDepth++;
-    else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
-    else if (ch === "{") braceDepth++;
-    else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
-    else if (ch === "[") bracketDepth++;
-    else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
-    else if (ch === "<") angleDepth++;
-    else if (ch === ">") angleDepth = Math.max(0, angleDepth - 1);
-
-    const depth = parenDepth + braceDepth + bracketDepth + angleDepth;
-    if (ch === "," && depth === 0) {
-      if (cur.trim()) parts.push(cur.trim());
-      cur = "";
-    } else {
-      cur += ch;
-    }
-    i++;
-  }
-  if (cur.trim()) parts.push(cur.trim());
-  return parts;
 }
 
 interface ParsedDecoratorCall {

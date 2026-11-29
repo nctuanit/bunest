@@ -3,13 +3,14 @@ import {
   ensureDir,
   join,
   readDirNames,
-  realpathSyncOf,
-  removePath,
   resolve,
 } from "@bunest/core";
 import { runDevServer, type CliIO } from "../src";
+import {
+  cleanupTempDirs,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const CORE_ENTRY = resolve(
   import.meta.dir,
   "../../core/src/index.ts",
@@ -18,11 +19,20 @@ const CORE_ENTRY = resolve(
 const tempDirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const rawDir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(rawDir);
-  const dir = realpathSyncOf(rawDir);
-  tempDirs.push(dir);
-  return dir;
+  return makeSharedTempDir(prefix, { realpath: true, track: tempDirs });
+}
+
+async function waitUntil(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 10_000,
+  intervalMs = 15,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return true;
+    await Bun.sleep(intervalMs);
+  }
+  return Boolean(await predicate());
 }
 
 const READY_LINE_RE = /\[dev\] Ready \[boot #(\d+)\]: (https?:\/\/[^\s]+)/;
@@ -173,10 +183,7 @@ async function stopDevRun(
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true }).catch(() => {});
-  }
+  await cleanupTempDirs(tempDirs).catch(() => {});
 });
 
 describe("bunest dev ready signaling", () => {
@@ -372,10 +379,16 @@ describe("bunest dev ready signaling", () => {
     );
 
     try {
-      await Bun.sleep(600);
+      expect(
+        await waitUntil(() =>
+          cap.stdout.some((line) => line.includes("Starting Bunest dev server:")),
+        ),
+      ).toBe(true);
+      await Bun.sleep(100);
       expect(cap.readyEvents).toHaveLength(0);
 
       // 2. Replace with a DI bootstrap error (missing provider in module)
+      const diFailMarker = join(workdir, ".di-failed.marker");
       await Bun.write(
         entryPath,
         `import { BunestFactory, Controller, Get, Injectable, Module } from "${CORE_ENTRY}";
@@ -394,13 +407,20 @@ class BrokenController {
 class BrokenModule {}
 
 async function bootstrap() {
-  const app = await BunestFactory.create(BrokenModule, { logger: false });
-  await app.listen(0, "127.0.0.1");
+  try {
+    const app = await BunestFactory.create(BrokenModule, { logger: false });
+    await app.listen(0, "127.0.0.1");
+  } catch {
+    await Bun.write(${JSON.stringify(diFailMarker)}, "failed");
+  }
 }
 void bootstrap();
 `,
       );
-      await Bun.sleep(700);
+      expect(
+        await waitUntil(() => Bun.file(diFailMarker).exists()),
+      ).toBe(true);
+      await Bun.sleep(30);
       expect(cap.readyEvents).toHaveLength(0);
 
       // 3. Fix with valid app -> should emit Ready exactly once (boot #1)
@@ -483,21 +503,31 @@ void bootstrap();
       );
       expect(remainingFiles).toHaveLength(0);
 
-      // Port must be immediately reusable after cleanup
-      const rebound = Bun.serve({
-        port: targetPort,
-        hostname: "127.0.0.1",
-        fetch: () => new Response("reused"),
-      });
-      expect(rebound.port).toBe(targetPort);
-      await rebound.stop(true);
+      // Port must be reusable promptly after cleanup (brief poll for OS socket release on Windows)
+      let rebound: ReturnType<typeof Bun.serve> | undefined;
+      const rebindOk = await waitUntil(() => {
+        try {
+          rebound = Bun.serve({
+            port: targetPort,
+            hostname: "127.0.0.1",
+            fetch: () => new Response("reused"),
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      }, 2_000, 15);
+      expect(rebindOk).toBe(true);
+      expect(rebound!.port).toBe(targetPort);
+      await rebound!.stop(true);
 
       // 2. Custom entry that does not call BunestApplication.listen() never prints a fake Ready URL
       const customDir = await makeTempDir("bunest-dev-custom-");
+      const customStartedMarker = join(customDir, ".custom-started.marker");
       await ensureDir(join(customDir, "src"));
       await Bun.write(
         join(customDir, "src/main.ts"),
-        `const timer = setInterval(() => {}, 10_000);\n`,
+        `await Bun.write(${JSON.stringify(customStartedMarker)}, "started");\nconst timer = setInterval(() => {}, 10_000);\n`,
       );
 
       const customCap = createLiveCapture(customDir);
@@ -512,7 +542,10 @@ void bootstrap();
       );
 
       try {
-        await Bun.sleep(450);
+        expect(
+          await waitUntil(() => Bun.file(customStartedMarker).exists()),
+        ).toBe(true);
+        await Bun.sleep(30);
         expect(customCap.readyEvents).toHaveLength(0);
         const out = customCap.stdout.join("\n");
         expect(out).toContain("Starting Bunest dev server:");

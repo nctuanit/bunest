@@ -1,36 +1,17 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import {
-  dirname,
-  join,
-  mkdirSyncPath,
-  removePath,
-  writeTextSync,
-} from "@bunest/core";
 import { scanRouteBodyContracts } from "../src/analyzer/body-dto-scanner";
+import { cleanupTempDirs, createTempProjectSync } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 function createTempProject(files: Record<string, string>): string {
-  const dir = join(
-    TMP_DIR,
-    `bunest-dto-scanner-${crypto.randomUUID().slice(0, 8)}`,
-  );
-  mkdirSyncPath(dir);
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSyncPath(dirname(abs));
-    writeTextSync(abs, content);
-  }
-  return dir;
+  return createTempProjectSync(files, "bunest-dto-scanner-", {
+    track: tempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(tempDirs);
 });
 
 describe("scanRouteBodyContracts (Branch A: Static Body DTO Scanner)", () => {

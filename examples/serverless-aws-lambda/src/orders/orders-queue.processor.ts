@@ -1,4 +1,4 @@
-import { Processor, WorkerHost, type Job } from "@bunest/jobs";
+import { Processor, WorkerHost, type Job } from "@bunest/jobs/serverless";
 import type { OrderRecord } from "./order-record.interface";
 import { OrdersStoreService } from "./orders-store.service";
 

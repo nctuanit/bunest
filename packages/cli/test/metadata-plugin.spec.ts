@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { ensureDir, join, removePath } from "@bunest/core";
 import { bunestMetadataPlugin, transformDtoMetadataSource } from "../src";
+import { getTmpDir } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
+const TMP_DIR = getTmpDir();
 const SWAGGER_API_PROPERTIES = Symbol.for("bunest:swagger:api_properties");
 const GRAPHQL_FIELDS = Symbol.for("bunest:graphql:fields");
 

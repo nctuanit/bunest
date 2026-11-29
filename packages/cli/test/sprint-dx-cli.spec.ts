@@ -9,41 +9,16 @@ import { afterEach, describe, expect, it } from "bun:test";
 import {
   diffRouteManifests,
   runCli,
-  type CliIO,
   type ErrorExplainFoundReport,
   type ExtendedEnvironmentInfo,
   type RouteDiffReport,
 } from "../src";
+import { createCapturedIO, makeTempDirSync } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 function makeTempProject(prefix: string): string {
-  const dir = join(
-    TMP_DIR,
-    `bunest-sprint-dx-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
-  mkdirSyncPath(dir, { recursive: true });
-  tempDirs.push(dir);
-  return dir;
-}
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
+  return makeTempDirSync(`bunest-sprint-dx-${prefix}-`, { track: tempDirs });
 }
 
 afterEach(async () => {

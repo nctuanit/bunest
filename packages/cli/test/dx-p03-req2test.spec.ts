@@ -6,9 +6,7 @@ import {
   Module,
   ensureDir,
   join,
-  removePath,
   resolve,
-  statPath,
 } from "@bunest/core";
 import { FileCollisionError } from "../src/utils/fs-writer";
 import {
@@ -18,53 +16,29 @@ import {
   sanitizeScenarioForTest,
   type RequestScenarioV1,
 } from "../src/commands/test-from-request";
-import type { CliIO } from "../src/types";
+import {
+  cleanupTempDirs,
+  createCapturedIO,
+  fileExists,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const WORKSPACE_TMP_BASE = REPO_ROOT;
 const tempDirs: string[] = [];
 
-async function makeTempDir(prefix: string, insideWorkspace = false): Promise<string> {
-  const base = insideWorkspace ? WORKSPACE_TMP_BASE : TMP_DIR;
-  const dir = join(base, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await statPath(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
+async function makeTempDir(
+  prefix: string,
+  insideWorkspace = false,
+): Promise<string> {
+  return makeSharedTempDir(prefix, {
+    baseDir: insideWorkspace ? WORKSPACE_TMP_BASE : undefined,
+    track: tempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true }).catch(() => {});
-  }
+  await cleanupTempDirs(tempDirs).catch(() => {});
 });
 
 describe("P0.3 — Request to Regression Test (test-from-request)", () => {

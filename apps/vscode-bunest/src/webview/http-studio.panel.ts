@@ -41,15 +41,6 @@ export function parseDtoClassBodyToSample(
   return buildSampleObjectFromFields(parseDtoFields(classBody));
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function generateNonce(): string {
   return crypto.randomUUID().replace(/-/g, "");
 }

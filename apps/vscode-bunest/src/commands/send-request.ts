@@ -1,17 +1,10 @@
 import { cond } from "@bunest/core/common";
 import * as vscode from "vscode";
 import type { ExtractedRouteEntry } from "@bunest/cli";
+import { escapeHtml } from "../utils/text.util";
 
 const lastParamValues = new Map<string, string>();
 const lastBodyValues = new Map<string, string>();
-
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function renderResponseHtml(data: {
   readonly method: string;

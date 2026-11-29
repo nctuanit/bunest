@@ -13,6 +13,7 @@ import type {
   BunestWorkspaceIndex,
   WorkspaceFolderContext,
 } from "../workspace/workspace-index";
+import { escapeHtml } from "../utils/text.util";
 
 export type ExplainRouteTarget =
   | ExtractedRouteEntry
@@ -81,15 +82,6 @@ function formatLocationLabel(
     ? relative(cwd, loc.filePath).replace(/\\/g, "/")
     : loc.filePath.replace(/\\/g, "/");
   return `${file}:${loc.line}:${loc.column}`;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function renderLocationLinkHtml(

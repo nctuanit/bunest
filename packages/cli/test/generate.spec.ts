@@ -7,53 +7,27 @@ import {
   removeEmptyDir,
   removePath,
   resolve,
-  statPath,
 } from "@bunest/core";
 import {
   FileCollisionError,
   createProject,
   generateSchematic,
   runCli,
-  type CliIO,
   type GenerateSchematicResult,
   type SchematicType,
 } from "../src";
+import {
+  createCapturedIO,
+  fileExists,
+  makeTempDir as makeSharedTempDir,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: Array<{ dir: string; junctions: string[] }> = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
+  const dir = await makeSharedTempDir(prefix);
   tempDirs.push({ dir, junctions: [] });
   return dir;
-}
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await statPath(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 afterEach(async () => {

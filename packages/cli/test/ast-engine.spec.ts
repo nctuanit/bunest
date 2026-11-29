@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import {
-  dirname,
-  join,
-  mkdirSyncPath,
-  removePath,
-  writeTextSync,
-} from "@bunest/core";
+import { join } from "@bunest/core";
 import {
   BunestProject,
   Node,
@@ -16,26 +10,16 @@ import {
   parseTypeScript,
 } from "../src/ast";
 import { generateBunestTypes } from "../src/typegen";
+import { cleanupTempDirs, createTempProjectSync } from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 function createTempDir(files: Record<string, string>): string {
-  const dir = join(TMP_DIR, `bunest-ast-${crypto.randomUUID().slice(0, 8)}`);
-  mkdirSyncPath(dir);
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSyncPath(dirname(abs));
-    writeTextSync(abs, content);
-  }
-  return dir;
+  return createTempProjectSync(files, "bunest-ast-", { track: tempDirs });
 }
 
 afterEach(async () => {
-  while (tempDirs.length > 0) {
-    await removePath(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(tempDirs);
 });
 
 describe("Bunest Native TypeScript Lexer, Parser & Resolver (packages/cli/src/ast)", () => {

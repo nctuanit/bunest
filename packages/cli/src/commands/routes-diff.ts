@@ -188,16 +188,6 @@ function getDecoratorShortName(dec: Decorator): string {
   return dot >= 0 ? name.slice(dot + 1) : name;
 }
 
-function getObjectProp(
-  expr: Expression | undefined,
-  propName: string,
-): Expression | undefined {
-  if (!expr || !Node.isObjectLiteralExpression(expr)) return undefined;
-  const prop = expr.getProperty(propName);
-  if (!prop || !Node.isPropertyAssignment(prop)) return undefined;
-  return prop.getInitializer();
-}
-
 function extractStringOrArrayLiterals(expr: Expression | undefined): {
   values: string[];
   computed: boolean;

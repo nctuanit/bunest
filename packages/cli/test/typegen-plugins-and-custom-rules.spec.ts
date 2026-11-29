@@ -30,43 +30,19 @@ import {
   runDelombokCommand,
   runTypegenCommand,
   workflowsTypegenPlugin,
-  type CliIO,
 } from "../src";
+import {
+  createCapturedIO,
+  createTempProject as createSharedTempProject,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 async function createTempProject(
   files: Record<string, string>,
   prefix = "bunest-magic-",
 ): Promise<string> {
-  const dir = join(TMP_DIR, `${prefix}${crypto.randomUUID().slice(0, 8)}`);
-  await ensureDir(dir);
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    await ensureDir(dirname(abs));
-    await Bun.write(abs, content);
-  }
-  return dir;
-}
-
-function createCapturedIO(cwd: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (m) => stdout.push(m),
-      stderr: (m) => stderr.push(m),
-    },
-  };
+  return createSharedTempProject(files, prefix, { track: tempDirs });
 }
 
 function resetGlobalRegistries(): void {

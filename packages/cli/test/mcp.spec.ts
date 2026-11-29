@@ -10,6 +10,7 @@ import {
   removePath,
 } from "@bunest/core";
 import { BUNEST_MCP_TOOLS, handleMcpRequest } from "../src/commands/mcp";
+import { getTmpDir } from "./_helpers";
 
 @Controller("mcp-test")
 class McpTestController {
@@ -109,7 +110,7 @@ describe("bunest mcp stdio server", () => {
 
   test("bunest_recent_errors reads traces from .bunest/errors.jsonl", async () => {
     const tmpDir = join(
-      Bun.env.TMPDIR ?? "/tmp",
+      getTmpDir(),
       `bunest-mcp-test-${Date.now()}-${crypto.randomUUID()}`,
     );
     const traceFile = join(tmpDir, ".bunest", "errors.jsonl");
@@ -214,7 +215,7 @@ describe("bunest mcp stdio server", () => {
 
   test("bunest_graph returns offline DI graph in json/mermaid/dot with module and cyclesOnly filters", async () => {
     const tmpDir = join(
-      Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp",
+      getTmpDir(),
       `bunest-mcp-graph-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
     );
     try {

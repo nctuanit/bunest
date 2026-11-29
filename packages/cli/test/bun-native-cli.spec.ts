@@ -17,6 +17,7 @@ import {
   setCliSecret,
   upgradeProject,
 } from "../src/index";
+import { getTmpDir } from "./_helpers";
 
 describe("Wave 8 — @bunest/cli Bun 1.4.5 Native Features", () => {
   it("parseCliArgs and runCli properly parse --bytecode, --archive, --open, --format ansi, and --format table", async () => {
@@ -72,7 +73,7 @@ describe("Wave 8 — @bunest/cli Bun 1.4.5 Native Features", () => {
 
   it("buildProject & deployProject support --bytecode for --compile and --archive (.tar.gz verified via Bun.Archive)", async () => {
     const tmpDir = resolve(
-      Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp",
+      getTmpDir(),
       `bunest-cli-w8-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await ensureDir(join(tmpDir, "src"));
@@ -145,7 +146,7 @@ describe("Wave 8 — @bunest/cli Bun 1.4.5 Native Features", () => {
     expect(errRes.formatted).toContain("\x1b[");
 
     const tmpDir = join(
-      "/tmp",
+      getTmpDir(),
       `bunest-cli-open-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await ensureDir(join(tmpDir, "src"));
@@ -193,7 +194,7 @@ export class AppController {
 
   it("info command and upgradeProject check engines.bun via Bun.semver and support --format table", async () => {
     const tmpDir = join(
-      "/tmp",
+      getTmpDir(),
       `bunest-cli-info-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await ensureDir(tmpDir);
@@ -273,7 +274,7 @@ export class AppController {
 
   it("i18nTypegenPlugin scans .json5 locale files via Bun.JSON5", async () => {
     const tmpDir = join(
-      "/tmp",
+      getTmpDir(),
       `bunest-cli-i18n-json5-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     );
     await ensureDir(join(tmpDir, "locales", "en"));

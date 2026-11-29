@@ -1,5 +1,5 @@
 import { Injectable } from "@bunest/core";
-import { Cron } from "@bunest/jobs";
+import { Cron } from "@bunest/jobs/serverless";
 
 @Injectable()
 export class DigestService {

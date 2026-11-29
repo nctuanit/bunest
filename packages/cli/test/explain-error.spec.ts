@@ -2,8 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   BUNEST_ERROR_CATALOG,
   getErrorDocsUrl,
-  join,
-  removePath,
 } from "@bunest/core";
 import {
   formatErrorExplainReport,
@@ -13,31 +11,24 @@ import {
   type ErrorExplainNotFoundReport,
 } from "../src/commands/explain";
 import { handleMcpRequest } from "../src/commands/mcp";
+import {
+  cleanupTempDirs,
+  createTempProject as createSharedTempProject,
+} from "./_helpers";
 
 const createdTempDirs: string[] = [];
 
 async function createTempProject(
   files: Record<string, string>,
 ): Promise<string> {
-  const dir = join(
-    process.cwd(),
-    ".tmp-explain-error-" +
-      Date.now().toString(36) +
-      "-" +
-      Math.random().toString(36).slice(2, 8),
-  );
-  createdTempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    await Bun.write(join(dir, rel), content);
-  }
-  return dir;
+  return createSharedTempProject(files, ".tmp-explain-error-", {
+    baseDir: process.cwd(),
+    track: createdTempDirs,
+  });
 }
 
 afterEach(async () => {
-  while (createdTempDirs.length > 0) {
-    const dir = createdTempDirs.pop()!;
-    await removePath(dir, { recursive: true, force: true });
-  }
+  await cleanupTempDirs(createdTempDirs);
 });
 
 describe("bunest explain error", () => {

@@ -1,5 +1,5 @@
 import { Injectable } from "@bunest/core";
-import { Cron } from "@bunest/jobs";
+import { Cron } from "@bunest/jobs/serverless";
 import type { OrderRecord } from "./order-record.interface";
 
 @Injectable()

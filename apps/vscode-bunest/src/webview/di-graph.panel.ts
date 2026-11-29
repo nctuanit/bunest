@@ -5,6 +5,7 @@ import {
   sourceLocationToVscodeLocation,
   type BunestWorkspaceIndex,
 } from "../workspace/workspace-index";
+import { escapeHtml } from "../utils/text.util";
 
 const NODE_FILL_BY_KIND: Readonly<Record<string, string>> = {
   "global-module": "#7c3aed",
@@ -12,14 +13,6 @@ const NODE_FILL_BY_KIND: Readonly<Record<string, string>> = {
   controller: "#0891b2",
   repository: "#059669",
 };
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function generateNonce(): string {
   return crypto.randomUUID().replace(/-/g, "");

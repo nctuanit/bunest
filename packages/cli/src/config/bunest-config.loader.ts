@@ -10,6 +10,7 @@ import {
 import {
   SyntaxKind,
   parseTypeScript,
+  unwrapRawExpr as unwrapExpr,
   type RawArrayLiteralExpression,
   type RawCallExpression,
   type RawIdentifier,
@@ -700,22 +701,6 @@ function buildStaticFileContext(
   const ctx: StaticFileContext = { filePath, imports, vars };
   cache.set(filePath, ctx);
   return ctx;
-}
-
-function unwrapExpr(node: RawNode | undefined): RawNode | undefined {
-  let curr = node;
-  while (curr) {
-    if (
-      curr.kind === SyntaxKind.ParenthesizedExpression ||
-      curr.kind === SyntaxKind.AsExpression ||
-      curr.kind === SyntaxKind.SatisfiesExpression
-    ) {
-      curr = (curr as RawNode & { readonly expression: RawNode }).expression;
-      continue;
-    }
-    break;
-  }
-  return curr;
 }
 
 function getPropNameText(nameNode: RawNode): string | null {

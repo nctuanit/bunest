@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
-  dirname,
   ensureDir,
   join,
-  mkdirSyncPath,
   removePath,
-  statPath,
   writeTextSync,
 } from "@bunest/core";
 import { SchemaExplorer } from "../../swagger/src/index";
@@ -23,54 +20,22 @@ import {
   transformControllerMetadataSource,
   transformDtoMetadataSource,
   validateGeneratedDeclaration,
-  type CliIO,
   type StaticGraphJsonOutput,
 } from "../src";
 import { emitClientRouteTypes } from "../src/typegen";
+import {
+  createCapturedIO,
+  createTempProjectSync,
+  fileExists,
+} from "./_helpers";
 
-const TMP_DIR = Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp";
 const tempDirs: string[] = [];
 
 function createTempProject(
   prefix: string,
   files: Record<string, string>,
 ): string {
-  const dir = join(TMP_DIR, `${prefix}-${crypto.randomUUID().slice(0, 8)}`);
-  mkdirSyncPath(dir, { recursive: true });
-  tempDirs.push(dir);
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(dir, rel);
-    mkdirSyncPath(dirname(abs), { recursive: true });
-    writeTextSync(abs, content);
-  }
-  return dir;
-}
-
-function createCapturedIO(cwd?: string): {
-  io: CliIO;
-  stdout: string[];
-  stderr: string[];
-} {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  return {
-    stdout,
-    stderr,
-    io: {
-      cwd,
-      stdout: (msg) => stdout.push(msg),
-      stderr: (msg) => stderr.push(msg),
-    },
-  };
-}
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await statPath(p);
-    return true;
-  } catch {
-    return false;
-  }
+  return createTempProjectSync(files, `${prefix}-`, { track: tempDirs });
 }
 
 const DECORATORS_STUB = `
