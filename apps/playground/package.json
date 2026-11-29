@@ -10,7 +10,7 @@
   "scripts": {
     "start": "bun run src/main.ts",
     "dev": "bun --watch src/main.ts",
-    "typecheck": "bun check --project tsconfig.json",
+    "typecheck": "bun check",
     "test": "bun test"
   },
   "dependencies": {

@@ -3,7 +3,6 @@ import { normalizeBasePath, withBasePath } from "./navigation";
 export type DocsLang = "en" | "vi";
 
 export const SUPPORTED_LANGS: readonly DocsLang[] = ["en", "vi"] as const;
-export const DEFAULT_LANG: DocsLang = "en";
 
 export function langPrefix(lang: DocsLang): string {
   return lang === "vi" ? "/vi" : "";
@@ -558,7 +557,7 @@ export const VI_PAGE_META: Record<
   "architecture/adrs": {
     title: "Danh mục ADR & RFC",
     description:
-      "Các quyết định kiến trúc cốt lõi (ADR-001..ADR-020) định hình thiết kế của Bunest.",
+      "Các quyết định kiến trúc cốt lõi (ADR-001..ADR-021) định hình thiết kế của Bunest.",
   },
   "architecture/migration-from-nestjs": {
     title: "Chuyển đổi từ NestJS",

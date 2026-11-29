@@ -270,7 +270,7 @@ No package or subpath is promoted based on unit or NestJS conformance test count
 
 ## 5. Week 14 Contract-Diff & Deprecation Review Template
 
-Use this template during **Week 14** (and before every minor or `1.0` RC freeze) to compare public exports, runtime behavior, and user-facing migration impact between the previous published release and the candidate (`docs/ke-hoach-phat-trien-bunest.md` §9 Week 14). Prioritize any point where an existing application must make manual code or config changes.
+Use this template during **Week 14** (and before every minor or `1.0` RC freeze) to compare public exports, runtime behavior, and user-facing migration impact between the previous published release and the candidate (see [`docs/support-policy.md`](./support-policy.md) and [`docs/release-ops-templates.md`](./release-ops-templates.md)). Prioritize any point where an existing application must make manual code or config changes.
 
 ```markdown
 # Contract-Diff & Deprecation Review — `<from-version>` → `<to-version>`

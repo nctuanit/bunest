@@ -14,18 +14,24 @@ bunx @bunest/cli --help
 
 | Command                                    | Description                                                                                                                        |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `bunest new <name>`                        | Scaffold a new Bunest TypeScript project (`--preset default\|rest-sqlite`) with `tsconfig.json`, `@bunest/validation`, and `bun:test` |
-| `bunest generate <schematic> <name>` (`g`) | Generate controllers, services, modules, workers (`worker`/`w`), DTOs, guards, pipes, interceptors, filters, middleware, endpoints, or CRUD resources (`--with-scenario`) |
-| `bunest dev`                               | Run your application in Bun watch mode (`--port`, `--entry`) with live `.d.ts` typegen                                             |
-| `bunest build`                             | Bundle your application (`Bun.build()` ESM or `--compile [--bytecode]` standalone binary; `--archive` `.tar.gz` via `Bun.Archive`, `--target`, `--sourcemap`, `--minify`, `--deleteOutDir`) |
-| `bunest deploy`                            | Package and deploy your build output (supports `--archive` `.tar.gz` bundle via `Bun.Archive`)                                     |
-| `bunest cron <parse\|register\|remove\|run>` | Preview schedules via `Bun.cron.parse()`, register/remove OS cron jobs (`Bun.cron`), or execute a scheduled module locally         |
-| `bunest typegen`                           | Scan routes, DI tokens, and ecosystem registries into `.bunest/types/bunest.d.ts`                                                  |
-| `bunest check`                             | Run static DI, ORM derived-query, and custom architecture diagnostics (`BUNEST_ARCH*`)                                             |
-| `bunest verify`                            | Run `typecheck -> static check -> test` in one compact report (`--reporter=agent\|pretty\|json`, `--affected`, `--require-tests`)  |
+| `bunest new <name>`                        | Scaffold a new Bunest TypeScript project (`--preset default\|rest-sqlite\|serverless`, `--platform cloudflare\|aws-lambda\|vercel\|deno-deploy\|container`) with `tsconfig.json`, `@bunest/validation`, and `bun:test` |
+| `bunest generate <schematic> <name>` (`g`) | Generate controllers, services, modules, repositories, workers (`worker`/`w`), DTOs, guards, pipes, interceptors, filters, middleware, endpoints, or CRUD resources (`--with-scenario`) |
+| `bunest start`                             | Run a Bunest application (`-w`/`--watch`, `-d`/`--debug`, `--entry`, `--env-file`, `--hardened`/`--no-hardened`, `--disallow-code-gen [standard\|strict]`) |
+| `bunest dev`                               | Run your application in Bun watch mode (`--port`, `--entry`, `--client-types <path>`) with live `.d.ts` typegen                    |
+| `bunest typegen` (`tg`)                    | Scan routes, DI tokens, and ecosystem registries into `.bunest/types/bunest.d.ts` (`-w`/`--watch`, `--check`, `--client-types <path>`, `--no-global`) |
+| `bunest graph`                             | Render the static module/provider/controller DI graph offline (`--format mermaid\|dot\|json\|html`, `--module <Name>`, `--cycles-only`, `--cwd`) |
+| `bunest check` (`doctor`)                  | Run static DI (`BUNEST001–011`), ORM derived-query, Edge, and custom architecture diagnostics (`BUNEST_ARCH*`); supports `--fix`, `--strict`, `--format pretty\|json`, `--dry-run` |
+| `bunest verify [test-filter...]`           | Run `typecheck -> static check -> test` in one compact report (`--reporter=agent\|pretty\|json`, `--affected`, `--require-tests`, `--strict`) |
 | `bunest explain <route\|error>`            | Trace a route's module, pipeline, and DI graph (`explain route --open` via `Bun.openInEditor`), or look up any `BUNEST_E*` code (`explain error --format ansi` via `Bun.markdown.ansi`) |
 | `bunest routes [snapshot\|diff]`           | List HTTP routes, emit route/DTO body contract snapshots (`--body`), and diff breaking changes (`diff --base`, `--evidence`)       |
 | `bunest test-from-request <file>`          | Generate sanitized regression tests from `.http` or scenario JSON files                                                            |
+| `bunest delombok <target>` (`expand`)      | Expand legacy Class Macro decorators (`@Data`/`@Builder`/`@WithLogger`/...) into explicit TypeScript (`--decorator`, `--class`, `--dry-run`) |
+| `bunest codemod <action> <file>`           | Run surgical AST codemods (`derived-to-query\|collapse-logger\|sync-di\|add-provider`; supports `--method`, `--class`, `--module`, `--symbol`, `--kind`, `--from`, `--dry-run`) |
+| `bunest build`                             | Bundle your application (`Bun.build()` ESM, `--preset aws-lambda\|vercel\|cloudflare\|deno-deploy\|container`, `--compile [--bytecode]`, `--hardened`, `--disallow-code-gen`, `--archive` `.tar.gz`, `--target`, `--sourcemap`, `--minify`, `--deleteOutDir`) |
+| `bunest add <library>`                     | Install a `@bunest/*` or ecosystem package (`-d`/`--dry-run`, `-s`/`--skip-install`, `-p`/`--project`)                             |
+| `bunest upgrade` (`update`)                | Upgrade `@bunest/*` project dependencies (`-d`/`--dry-run`, `-s`/`--skip-install`, `-t`/`--tag <tag>`)                             |
+| `bunest deploy`                            | Package and deploy your build output (`--target aws-lambda\|vercel\|cloudflare\|deno-deploy\|container`, `--lambda-mode binary\|layer`, `--streaming`, `--compile`, `--bytecode`, `--hardened`, `--disallow-code-gen`, `--archive`, `--dry-run`) |
+| `bunest cron <parse\|register\|remove\|run>` | Preview schedules via `Bun.cron.parse()`, register/remove OS cron jobs (`Bun.cron`), or execute a scheduled module locally         |
 | `bunest mcp`                               | Start a zero-dependency stdio MCP server exposing `bunest_verify`, `bunest_explain_error`, `bunest_recent_errors`, and diagnostics |
 | `bunest repl`                              | Start an interactive DI REPL against your compiled `AppModule`                                                                     |
 | `bunest info`                              | Print Bunest, Bun runtime (`Bun.semver` `engines.bun` check), resolved `@bunest/*` versions (`--format table` via `Bun.inspect.table`), and OS environment diagnostics |
@@ -35,11 +41,12 @@ bunx @bunest/cli --help
 | Mode | Command | Output |
 | --- | --- | --- |
 | **ESM Bundle (default)** | `bunest build --target bun\|node\|browser --sourcemap none\|linked\|inline\|external --minify` | Bundles `dist/*.js` via `Bun.build({ format: "esm" })`, copies configured `assets`, and optionally emits `.d.ts` declarations |
-| **Standalone Native Binary** | `bunest build --compile --minify --bytecode` | Compiles a single self-contained executable (`dist/main` or `dist/main.exe`) via `bun build --compile` with optional `--bytecode` pre-compilation for faster cold starts |
-
-`--compile` names the executable after the entry point and adds `.exe` on Windows. Use `--outdir` to change the directory. The `--target bun|node|browser` option applies to ESM bundles. The CLI currently uses the build host for the executable target. See [Deployment](/recipes/deployment).
+| **Serverless & Edge Presets** | `bunest build --preset cloudflare\|aws-lambda\|vercel\|deno-deploy\|container [--lambda-mode binary\|layer] [--arch arm64\|x64] [--streaming] [--slim-reflect\|--full-reflect] [--max-bundle-size <kb>]` | Emits platform-ready bundles/manifests per [ADR-021](/architecture/adrs), swaps Edge-safe shims (`--slim-reflect` default on Edge, `--full-reflect` opt-out), and enforces gzipped size budgets (`--max-bundle-size`). See [Serverless & Edge](/recipes/serverless) |
+| **Standalone Native Binary** | `bunest build --compile --minify --bytecode [--hardened \| --disallow-code-gen strict]` | Compiles a single self-contained executable (`dist/main` or `dist/main.exe`) via `bun build --compile` with optional `--bytecode` pre-compilation and runtime code-gen hardening (`--hardened` / `--disallow-code-gen standard\|strict`) |
 | **Release Archive (`.tar.gz`)** | `bunest build --archive` (or `bunest deploy --archive`) | Packs the built output directory into a zero-dep `.tar.gz` archive via `Bun.Archive` |
 | **Watch Mode** | `bunest build --watch` | Rebuilds automatically on source changes |
+
+`--compile` names the executable after the entry point and adds `.exe` on Windows. Use `--outdir` to change the directory. The `--target bun|node|browser` option applies to ESM bundles, while `--hardened` (or `--disallow-code-gen strict`) bakes Bun's `--disallow-code-generation-from-strings` policy into compiled binaries, containers, and `bunest start`. The CLI currently uses the build host for standalone executable compilation (except `--preset aws-lambda --lambda-mode binary --arch arm64|x64`). See [Deployment](/recipes/deployment) and [Serverless & Edge](/recipes/serverless).
 
 ## AI Agent Integration (`bunest mcp` & `bunest verify`)
 
@@ -58,8 +65,9 @@ Available MCP tools:
 ## Quick Reference
 
 ```bash
-# Scaffold a new API
+# Scaffold a new API (or serverless app)
 bunx @bunest/cli new my-api
+bunx @bunest/cli new my-edge-api --preset serverless --platform cloudflare
 
 # Generate a full CRUD resource (module + controller + service + DTOs + spec)
 bunx @bunest/cli g resource users
@@ -67,17 +75,22 @@ bunx @bunest/cli g resource users
 # Generate a controller without spec file
 bunx @bunest/cli g co orders --no-spec
 
-# Generate typed ambient registries (.bunest/types/bunest.d.ts)
+# Generate typed ambient registries (.bunest/types/bunest.d.ts) and check freshness in CI
 bunx @bunest/cli typegen
+bunx @bunest/cli tg --check --client-types src/generated/routes.d.ts
 
-# Run static project & custom architecture diagnostics
-bunx @bunest/cli check
+# Run static project & custom architecture diagnostics (with safe auto-fixes)
+bunx @bunest/cli check --fix
+
+# Render offline DI graph (Mermaid, Graphviz DOT, JSON, or interactive HTML)
+bunx @bunest/cli graph --format mermaid
 
 # Run dev server
 bunx @bunest/cli dev --port 3000
 
-# Production bundle with Bun.build()
+# Production bundle with Bun.build() or hardened compiled binary
 bunx @bunest/cli build --minify
+bunx @bunest/cli build --compile --bytecode --hardened
 ```
 
 ## Project Configuration (`bunest.config.ts`)

@@ -47,7 +47,7 @@ All phases below are **implemented in the `0.1.0` monorepo** across the 19 `@bun
 
 ### Phase 0 — Foundation _(Implemented)_
 
-- [x] Architecture Decision Records (`ADR-001` – `ADR-018`) & `RFC-001` locked (see [ADR & RFC Index](/architecture/adrs))
+- [x] Architecture Decision Records (`ADR-001` – `ADR-021`) & `RFC-001` locked (see [ADR & RFC Index](/architecture/adrs))
 - [x] `@bunest/core` (including `./common` decorators, metadata registry, strict DI & `@Module()` graph) and `@bunest/validation` (including mapped DTO helpers) with 100% ADR-adjusted NestJS v12.5.1 parity
 
 ### Phase 1 — HTTP Core & NestJS v12 Parity _(Implemented)_

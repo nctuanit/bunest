@@ -10,6 +10,7 @@
     "emitDecoratorMetadata": true,
     "esModuleInterop": true,
     "strict": true,
+    "strictPropertyInitialization": false,
     "skipLibCheck": true,
     "sourceMap": false,
     "declaration": false

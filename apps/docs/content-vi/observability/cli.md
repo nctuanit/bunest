@@ -14,18 +14,24 @@ bunx @bunest/cli --help
 
 | Lệnh | Mô tả |
 | --- | --- |
-| `bunest new <name>` | Khởi tạo dự án Bunest TypeScript mới (`--preset default\|rest-sqlite`) kèm `tsconfig.json`, `@bunest/validation` và `bun:test` |
-| `bunest generate <schematic> <name>` (`g`) | Sinh controller, service, module, worker (`worker`/`w`), DTO, guard, pipe, interceptor, filter, middleware, endpoint hoặc CRUD resource (`--with-scenario`) |
-| `bunest dev` | Chạy ứng dụng ở chế độ watch của Bun (`--port`, `--entry`) kèm sinh kiểu `.d.ts` trực tiếp |
-| `bunest build` | Đóng gói ứng dụng (ESM bundle qua `Bun.build()` hoặc binary độc lập `--compile [--bytecode]`; `--archive` `.tar.gz` qua `Bun.Archive`, `--target`, `--sourcemap`, `--minify`, `--deleteOutDir`) |
-| `bunest deploy` | Đóng gói và triển khai đầu ra build (hỗ trợ `--archive` tạo `.tar.gz` qua `Bun.Archive`) |
-| `bunest cron <parse\|register\|remove\|run>` | Xem trước lịch chạy qua `Bun.cron.parse()`, đăng ký/gỡ OS cron job (`Bun.cron`) hoặc chạy cục bộ module định kỳ |
-| `bunest typegen` | Quét route, DI token và các registry hệ sinh thái vào `.bunest/types/bunest.d.ts` |
-| `bunest check` | Chạy phân tích tĩnh cho DI, derived-query của ORM và các quy tắc kiến trúc tùy chỉnh (`BUNEST_ARCH*`) |
-| `bunest verify` | Chạy gọn 1 vòng `typecheck -> static check -> test` (`--reporter=agent\|pretty\|json`, `--affected`, `--require-tests`) |
+| `bunest new <name>` | Khởi tạo dự án Bunest TypeScript mới (`--preset default\|rest-sqlite\|serverless`, `--platform cloudflare\|aws-lambda\|vercel\|deno-deploy\|container`) kèm `tsconfig.json`, `@bunest/validation` và `bun:test` |
+| `bunest generate <schematic> <name>` (`g`) | Sinh controller, service, module, repository, worker (`worker`/`w`), DTO, guard, pipe, interceptor, filter, middleware, endpoint hoặc CRUD resource (`--with-scenario`) |
+| `bunest start` | Chạy ứng dụng Bunest (`-w`/`--watch`, `-d`/`--debug`, `--entry`, `--env-file`, `--hardened`/`--no-hardened`, `--disallow-code-gen [standard\|strict]`) |
+| `bunest dev` | Chạy ứng dụng ở chế độ watch của Bun (`--port`, `--entry`, `--client-types <path>`) kèm sinh kiểu `.d.ts` trực tiếp |
+| `bunest typegen` (`tg`) | Quét route, DI token và các registry hệ sinh thái vào `.bunest/types/bunest.d.ts` (`-w`/`--watch`, `--check`, `--client-types <path>`, `--no-global`) |
+| `bunest graph` | Xuất đồ thị DI tĩnh của module/provider/controller offline (`--format mermaid\|dot\|json\|html`, `--module <Name>`, `--cycles-only`, `--cwd`) |
+| `bunest check` (`doctor`) | Chạy phân tích tĩnh cho DI (`BUNEST001–011`), derived-query ORM, Edge và quy tắc kiến trúc tùy chỉnh (`BUNEST_ARCH*`); hỗ trợ `--fix`, `--strict`, `--format pretty\|json`, `--dry-run` |
+| `bunest verify [test-filter...]` | Chạy gọn 1 vòng `typecheck -> static check -> test` (`--reporter=agent\|pretty\|json`, `--affected`, `--require-tests`, `--strict`) |
 | `bunest explain <route\|error>` | Truy vết module, pipeline, đồ thị DI của route (`explain route --open` qua `Bun.openInEditor`) hoặc tra cứu mã lỗi `BUNEST_E*` (`explain error --format ansi` qua `Bun.markdown.ansi`) |
 | `bunest routes [snapshot\|diff]` | Liệt kê HTTP routes, xuất snapshot hợp đồng route/DTO (`--body`) và so sánh thay đổi phá vỡ (`diff --base`, `--evidence`) |
 | `bunest test-from-request <file>` | Sinh bài test hồi quy đã lọc dữ liệu nhạy cảm từ file `.http` hoặc JSON kịch bản |
+| `bunest delombok <target>` (`expand`) | Bung các Class Macro decorator cũ (`@Data`/`@Builder`/`@WithLogger`/...) thành TypeScript tường minh (`--decorator`, `--class`, `--dry-run`) |
+| `bunest codemod <action> <file>` | Chạy AST codemod chính xác (`derived-to-query\|collapse-logger\|sync-di\|add-provider`; hỗ trợ `--method`, `--class`, `--module`, `--symbol`, `--kind`, `--from`, `--dry-run`) |
+| `bunest build` | Đóng gói ứng dụng (ESM bundle qua `Bun.build()`, `--preset aws-lambda\|vercel\|cloudflare\|deno-deploy\|container`, `--compile [--bytecode]`, `--hardened`, `--disallow-code-gen`, `--archive` `.tar.gz`, `--target`, `--sourcemap`, `--minify`, `--deleteOutDir`) |
+| `bunest add <library>` | Cài đặt package `@bunest/*` hoặc hệ sinh thái (`-d`/`--dry-run`, `-s`/`--skip-install`, `-p`/`--project`) |
+| `bunest upgrade` (`update`) | Nâng cấp các phụ thuộc `@bunest/*` trong dự án (`-d`/`--dry-run`, `-s`/`--skip-install`, `-t`/`--tag <tag>`) |
+| `bunest deploy` | Đóng gói và triển khai đầu ra build (`--target aws-lambda\|vercel\|cloudflare\|deno-deploy\|container`, `--lambda-mode binary\|layer`, `--streaming`, `--compile`, `--bytecode`, `--hardened`, `--disallow-code-gen`, `--archive`, `--dry-run`) |
+| `bunest cron <parse\|register\|remove\|run>` | Xem trước lịch chạy qua `Bun.cron.parse()`, đăng ký/gỡ OS cron job (`Bun.cron`) hoặc chạy cục bộ module định kỳ |
 | `bunest mcp` | Khởi chạy MCP server qua `stdio` cho AI coding agent (`bunest_verify`, `bunest_explain_error`, `bunest_recent_errors`, diagnostics) |
 | `bunest repl` | Khởi chạy DI REPL tương tác trên `AppModule` đã biên dịch của bạn |
 | `bunest info` | In thông tin chẩn đoán về Bunest, Bun runtime (kiểm tra `engines.bun` bằng `Bun.semver`), phiên bản `@bunest/*` (`--format table` qua `Bun.inspect.table`) và hệ điều hành |
@@ -35,11 +41,12 @@ bunx @bunest/cli --help
 | Chế độ | Lệnh | Đầu ra |
 | --- | --- | --- |
 | **ESM Bundle (mặc định)** | `bunest build --target bun\|node\|browser --sourcemap none\|linked\|inline\|external --minify` | Xuất `dist/*.js` qua `Bun.build({ format: "esm" })`, tự copy `assets` và tùy chọn sinh `.d.ts` |
-| **Standalone Native Binary** | `bunest build --compile --minify --bytecode` | Biên dịch thành 1 file thực thi độc lập (`dist/main` hoặc `dist/main.exe`) qua `bun build --compile` kèm tùy chọn `--bytecode` để giảm thời gian khởi động |
-
-`--compile` đặt tên file theo entry point và thêm `.exe` trên Windows. Dùng `--outdir` để đổi thư mục. Tùy chọn `--target bun|node|browser` áp dụng cho bundle ESM. CLI hiện không chuyển target hệ điều hành hoặc CPU cho bước compile. Xem [Triển khai](/recipes/deployment).
+| **Preset Serverless & Edge** | `bunest build --preset cloudflare\|aws-lambda\|vercel\|deno-deploy\|container [--lambda-mode binary\|layer] [--arch arm64\|x64] [--streaming] [--slim-reflect\|--full-reflect] [--max-bundle-size <kb>]` | Xuất bundle/manifest sẵn sàng cho từng nền tảng theo [ADR-021](/architecture/adrs), tự động thay shim tương thích Edge (mặc định `--slim-reflect` trên Edge, chọn `--full-reflect` để tắt) và kiểm soát trần kích thước gzip (`--max-bundle-size`). Xem [Triển khai Serverless & Edge](/recipes/serverless) |
+| **Standalone Native Binary** | `bunest build --compile --minify --bytecode [--hardened \| --disallow-code-gen strict]` | Biên dịch thành 1 file thực thi độc lập (`dist/main` hoặc `dist/main.exe`) qua `bun build --compile` kèm tùy chọn `--bytecode` và tăng cường bảo mật chống sinh mã từ chuỗi (`--hardened` / `--disallow-code-gen standard\|strict`) |
 | **Gói lưu trữ phát hành (`.tar.gz`)** | `bunest build --archive` (hoặc `bunest deploy --archive`) | Nén thư mục build đầu ra thành `.tar.gz` không phụ thuộc ngoài qua `Bun.Archive` |
 | **Watch Mode** | `bunest build --watch` | Tự động rebuild khi file nguồn thay đổi |
+
+`--compile` đặt tên file theo entry point và thêm `.exe` trên Windows. Dùng `--outdir` để đổi thư mục. Tùy chọn `--target bun|node|browser` áp dụng cho bundle ESM, còn `--hardened` (hoặc `--disallow-code-gen strict`) nhúng chính sách `--disallow-code-generation-from-strings` của Bun vào binary, container và `bunest start`. CLI hiện dùng kiến trúc máy build cho file thực thi độc lập (ngoại trừ `--preset aws-lambda --lambda-mode binary --arch arm64|x64`). Xem [Triển khai](/recipes/deployment) và [Triển khai Serverless & Edge](/recipes/serverless).
 
 ## Tích hợp AI Agent (`bunest mcp` & `bunest verify`)
 
@@ -58,26 +65,32 @@ Các MCP tool có sẵn:
 ## Tham khảo nhanh
 
 ```bash
-# Scaffold a new API
+# Khởi tạo API mới (hoặc ứng dụng serverless)
 bunx @bunest/cli new my-api
+bunx @bunest/cli new my-edge-api --preset serverless --platform cloudflare
 
-# Generate a full CRUD resource (module + controller + service + DTOs + spec)
+# Sinh đầy đủ CRUD resource (module + controller + service + DTOs + spec)
 bunx @bunest/cli g resource users
 
-# Generate a controller without spec file
+# Sinh controller không kèm file spec
 bunx @bunest/cli g co orders --no-spec
 
-# Generate typed ambient registries (.bunest/types/bunest.d.ts)
+# Sinh ambient registry (.bunest/types/bunest.d.ts) và kiểm tra độ mới trên CI
 bunx @bunest/cli typegen
+bunx @bunest/cli tg --check --client-types src/generated/routes.d.ts
 
-# Run static project & custom architecture diagnostics
-bunx @bunest/cli check
+# Chạy phân tích tĩnh dự án & quy tắc kiến trúc (kèm tự động sửa an toàn)
+bunx @bunest/cli check --fix
 
-# Run dev server
+# Xuất đồ thị DI tĩnh offline (Mermaid, Graphviz DOT, JSON hoặc HTML tương tác)
+bunx @bunest/cli graph --format mermaid
+
+# Chạy dev server
 bunx @bunest/cli dev --port 3000
 
-# Production bundle with Bun.build()
+# Đóng gói production bằng Bun.build() hoặc binary biên dịch hardened
 bunx @bunest/cli build --minify
+bunx @bunest/cli build --compile --bytecode --hardened
 ```
 
 ## Cấu hình dự án (`bunest.config.ts`)

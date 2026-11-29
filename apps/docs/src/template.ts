@@ -1,3 +1,4 @@
+import { escapeHtml } from "./html.util";
 import {
   INTRO_PAGE,
   NAV_CATEGORIES,
@@ -45,10 +46,6 @@ export function resolveDocsGitSha(): { full: string; short: string } | null {
   }
   if (!cachedGitSha) return null;
   return { full: cachedGitSha, short: cachedGitSha.slice(0, 7) };
-}
-
-function escapeHtml(str: string): string {
-  return Bun.escapeHTML(str);
 }
 
 function buildEditUrl(sourceFile: string): string {

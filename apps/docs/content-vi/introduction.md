@@ -51,7 +51,7 @@ curl http://localhost:3000/health
 
 ## Bản ghi Quyết định Kiến trúc (ADRs)
 
-> info **Cam kết kiến trúc** Bunest **chỉ hỗ trợ Bun** (`Bun >= 1.4.5`, [ADR-001 đến ADR-018](/architecture/adrs)). Các package lõi vận hành trực tiếp trên Web Standards (`Request`, `Response`, `Headers`, `ReadableStream`, WebCrypto) và API gốc của Bun (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.file`, `Bun.password`, `bun:test`) với **0 runtime dependency bên ngoài** trên toàn bộ 19 package (`ADR-017`).
+> info **Cam kết kiến trúc** Bunest **chỉ hỗ trợ Bun** (`Bun >= 1.4.5`, [ADR-001 đến ADR-021](/architecture/adrs)). Các package lõi vận hành trực tiếp trên Web Standards (`Request`, `Response`, `Headers`, `ReadableStream`, WebCrypto) và API gốc của Bun (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.file`, `Bun.password`, `bun:test`) với **0 runtime dependency bên ngoài** trên toàn bộ 19 package (`ADR-017`).
 
 Xem toàn bộ [Chỉ mục ADR & RFC](/architecture/adrs) để tra cứu các hợp đồng thiết kế bắt buộc cho legacy decorator (`ADR-002`), định tuyến biên dịch lúc bootstrap (`ADR-011`), chặn rò rỉ scope nghiêm ngặt (`ADR-012`), AOP tầng Service (`ADR-014`) và hợp nhất 6 lĩnh vực package (`ADR-016`).
 

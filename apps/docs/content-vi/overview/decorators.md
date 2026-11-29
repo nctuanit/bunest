@@ -286,35 +286,30 @@ Import từ `@bunest/swagger`. Các metadata OpenAPI phổ biến (`tag`/`tags`,
 
 ```ts
 import { Controller, Get, Param } from "@bunest/core";
-import {
-  ApiBearerAuth,
-  ApiNotFoundResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiParam,
-  ApiProperty,
-  ApiTags,
-} from "@bunest/swagger";
+import { ApiParam, ApiProperty } from "@bunest/swagger";
 
 class UserResponseDto {
   @ApiProperty({ example: "usr_123" })
   id: string;
 }
 
-@ApiTags("users")
-@ApiBearerAuth()
-@Controller("users")
+@Controller("users", { tag: "users", bearerAuth: true })
 export class UsersOpenApiController {
-  @Get(":id")
-  @ApiOperation({ summary: "Lấy thông tin user theo ID" })
+  @Get(":id", {
+    summary: "Lấy thông tin user theo ID",
+    responses: {
+      200: { description: "Tìm thấy user", type: UserResponseDto },
+      404: "Không tìm thấy user",
+    },
+  })
   @ApiParam({ name: "id", description: "Mã định danh user" })
-  @ApiOkResponse({ type: UserResponseDto })
-  @ApiNotFoundResponse({ description: "Không tìm thấy user" })
   findOne(@Param("id") id: string) {
     return { id };
   }
 }
 ```
+
+> info **Tương thích decorator xếp chồng kiểu NestJS:** Nên ưu tiên khai báo inline trong `ControllerOptions` / `RouteDecoratorOptions` (`tag`, `bearerAuth`, `summary`, `responses`) thay vì xếp chồng `@ApiTags`, `@ApiBearerAuth` và `@ApiOperation`. Các decorator `@Api*` xếp chồng vẫn được hỗ trợ 100% và được ưu tiên cao hơn khi khai báo cùng với tùy chọn inline.
 
 ---
 

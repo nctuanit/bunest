@@ -522,4 +522,41 @@ describe("@bunest/docs engine", () => {
       await removePath(outDir, { recursive: true, force: true });
     }
   });
+
+  test("EN and VI cli.md tables render cleanly and adrs.md includes ADR-021", async () => {
+    for (const lang of ["en", "vi"] as const) {
+      const { pages } = await loadAllDocs("", lang);
+      const cliPage = pages.get("observability/cli");
+      expect(cliPage).toBeDefined();
+      for (const expected of [
+        "bunest start",
+        "bunest graph",
+        "bunest codemod",
+        "bunest delombok",
+        "bunest add",
+        "bunest upgrade",
+        "--preset serverless",
+        "--platform",
+        "--lambda-mode",
+        "--client-types",
+        "--hardened",
+        "--disallow-code-gen",
+        "--slim-reflect",
+        "--full-reflect",
+        "--max-bundle-size",
+        "--fix",
+        "--check",
+      ]) {
+        expect(cliPage!.rawMarkdown).toContain(expected);
+      }
+      // Broken mid-table rows would leak literal `| **Watch Mode** |` into <p>
+      expect(cliPage!.html).not.toContain("<p>|");
+      expect(cliPage!.html).toContain("<td><strong>Watch Mode</strong></td>");
+
+      const adrsPage = pages.get("architecture/adrs");
+      expect(adrsPage).toBeDefined();
+      expect(adrsPage!.html).toContain("ADR-021");
+      expect(adrsPage!.html).toContain("/recipes/serverless");
+    }
+  });
 });

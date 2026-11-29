@@ -1,5 +1,7 @@
 # Bunest `0.1.x` Baseline & Readiness Report
 
+> **Historical Snapshot (2026-11-26):** This report preserves point-in-time baseline and Phase 1–4 readiness measurements recorded on **2026-11-26**. Historical counts (such as docs page totals and workspace/example counts at that commit) are intentionally left intact for audit traceability; see [`docs/support-policy.md`](./support-policy.md), [`docs/public-api-matrix.md`](./public-api-matrix.md), and [`examples/README.md`](../examples/README.md) for current repository state.
+
 **Date:** 2026-11-26  
 **Plan Reference:** [Bunest Roadmap](../apps/docs/content/ecosystem/roadmap.md) (Phase 1 Tickets 1–5, Phase 2 Weeks 3–6, and Phase 3 / Waves 1–4)  
 **Baseline Commit:** `790eb8786cd51ce1a382805031284406eb52989f`  

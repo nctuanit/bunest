@@ -1,4 +1,5 @@
 import { renderComponent } from "./components";
+import { escapeHtml } from "./html.util";
 import type { DocsLang } from "./i18n";
 import { withBasePath } from "./navigation";
 
@@ -19,10 +20,6 @@ export interface RenderedMarkdown {
   toc: TocItem[];
   sections: SearchSection[];
   readingMinutes: number;
-}
-
-function escapeHtml(str: string): string {
-  return Bun.escapeHTML(str);
 }
 
 function slugifyHeading(text: string): string {

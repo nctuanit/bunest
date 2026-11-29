@@ -1,3 +1,4 @@
+import { escapeHtml } from "./html.util";
 import type { DocsLang } from "./i18n";
 import { withBasePath } from "./navigation";
 
@@ -152,10 +153,6 @@ const PIPELINE_STAGES: readonly PipelineStageInfo[] = [
     hook: "ADR-008 • @Catch() & DefaultExceptionFilter",
   },
 ];
-
-function escapeHtml(input: string): string {
-  return Bun.escapeHTML(input);
-}
 
 function renderHeroCards(basePath = "", lang: DocsLang = "en"): string {
   const href = (p: string) => withBasePath(p, basePath);

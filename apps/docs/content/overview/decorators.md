@@ -286,35 +286,30 @@ Import from `@bunest/swagger`. Common OpenAPI metadata (`tag`/`tags`, `summary`,
 
 ```ts
 import { Controller, Get, Param } from "@bunest/core";
-import {
-  ApiBearerAuth,
-  ApiNotFoundResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiParam,
-  ApiProperty,
-  ApiTags,
-} from "@bunest/swagger";
+import { ApiParam, ApiProperty } from "@bunest/swagger";
 
 class UserResponseDto {
   @ApiProperty({ example: "usr_123" })
   id: string;
 }
 
-@ApiTags("users")
-@ApiBearerAuth()
-@Controller("users")
+@Controller("users", { tag: "users", bearerAuth: true })
 export class UsersOpenApiController {
-  @Get(":id")
-  @ApiOperation({ summary: "Fetch user by ID" })
+  @Get(":id", {
+    summary: "Fetch user by ID",
+    responses: {
+      200: { description: "User found", type: UserResponseDto },
+      404: "User does not exist",
+    },
+  })
   @ApiParam({ name: "id", description: "Unique user identifier" })
-  @ApiOkResponse({ type: UserResponseDto })
-  @ApiNotFoundResponse({ description: "User does not exist" })
   findOne(@Param("id") id: string) {
     return { id };
   }
 }
 ```
+
+> info **Stacked NestJS compatibility:** Prefer inline `ControllerOptions` / `RouteDecoratorOptions` (`tag`, `bearerAuth`, `summary`, `responses`) to avoid stacking `@ApiTags`, `@ApiBearerAuth`, and `@ApiOperation`. Stacked `@Api*` decorators remain 100% supported and take precedence over inline options when both are declared on the same controller or handler.
 
 ---
 

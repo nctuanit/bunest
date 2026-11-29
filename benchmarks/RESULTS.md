@@ -12,7 +12,7 @@
 | OS / Arch | `darwin 25.5.0 (arm64)` |
 | CPU | `Apple M4` (10 logical cores) |
 | Total RAM | `16.00 GiB` |
-| Package Versions | `@bunest/core@0.1.0`, `class-validator@0.14.4`, `class-transformer@0.5.1` |
+| Package Versions | `@bunest/core@0.1.0`, `@bunest/validation@0.1.0` |
 | Live HTTP Config | 4,000 requests/workload, 400 warmup, concurrency 32, HTTP/1.1 `keep-alive`, POST JSON payload 59 bytes, logging disabled |
 | In-Process Dispatch Config | 10,000 iterations/workload, 1,000 warmup, concurrency 1 (isolates framework routing/pipeline/DI overhead from loopback TCP) |
 | DI Microbench Config | 10,000 hot ops, 50 cold bootstraps |

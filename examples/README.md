@@ -51,7 +51,7 @@ Examples showcasing Bunest-native capabilities that directly solve common NestJS
 ## Running Any Example
 
 ```bash
-# Run in watch mode
+# Run an HTTP/WS server example in watch mode
 bun run --cwd examples/<example-name> dev
 
 # Typecheck one example
@@ -63,3 +63,7 @@ bun test examples/<example-name>
 # Run tests for all examples
 bun test examples
 ```
+
+> **Non-server & serverless examples:** Four examples do not expose a long-running `dev` script:
+> - [`application-context`](./application-context) runs standalone via `bun run --cwd examples/application-context start`.
+> - [`serverless-aws-lambda`](./serverless-aws-lambda), [`serverless-cloudflare`](./serverless-cloudflare), and [`serverless-vercel`](./serverless-vercel) build platform bundles via `bun run --cwd examples/<example-name> build` (and verify end-to-end via `bun test examples/<example-name>`).

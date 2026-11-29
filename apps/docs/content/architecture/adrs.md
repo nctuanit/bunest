@@ -47,6 +47,7 @@ Bunest's core architecture is governed by authoritative **Architecture Decision 
 | **ADR-018** | Customizable Magic Architecture: Unified `Bun.plugin`, Repository Scopes/Operators, AOP Phases/Pointcuts, Typegen & Diagnostic Plugins, `@AutoModule`                                     | Accepted | [CLI & `bunest.config.ts`](/observability/cli)               |
 | **ADR-019** | Native Bun Workers Integration (`@bunest/jobs/workers`, Zero `node:worker_threads`, Sandboxed Queues, AOP `@Offload`, CLI Bundling & `reusePort` Clustering)                              | Accepted | [Bun Workers](/techniques/workers)                           |
 | **ADR-020** | Full Bun 1.4.5 Native Runtime API Alignment (`Bun.serve` Hot Paths, `Bun.Cookie`, Async Zstd, `Bun.JSONL`/`JSON5`, `Bun.Image`, `Bun.Archive`, `Bun.markdown`, `Bun.FetchSession`, `bun:jsc`, `Bun.secrets`, `Bun.udpSocket`) | Accepted | [Packages & Monorepo](/ecosystem/packages) |
+| **ADR-021** | Serverless & WinterTC Edge Runtime Architecture (`@bunest/core/serverless`, Tier-1 Bun Serverless + Tier-2 Edge Fallbacks, Ambient `env`/`waitUntil`, Passive Triggers & CLI Presets) | Accepted | [Serverless & Edge](/recipes/serverless) |
 
 ## Governance Rules
 

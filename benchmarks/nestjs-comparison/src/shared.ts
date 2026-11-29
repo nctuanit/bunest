@@ -47,15 +47,15 @@ export const EXTRA_FIELD_POST_PAYLOAD_JSON = JSON.stringify({
 
 export class CreateUserDto {
   @IsEmail()
-  email!: string;
+  email: string;
 
   @IsString()
   @MinLength(3)
-  name!: string;
+  name: string;
 
   @IsInt()
   @Min(18)
-  age!: number;
+  age: number;
 }
 
 export function findUserById(id: string): BenchUser {

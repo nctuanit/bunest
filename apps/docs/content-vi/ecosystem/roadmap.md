@@ -47,7 +47,7 @@ Toàn bộ các giai đoạn dưới đây đều **đã được triển khai t
 
 ### Giai đoạn 0 — Nền tảng _(Đã triển khai)_
 
-- [x] Chốt các Bản ghi Quyết định Kiến trúc (`ADR-001` – `ADR-018`) & `RFC-001` (xem [Chỉ mục ADR & RFC](/architecture/adrs))
+- [x] Chốt các Bản ghi Quyết định Kiến trúc (`ADR-001` – `ADR-021`) & `RFC-001` (xem [Chỉ mục ADR & RFC](/architecture/adrs))
 - [x] `@bunest/core` (gồm subpath `./common` cho decorator, metadata registry, DI chặt chẽ & đồ thị `@Module()`) và `@bunest/validation` (gồm các hàm hỗ trợ mapped DTO) đạt 100% độ tương đồng NestJS v12.5.1 điều chỉnh theo ADR
 
 ### Giai đoạn 1 — Lõi HTTP & Tương đồng NestJS v12 _(Đã triển khai)_

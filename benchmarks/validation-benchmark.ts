@@ -15,43 +15,43 @@ import {
 class NativeAddressDto {
   @nativeCV.IsString()
   @nativeCV.MinLength(2)
-  city!: string;
+  city: string;
 
   @nativeCV.IsString()
   @nativeCV.MinLength(2)
-  country!: string;
+  country: string;
 }
 
 class NativeCreateUserDto {
   @nativeCV.IsEmail()
-  email!: string;
+  email: string;
 
   @nativeCV.IsString()
   @nativeCV.MinLength(2)
   @nativeCV.MaxLength(80)
-  name!: string;
+  name: string;
 
   @nativeCV.IsInt()
   @nativeCV.Min(18)
   @nativeCV.Max(120)
-  age!: number;
+  age: number;
 }
 
 class NativeNestedUserDto extends NativeCreateUserDto {
   @nativeCV.ValidateNested()
   @nativeCT.Type(() => NativeAddressDto)
-  address!: NativeAddressDto;
+  address: NativeAddressDto;
 }
 
 class NativeUserEntity {
   @nativeCT.Expose()
-  id!: string;
+  id: string;
 
   @nativeCT.Expose({ name: "email_address" })
-  email!: string;
+  email: string;
 
   @nativeCT.Exclude()
-  passwordHash!: string;
+  passwordHash: string;
 
   @nativeCT.Expose()
   get label(): string {
@@ -63,43 +63,43 @@ class NativeUserEntity {
 class UpstreamAddressDto {
   @upstreamCV.IsString()
   @upstreamCV.MinLength(2)
-  city!: string;
+  city: string;
 
   @upstreamCV.IsString()
   @upstreamCV.MinLength(2)
-  country!: string;
+  country: string;
 }
 
 class UpstreamCreateUserDto {
   @upstreamCV.IsEmail()
-  email!: string;
+  email: string;
 
   @upstreamCV.IsString()
   @upstreamCV.MinLength(2)
   @upstreamCV.MaxLength(80)
-  name!: string;
+  name: string;
 
   @upstreamCV.IsInt()
   @upstreamCV.Min(18)
   @upstreamCV.Max(120)
-  age!: number;
+  age: number;
 }
 
 class UpstreamNestedUserDto extends UpstreamCreateUserDto {
   @upstreamCV.ValidateNested()
   @upstreamCT.Type(() => UpstreamAddressDto)
-  address!: UpstreamAddressDto;
+  address: UpstreamAddressDto;
 }
 
 class UpstreamUserEntity {
   @upstreamCT.Expose()
-  id!: string;
+  id: string;
 
   @upstreamCT.Expose({ name: "email_address" })
-  email!: string;
+  email: string;
 
   @upstreamCT.Exclude()
-  passwordHash!: string;
+  passwordHash: string;
 
   @upstreamCT.Expose()
   get label(): string {

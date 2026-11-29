@@ -63,8 +63,7 @@ export interface BenchmarkEnvironment {
   readonly cpuCores: number;
   readonly totalRamGb: number;
   readonly bunestCoreVersion: string;
-  readonly classValidatorVersion: string;
-  readonly classTransformerVersion: string;
+  readonly bunestValidationVersion: string;
 }
 
 export interface BenchmarkConfig {
@@ -124,15 +123,15 @@ const VALID_POST_PAYLOAD_JSON = JSON.stringify(VALID_POST_PAYLOAD_OBJ);
 
 class CreateBenchUserDto {
   @IsEmail()
-  email!: string;
+  email: string;
 
   @IsString()
   @MinLength(2)
-  name!: string;
+  name: string;
 
   @IsInt()
   @Min(18)
-  age!: number;
+  age: number;
 }
 
 @Injectable()
@@ -337,14 +336,12 @@ export async function collectEnvironment(): Promise<BenchmarkEnvironment> {
     cpuModel,
     totalMemBytes,
     bunestCoreVersion,
-    classValidatorVersion,
-    classTransformerVersion,
+    bunestValidationVersion,
   ] = await Promise.all([
     getCpuModel(),
     getTotalRamBytes(),
     readPkgVersion("packages/core/package.json"),
-    readPkgVersion("node_modules/class-validator/package.json"),
-    readPkgVersion("node_modules/class-transformer/package.json"),
+    readPkgVersion("packages/validation/package.json"),
   ]);
 
   return {
@@ -359,8 +356,7 @@ export async function collectEnvironment(): Promise<BenchmarkEnvironment> {
     totalRamGb:
       Math.round((totalMemBytes / (1024 * 1024 * 1024)) * 100) / 100,
     bunestCoreVersion,
-    classValidatorVersion,
-    classTransformerVersion,
+    bunestValidationVersion,
   };
 }
 
@@ -884,7 +880,7 @@ export function renderResultsMarkdown(report: BenchmarkReport): string {
 | OS / Arch | \`${env.osPlatform} ${env.osRelease} (${env.arch})\` |
 | CPU | \`${env.cpuModel}\` (${env.cpuCores} logical cores) |
 | Total RAM | \`${env.totalRamGb.toFixed(2)} GiB\` |
-| Package Versions | \`@bunest/core@${env.bunestCoreVersion}\`, \`class-validator@${env.classValidatorVersion}\`, \`class-transformer@${env.classTransformerVersion}\` |
+| Package Versions | \`@bunest/core@${env.bunestCoreVersion}\`, \`@bunest/validation@${env.bunestValidationVersion}\` |
 | Live HTTP Config | ${fmtNum(config.liveRequests)} requests/workload, ${fmtNum(config.liveWarmup)} warmup, concurrency ${config.concurrency}, HTTP/1.1 \`keep-alive\`, POST JSON payload ${config.payloadBytes} bytes, logging disabled |
 | In-Process Dispatch Config | ${fmtNum(config.inProcessIterations)} iterations/workload, ${fmtNum(config.inProcessWarmup)} warmup, concurrency 1 (isolates framework routing/pipeline/DI overhead from loopback TCP) |
 | DI Microbench Config | ${fmtNum(config.diIterations)} hot ops, ${config.coldBootstrapIterations} cold bootstraps |

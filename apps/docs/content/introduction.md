@@ -51,7 +51,7 @@ curl http://localhost:3000/health
 
 ## Architecture Decision Records (ADRs)
 
-> info **Architectural Contract** Bunest is **Bun-only** (`Bun >= 1.4.5`, [ADR-001 through ADR-018](/architecture/adrs)). Core packages run directly on Web Standards (`Request`, `Response`, `Headers`, `ReadableStream`, WebCrypto) and native Bun primitives (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.file`, `Bun.password`, `bun:test`) with **zero external runtime dependencies** across all 19 packages (`ADR-017`).
+> info **Architectural Contract** Bunest is **Bun-only** (`Bun >= 1.4.5`, [ADR-001 through ADR-021](/architecture/adrs)). Core packages run directly on Web Standards (`Request`, `Response`, `Headers`, `ReadableStream`, WebCrypto) and native Bun primitives (`Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.file`, `Bun.password`, `bun:test`) with **zero external runtime dependencies** across all 19 packages (`ADR-017`).
 
 Browse the full [ADR & RFC Index](/architecture/adrs) to review binding design contracts for legacy decorators (`ADR-002`), compile-at-bootstrap routing (`ADR-011`), strict scope-leak prevention (`ADR-012`), Service-Layer AOP (`ADR-014`), and the 6-domain package consolidation (`ADR-016`).
 
