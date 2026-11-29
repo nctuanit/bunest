@@ -3,7 +3,7 @@ import { createMinimalApp } from "../src/app";
 
 describe("Zero-Boilerplate Functional Microservice (E2E)", () => {
   it("runs defineRoutes + BunestFactory.createRoutes() with DI, s.* validation, and automatic OpenAPI 3.1", async () => {
-    const app = await createMinimalApp();
+    const app = await createMinimalApp({ logger: false });
     await app.init();
 
     try {

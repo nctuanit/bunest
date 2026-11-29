@@ -1,34 +1,32 @@
-import { Module } from "@bunest/core";
+import { Module, type DynamicModule } from "@bunest/core";
 import {
   AuthenticationModule,
   BetterAuthModule,
 } from "@bunest/security/auth";
 import { AuthorizationModule } from "@bunest/security/authz";
-import { ServiceApiKeyProvider } from "./api-key.provider";
-import { createDemoBetterAuth } from "./auth.instance";
-import { ProjectPolicy } from "./project.policy";
-import { ProjectsController } from "./projects.controller";
+import { createDemoBetterAuth } from "./auth/auth.instance";
+import { ServiceApiKeyProvider } from "./auth/service-api-key.provider";
+import { ProjectPolicy } from "./projects/project.policy";
+import { ProjectsController } from "./projects/projects.controller";
 
-export function createModernAuthAppModule() {
-  const auth = createDemoBetterAuth("/api/auth");
-
-  @Module({
-    imports: [
-      AuthenticationModule.forRoot(),
-      BetterAuthModule.forRoot({
-        auth,
-        basePath: "/api/auth",
-        order: 0,
-        registerAuthenticationModule: false,
-      }),
-      AuthorizationModule.forRoot(),
-    ],
-    controllers: [ProjectsController],
-    providers: [ServiceApiKeyProvider, ProjectPolicy],
-  })
-  class ModernAuthAppModule {}
-
-  return ModernAuthAppModule;
+@Module({})
+export class AppModule {
+  static register(): DynamicModule {
+    const auth = createDemoBetterAuth("/api/auth");
+    return {
+      module: AppModule,
+      imports: [
+        AuthenticationModule.forRoot(),
+        BetterAuthModule.forRoot({
+          auth,
+          basePath: "/api/auth",
+          order: 0,
+          registerAuthenticationModule: false,
+        }),
+        AuthorizationModule.forRoot(),
+      ],
+      controllers: [ProjectsController],
+      providers: [ServiceApiKeyProvider, ProjectPolicy],
+    };
+  }
 }
-
-export const AppModule = createModernAuthAppModule();

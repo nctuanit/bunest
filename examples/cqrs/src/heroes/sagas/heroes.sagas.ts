@@ -1,7 +1,7 @@
 import { Injectable } from "@bunest/core";
 import { Saga, type IEvent } from "@bunest/messaging/cqrs";
-import { DropAncientItemCommand } from "../commands/hero.commands";
-import { HeroKilledDragonEvent } from "../events/hero.events";
+import { DropAncientItemCommand } from "../commands/drop-ancient-item.command";
+import { HeroKilledDragonEvent } from "../events/hero-killed-dragon.event";
 
 export const ANCIENT_DRAGON_LOOT = "ancient-dragon-blade";
 

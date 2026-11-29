@@ -33,16 +33,19 @@ const INDEX_HTML = `<!DOCTYPE html>
   </body>
 </html>`;
 
-@Controller()
+@Controller({ tag: "sse" })
 export class AppController {
   constructor(private readonly notifications: NotificationsService) {}
 
-  @Get({ headers: { "Content-Type": "text/html; charset=utf-8" } })
+  @Get({
+    summary: "Render EventSource demo page",
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  })
   index(): string {
     return INDEX_HTML;
   }
 
-  @Sse("sse")
+  @Sse("sse", { summary: "Stream periodic tick events" })
   async *sse(
     @SseSignal() signal: AbortSignal,
     @Query("count") countParam?: string,
@@ -65,7 +68,7 @@ export class AppController {
     }
   }
 
-  @Sse("notifications")
+  @Sse("notifications", { summary: "Subscribe to live push notifications" })
   streamNotifications(
     @SseSignal() signal: AbortSignal,
     @Query("limit") limitParam?: string,
@@ -74,7 +77,7 @@ export class AppController {
     return this.notifications.subscribe(signal, limit);
   }
 
-  @Post("notifications")
+  @Post("notifications", { summary: "Broadcast a live notification" })
   pushNotification(
     @Body() body: { message: string },
   ): NotificationPayload {

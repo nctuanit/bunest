@@ -1,7 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "noEmit": true
-  },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", ".bunest/types/**/*.d.ts"]
+  "include": ["src", "scripts", "test", ".bunest/types/**/*.d.ts"]
 }

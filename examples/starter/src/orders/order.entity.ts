@@ -5,7 +5,6 @@ import {
   Index,
   OneToMany,
   PrimaryGeneratedColumn,
-  Unique,
 } from "@bunest/orm";
 import { OrderItemEntity } from "./order-item.entity";
 
@@ -16,8 +15,7 @@ export class OrderEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column()
-  @Unique()
+  @Column({ unique: true })
   orderCode: string;
 
   @Column()

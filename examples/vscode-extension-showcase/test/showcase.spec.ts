@@ -5,8 +5,9 @@ import { AppModule } from "../src/app.module";
 import { DevShowcaseBanner } from "../src/magic/dev-showcase-banner";
 import { ShowcaseAspectTrace } from "../src/magic/showcase-aspect-trace";
 import { ShowcaseCacheStore } from "../src/magic/showcase-cache-store";
+import { slugifyText } from "../src/common/slugify.util";
 import { OrderRepository } from "../src/orders/order.repository";
-import { Money, slugifyText } from "../src/users/money.vo";
+import { Money } from "../src/users/money.vo";
 import { UsersService } from "../src/users/users.service";
 
 describe("Bunest VS Code Extension Showcase", () => {

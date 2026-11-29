@@ -12,14 +12,14 @@
     "dev": "bun --watch src/main.ts",
     "test": "bun test",
     "typegen": "bun run ../../packages/cli/src/cli.ts typegen",
-    "typecheck": "bun run typegen && bun check"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@bunest/core": "workspace:*",
+    "@bunest/jobs": "workspace:*",
     "@bunest/messaging": "workspace:*",
     "@bunest/observability": "workspace:*",
-    "@bunest/orm": "workspace:*",
-    "@bunest/jobs": "workspace:*"
+    "@bunest/orm": "workspace:*"
   },
   "devDependencies": {
     "@bunest/cli": "workspace:*",

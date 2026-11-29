@@ -1,9 +1,4 @@
-import {
-  FunctionalModule,
-  Module,
-  type BunestApplication,
-} from "@bunest/core";
-import { DocumentBuilder, SwaggerModule } from "@bunest/swagger";
+import { FunctionalModule, Module } from "@bunest/core";
 import { appContract } from "./shared/contract";
 import { ApiKeyGuard } from "./tasks/api-key.guard";
 import { TasksService } from "./tasks/tasks.service";
@@ -39,15 +34,3 @@ import { TasksService } from "./tasks/tasks.service";
   ],
 })
 export class AppModule {}
-
-export function configureFullstackContractApp(app: BunestApplication): void {
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle("Bunest Full-Stack Contract API")
-    .setDescription(
-      "Auto-generated OpenAPI 3.1 directly from a shared defineContract() + s.* schema",
-    )
-    .setVersion("1.0.0")
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup("/docs", app, document);
-}

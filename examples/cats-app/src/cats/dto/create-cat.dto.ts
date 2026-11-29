@@ -1,16 +1,12 @@
-import { IsInt, IsString, Max, Min, MinLength } from "@bunest/validation/validator";
+import { Prop } from "@bunest/validation";
 
 export class CreateCatDto {
-  @IsString()
-  @MinLength(2)
+  @Prop({ minLength: 2 })
   name: string;
 
-  @IsInt()
-  @Min(0)
-  @Max(35)
+  @Prop({ int: true, min: 0, max: 35 })
   age: number;
 
-  @IsString()
-  @MinLength(2)
+  @Prop({ minLength: 2 })
   breed: string;
 }

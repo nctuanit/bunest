@@ -7,7 +7,7 @@ import {
   type TranscodeResult,
 } from "./audio.processor";
 
-@Controller("audio")
+@Controller("/audio", { tag: "audio" })
 export class AudioController {
   constructor(
     @InjectQueue("audio")
@@ -16,7 +16,7 @@ export class AudioController {
     private readonly listener: AudioEventsListener,
   ) {}
 
-  @Post("transcode")
+  @Post("transcode", { summary: "Enqueue an audio transcoding job" })
   async transcode(@Body() body: TranscodeJobData) {
     const job = await this.audioQueue.add("transcode", {
       file: body.file ?? "sample.wav",
@@ -29,7 +29,7 @@ export class AudioController {
     };
   }
 
-  @Get("jobs/:id")
+  @Get("jobs/:id", { summary: "Get job status and result by ID" })
   async getJob(@Param("id") id: string) {
     const job = await this.audioQueue.getJob(id);
     if (!job) {
@@ -45,7 +45,7 @@ export class AudioController {
     };
   }
 
-  @Get("stats")
+  @Get("stats", { summary: "Get queue counts and recorded lifecycle events" })
   async getStats() {
     const counts = await this.audioQueue.getCounts();
     return {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { createFileUploadModule } from "../src/app.module";
+import { AppModule } from "../src/app.module";
 import type { StoredFileMeta } from "../src/files/files.service";
 
 const PNG_BYTES = new Uint8Array([
@@ -10,7 +10,7 @@ const PNG_BYTES = new Uint8Array([
 describe("File Upload & Storage (NestJS 29-file-upload E2E)", () => {
   it("validates PNG magic bytes with ParseFilePipeBuilder, uploads multiple files, lists, and serves downloads", async () => {
     const mod = await Test.createTestingModule({
-      imports: [createFileUploadModule()],
+      imports: [AppModule.register()],
     }).compile();
 
     const app = mod.createBunestApplication();

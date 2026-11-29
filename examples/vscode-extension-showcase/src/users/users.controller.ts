@@ -3,17 +3,17 @@ import { UsersEventsListener } from "./users.events";
 import { UsersService, type CreateUserInput } from "./users.service";
 
 /**
- * 👉 Chạy `bun run dev` rồi bấm CodeLens `▶ Send GET /users` ngay trên mỗi route!
- * 👉 Xem Sidebar Bunest -> Routes để gọi nhanh hoặc Copy URL!
+ * Run `bun run dev` and click the `Send GET /users` CodeLens on any route,
+ * or open the Bunest sidebar -> Routes to send requests and copy URLs.
  */
-@Controller("users")
+@Controller("/users", { tag: "users" })
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly eventsListener: UsersEventsListener,
   ) {}
 
-  @Get()
+  @Get({ summary: "List users with optional minimum age filter" })
   async list(@Query("minAge") minAge?: string) {
     const users = minAge
       ? await this.usersService.findAdults(Number(minAge))
@@ -25,7 +25,7 @@ export class UsersController {
     };
   }
 
-  @Get("audit")
+  @Get("audit", { summary: "Get user audit event history" })
   async auditLog() {
     return {
       channel: this.eventsListener.getAuditChannelName(),
@@ -33,17 +33,17 @@ export class UsersController {
     };
   }
 
-  @Get(":id")
+  @Get(":id", { summary: "Get a user by ID" })
   async getOne(@Param("id") id: string) {
     return this.usersService.findByIdOrThrow(Number(id));
   }
 
-  @Post()
+  @Post({ summary: "Create a new user and emit user.created event" })
   async create(@Body() body: CreateUserInput) {
     return this.usersService.create(body);
   }
 
-  @Delete(":id")
+  @Delete(":id", { summary: "Delete a user by ID" })
   async remove(@Param("id") id: string) {
     return this.usersService.remove(Number(id));
   }

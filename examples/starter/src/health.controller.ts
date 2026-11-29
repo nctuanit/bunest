@@ -1,12 +1,12 @@
 import { Controller, Get } from "@bunest/core";
 
-@Controller()
+@Controller("/health", { tag: "health" })
 export class HealthController {
-  @Get("health")
-  health() {
+  @Get({ summary: "Service health probe" })
+  health(): { status: "ok"; app: string; runtime: string } {
     return {
       status: "ok",
-      shop: Bun.env.APP_NAME ?? "Bunest Sneaker Shop",
+      app: Bun.env.APP_NAME ?? "Bunest Sneaker Store",
       runtime: `Bun ${Bun.version}`,
     };
   }

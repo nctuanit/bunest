@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { loadAppConfig, redactSecrets } from "../src/config";
-import { HealthService } from "../src/health.service";
-import { MetricsService } from "../src/metrics.service";
+import { loadAppConfig, redactSecrets } from "../src/config/config";
+import { HealthService } from "../src/health/health.service";
+import { MetricsService } from "../src/metrics/metrics.service";
 import type { DataSource } from "@bunest/orm";
 
 describe("production-rest-postgres — config & secret redaction", () => {

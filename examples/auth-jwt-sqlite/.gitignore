@@ -1,0 +1,5 @@
+.bunest/
+dist/
+node_modules/
+*.db
+*.sqlite

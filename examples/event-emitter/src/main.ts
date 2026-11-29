@@ -1,9 +1,15 @@
 import { BunestFactory } from "@bunest/core";
-import { AppModule, configureEventEmitterApp } from "./app.module";
+import { configureEventEmitterApp } from "./app.config";
+import { AppModule } from "./app.module";
 
-const app = await BunestFactory.create(AppModule);
-configureEventEmitterApp(app);
+async function bootstrap(): Promise<void> {
+  const app = await BunestFactory.create(AppModule);
+  configureEventEmitterApp(app);
+  app.enableShutdownHooks();
 
-const port = Number(Bun.env.PORT ?? 3000);
-await app.listen(port);
-console.log(`Bunest event-emitter listening on http://localhost:${port}`);
+  const port = Number(Bun.env.PORT ?? 3000);
+  const info = await app.listen(port);
+  console.log(`Bunest event-emitter listening on ${info.url}`);
+}
+
+await bootstrap();

@@ -3,8 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from "@bunest/core";
-import type { CreateUserDto } from "./create-user.dto";
-import type { UpdateUserDto } from "./update-user.dto";
+import type { CreateUserDto } from "./dto/create-user.dto";
+import type { UpdateUserDto } from "./dto/update-user.dto";
 
 export interface UserRecord {
   readonly id: string;

@@ -2,11 +2,11 @@ import { BadRequestException, Body, Controller, Inject, Post } from "@bunest/cor
 import { RpcException, type ClientProxy } from "@bunest/microservices";
 import { MATH_SERVICE } from "../math/math.constants";
 
-@Controller("math")
+@Controller("/math", { tag: "math" })
 export class MathGatewayController {
   constructor(@Inject(MATH_SERVICE) private readonly client: ClientProxy) {}
 
-  @Post("sum")
+  @Post("sum", { summary: "Sum numbers over TCP microservice RPC" })
   async sum(@Body() body: { numbers: number[] }) {
     try {
       const result = await this.client.send<number>(
@@ -25,7 +25,7 @@ export class MathGatewayController {
     }
   }
 
-  @Post("multiply")
+  @Post("multiply", { summary: "Multiply numbers over TCP microservice RPC" })
   async multiply(@Body() body: { numbers: number[] }) {
     try {
       const result = await this.client.send<number>(
@@ -44,7 +44,7 @@ export class MathGatewayController {
     }
   }
 
-  @Post("notify")
+  @Post("notify", { summary: "Emit a fire-and-forget math.computed event over TCP" })
   async notify(@Body() body: { operation: string; values: number[] }) {
     await this.client.emit("math.computed", body);
     return { emitted: true };

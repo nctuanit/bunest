@@ -3,7 +3,7 @@ import { OrmMigrationRunner } from "@bunest/orm";
 import { Roles } from "@bunest/security";
 import { TasksService } from "../tasks/tasks.service";
 
-@Controller("/admin")
+@Controller("/admin", { tag: "admin" })
 export class AdminController {
   constructor(
     private readonly tasksService: TasksService,
@@ -11,7 +11,7 @@ export class AdminController {
   ) {}
 
   @Roles("admin")
-  @Get("/stats")
+  @Get("/stats", { summary: "Get admin task and migration stats" })
   async stats() {
     const migrationStatus = await this.migrations.status();
     return {

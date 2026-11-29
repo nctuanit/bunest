@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { AppModule, configureRestCrudApp } from "../src/app.module";
+import { configureRestCrudApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
 import { UsersService, type UserRecord } from "../src/users/users.service";
 
 describe("REST CRUD Example (E2E)", () => {

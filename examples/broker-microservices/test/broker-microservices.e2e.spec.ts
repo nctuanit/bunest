@@ -1,20 +1,22 @@
 import { describe, expect, it } from "bun:test";
-import { MicroserviceHost } from "@bunest/microservices";
+import { InMemoryClientProxy, MicroserviceHost } from "@bunest/microservices";
 import { Test } from "@bunest/testing";
-import { createBrokerMicroservicesModule } from "../src/app.module";
-import { OrdersHttpController } from "../src/orders.http-controller";
-import { PaymentGatewayService } from "../src/payments.service";
+import { AppModule } from "../src/app.module";
+import { OrdersHttpController } from "../src/orders/orders-http.controller";
+import { ORDERS_RPC_CLIENT } from "../src/orders/orders.types";
+import { PaymentGatewayService } from "../src/payments/payments.service";
 
 describe("Resilient Broker Microservices (Idempotency + CLS + Retry/Breaker/Fallback + DLQ)", () => {
   it("deduplicates POST /orders via @Idempotent, propagates CLS over RPC, retries/falls back payments, and captures poison events in DLQ", async () => {
-    const { AppModule, rpcClient } = createBrokerMicroservicesModule();
     const mod = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [AppModule.register()],
     }).compile();
 
     const app = mod.createBunestApplication();
+    const client = mod.createTestClient(app);
     await app.init();
     const host = app.get(MicroserviceHost);
+    const rpcClient = app.get<InMemoryClientProxy>(ORDERS_RPC_CLIENT);
     await host.listen();
 
     try {
@@ -22,18 +24,14 @@ describe("Resilient Broker Microservices (Idempotency + CLS + Retry/Breaker/Fall
       const payments = app.get(PaymentGatewayService);
 
       // 1. First POST /orders: retries transient payment error once, propagates CLS across RPC & audit event
-      const firstRes = await app.fetch(
-        new Request("http://localhost/orders", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "idempotency-key": "idem-order-100",
-            "x-tenant-id": "tenant-acme",
-            "x-correlation-id": "corr-999",
-          },
-          body: JSON.stringify({ sku: "BUN-TEE", quantity: 2 }),
-        }),
-      );
+      const firstRes = await client.post("/orders", {
+        headers: {
+          "idempotency-key": "idem-order-100",
+          "x-tenant-id": "tenant-acme",
+          "x-correlation-id": "corr-999",
+        },
+        json: { sku: "BUN-TEE", quantity: 2 },
+      });
       expect(firstRes.status).toBe(201);
       const firstBody = (await firstRes.json()) as {
         orderId: string;
@@ -59,37 +57,29 @@ describe("Resilient Broker Microservices (Idempotency + CLS + Retry/Breaker/Fall
       expect(payments.chargeAttempts).toBe(2);
 
       // 2. Retry exact same POST with same Idempotency-Key -> replayed without re-executing handler!
-      const replayRes = await app.fetch(
-        new Request("http://localhost/orders", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "idempotency-key": "idem-order-100",
-            "x-tenant-id": "tenant-acme",
-            "x-correlation-id": "corr-999",
-          },
-          body: JSON.stringify({ sku: "BUN-TEE", quantity: 2 }),
-        }),
-      );
+      const replayRes = await client.post("/orders", {
+        headers: {
+          "idempotency-key": "idem-order-100",
+          "x-tenant-id": "tenant-acme",
+          "x-correlation-id": "corr-999",
+        },
+        json: { sku: "BUN-TEE", quantity: 2 },
+      });
       expect(replayRes.status).toBe(201);
       expect(await replayRes.json()).toEqual(firstBody);
       expect(ordersController.executionCount).toBe(1);
 
       // 3. Downstream payment outage -> @CircuitBreaker + @Fallback degrades gracefully to "deferred"
-      const outageRes = await app.fetch(
-        new Request("http://localhost/orders", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "idempotency-key": "idem-order-101",
-          },
-          body: JSON.stringify({
-            sku: "BUN-CAP",
-            quantity: 1,
-            simulateOutage: true,
-          }),
-        }),
-      );
+      const outageRes = await client.post("/orders", {
+        headers: {
+          "idempotency-key": "idem-order-101",
+        },
+        json: {
+          sku: "BUN-CAP",
+          quantity: 1,
+          simulateOutage: true,
+        },
+      });
       expect(outageRes.status).toBe(201);
       const outageBody = (await outageRes.json()) as {
         payment: { status: string; chargeId: string };
@@ -100,9 +90,7 @@ describe("Resilient Broker Microservices (Idempotency + CLS + Retry/Breaker/Fall
       });
 
       // 4. Audit event preserved CLS context & metadata
-      const auditRes = await app.fetch(
-        new Request("http://localhost/orders/audit"),
-      );
+      const auditRes = await client.get("/orders/audit");
       const audits = (await auditRes.json()) as Array<{
         orderId: string;
         tenantId?: string;
@@ -117,16 +105,12 @@ describe("Resilient Broker Microservices (Idempotency + CLS + Retry/Breaker/Fall
       });
 
       // 5. Poison event routes to dead-letter handler without crashing microservice host
-      const poisonRes = await app.fetch(
-        new Request("http://localhost/orders/poison", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ orderId: "ord_poison_7" }),
-        }),
-      );
+      const poisonRes = await client.post("/orders/poison", {
+        json: { orderId: "ord_poison_7" },
+      });
       expect(poisonRes.status).toBe(201);
 
-      const dlqRes = await app.fetch(new Request("http://localhost/orders/dlq"));
+      const dlqRes = await client.get("/orders/dlq");
       const dlq = (await dlqRes.json()) as Array<{
         pattern: string;
         data: { orderId: string };

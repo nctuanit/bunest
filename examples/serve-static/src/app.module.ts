@@ -1,4 +1,4 @@
-import { Module, resolve, type BunestApplication } from "@bunest/core";
+import { Module, resolve } from "@bunest/core";
 import { ServeStaticModule } from "@bunest/core/http";
 import { AppController } from "./app.controller";
 
@@ -14,7 +14,3 @@ export const CLIENT_DIR = resolve(import.meta.dir, "..", "client");
   controllers: [AppController],
 })
 export class AppModule {}
-
-export function configureServeStaticApp(app: BunestApplication): void {
-  app.setGlobalPrefix("api");
-}

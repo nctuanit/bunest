@@ -13,4 +13,5 @@ Solves NestJS's **"triple-definition" (DTO + Schema + OpenAPI)** and **missing e
 ```bash
 bun run --cwd examples/fullstack-contract-rpc dev
 bun run --cwd examples/fullstack-contract-rpc test
+bun run --cwd examples/fullstack-contract-rpc typecheck
 ```

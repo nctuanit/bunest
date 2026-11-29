@@ -1,35 +1,23 @@
-import { Body, Controller, Get, Post, Redirect, Render } from "@bunest/core";
-
-export interface GuestbookEntry {
-  readonly author: string;
-  readonly text: string;
-}
+import { Body, Controller, Get, Post } from "@bunest/core";
+import { GuestbookService } from "./guestbook/guestbook.service";
 
 @Controller()
 export class AppController {
-  private readonly entries: GuestbookEntry[] = [
-    { author: "Ada", text: "Welcome to Bunest MVC!" },
-  ];
+  constructor(private readonly guestbookService: GuestbookService) {}
 
-  @Get()
-  @Render("index")
+  @Get({ render: "index" })
   root() {
     return {
       title: "Bunest MVC Guestbook",
       heading: "Bunest Server-Side Rendering",
       message: "Rendered natively on Bun with automatic HTML escaping.",
-      entries: this.entries,
+      entries: this.guestbookService.findAll(),
     };
   }
 
-  @Post("entries")
-  @Redirect("/", 303)
+  @Post("entries", { redirect: { url: "/", statusCode: 303 } })
   addEntry(@Body() body: { author?: string; text?: string }) {
-    const author = String(body?.author ?? "Anonymous").trim();
-    const text = String(body?.text ?? "").trim();
-    if (text.length > 0) {
-      this.entries.push({ author, text });
-    }
+    this.guestbookService.add(body?.author, body?.text);
     return { url: "/", statusCode: 303 };
   }
 }

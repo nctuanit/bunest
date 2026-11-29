@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { HttpClientValidationError } from "@bunest/core/client";
 import { Test } from "@bunest/testing";
-import { AppModule, configureFullstackContractApp } from "../src/app.module";
+import { configureFullstackContractApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
 import { createTasksApiClient } from "../src/client/demo-client";
 import { appContract } from "../src/shared/contract";
 import { DEMO_API_KEY } from "../src/tasks/api-key.guard";

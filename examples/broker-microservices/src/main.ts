@@ -1,11 +1,15 @@
 import { BunestFactory } from "@bunest/core";
 import { MicroserviceHost } from "@bunest/microservices";
-import { createBrokerMicroservicesModule } from "./app.module";
+import { AppModule } from "./app.module";
 
-const { AppModule } = createBrokerMicroservicesModule();
-const app = await BunestFactory.create(AppModule);
-await app.get(MicroserviceHost).listen();
+async function bootstrap(): Promise<void> {
+  const app = await BunestFactory.create(AppModule.register());
+  app.enableShutdownHooks();
+  await app.get(MicroserviceHost).listen();
 
-const port = Number(Bun.env.PORT ?? 3000);
-await app.listen(port);
-console.log(`Broker Microservices HTTP+RPC app running on http://localhost:${port}`);
+  const port = Number(Bun.env.PORT ?? 3000);
+  const info = await app.listen(port);
+  console.log(`Broker Microservices HTTP+RPC app listening on ${info.url}`);
+}
+
+await bootstrap();

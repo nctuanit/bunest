@@ -1,11 +1,9 @@
-import { IsString, MinLength } from "@bunest/validation/validator";
+import { Prop } from "@bunest/validation";
 
 export class CreateOrderDto {
-  @IsString()
-  @MinLength(2)
+  @Prop({ minLength: 2 })
   name: string;
 
-  @IsString()
-  @MinLength(2)
+  @Prop({ minLength: 2 })
   description: string;
 }

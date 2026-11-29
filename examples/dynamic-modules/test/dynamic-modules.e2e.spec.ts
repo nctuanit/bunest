@@ -3,18 +3,16 @@ import { Module } from "@bunest/core";
 import { ConfigModule } from "@bunest/core/config";
 import { Test } from "@bunest/testing";
 import { AppController } from "../src/app.controller";
-import {
-  createDynamicAppModule,
-  DEFAULT_CONFIG_DIR,
-} from "../src/app.module";
-import { AppService, featureConfig } from "../src/app.service";
+import { AppModule, DEFAULT_CONFIG_DIR } from "../src/app.module";
+import { AppService } from "../src/app.service";
+import { featureConfig } from "../src/config/feature.config";
 import { EnvConfigModule } from "../src/env-config/env-config.module";
 import { GreetingModule } from "../src/greeting/greeting.module";
 
 describe("Dynamic Modules (NestJS 25-dynamic-modules E2E)", () => {
   it("resolves dynamic EnvConfigModule (dev & prod), ConfigurableModuleBuilder, and namespaced ConfigModule", async () => {
     const devMod = await Test.createTestingModule({
-      imports: [createDynamicAppModule("development")],
+      imports: [AppModule.forEnv("development")],
     }).compile();
     const devApp = devMod.createBunestApplication();
     const devClient = devMod.createTestClient(devApp);

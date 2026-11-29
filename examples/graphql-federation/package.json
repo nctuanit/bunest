@@ -16,8 +16,5 @@
   "dependencies": {
     "@bunest/core": "workspace:*",
     "@bunest/graphql": "workspace:*"
-  },
-  "devDependencies": {
-    "@bunest/testing": "workspace:*"
   }
 }

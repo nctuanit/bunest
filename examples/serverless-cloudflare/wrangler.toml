@@ -1,0 +1,30 @@
+name = "bunest-cloudflare-worker"
+main = "dist/worker.js"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_NAME = "Bunest Edge API"
+
+[triggers]
+crons = ["0 * * * *"]
+
+# Uncomment and fill in resource IDs before deploying with Wrangler:
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "bunest-notes"
+# database_id = "<your-d1-database-id>"
+#
+# [[kv_namespaces]]
+# binding = "CACHE"
+# id = "<your-kv-namespace-id>"
+#
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "bunest-files"
+#
+# [[queues.consumers]]
+# queue = "notifications"
+# max_batch_size = 10
+# max_batch_timeout = 5

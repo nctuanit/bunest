@@ -8,8 +8,8 @@ import {
   Patch,
   Post,
 } from "@bunest/core";
-import { CreateUserDto } from "./create-user.dto";
-import { UpdateUserDto } from "./update-user.dto";
+import { CreateUserDto } from "./dto/create-user.dto";
+import { UpdateUserDto } from "./dto/update-user.dto";
 import { UsersService, type UserRecord } from "./users.service";
 
 @Controller("/users", { tag: "users" })

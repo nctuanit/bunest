@@ -1,13 +1,17 @@
 {
-  "name": "@bunest-example/broker-microservices",
+  "name": "@bunest/example-broker-microservices",
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "description": "Resilient in-memory broker microservices with dead-letter queues, cross-RPC CLS propagation, retry/circuit-breaker/fallback, and HTTP idempotency",
   "scripts": {
+    "start": "bun run src/main.ts",
     "dev": "bun --watch src/main.ts",
-    "start": "bun src/main.ts",
-    "typecheck": "bun check",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@bunest/core": "workspace:*",

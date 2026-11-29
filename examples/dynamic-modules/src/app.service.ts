@@ -1,12 +1,8 @@
 import { Inject, Injectable } from "@bunest/core";
-import { registerAs, type ConfigType } from "@bunest/core/config";
+import { type ConfigType } from "@bunest/core/config";
+import { featureConfig } from "./config/feature.config";
 import { EnvConfigService } from "./env-config/env-config.service";
-import { GreetingService } from "./greeting/greeting.module";
-
-export const featureConfig = registerAs("feature", () => ({
-  serviceName: "dynamic-modules-demo",
-  version: "1.0.0",
-}));
+import { GreetingService } from "./greeting/greeting.service";
 
 @Injectable()
 export class AppService {

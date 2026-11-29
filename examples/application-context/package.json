@@ -14,8 +14,5 @@
   },
   "dependencies": {
     "@bunest/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@bunest/testing": "workspace:*"
   }
 }

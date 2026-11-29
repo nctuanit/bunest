@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { createModernAuthAppModule } from "../src/app.module";
+import { AppModule } from "../src/app.module";
 
 describe("Modern Auth Integrations — Better Auth + API Keys + ABAC (E2E)", () => {
   it("handles /api/auth/* sign-in/sign-out, cookie sessions, service API keys, and ABAC owner-only policies", async () => {
     const mod = await Test.createTestingModule({
-      imports: [createModernAuthAppModule()],
+      imports: [AppModule.register()],
     }).compile();
 
     const app = mod.createBunestApplication();

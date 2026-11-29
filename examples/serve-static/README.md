@@ -10,4 +10,5 @@ Bunest counterpart of NestJS's [`sample/24-serve-static`](https://github.com/nes
 ```bash
 bun run --cwd examples/serve-static dev
 bun run --cwd examples/serve-static test
+bun run --cwd examples/serve-static typecheck
 ```

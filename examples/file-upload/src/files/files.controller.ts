@@ -11,19 +11,20 @@ import {
   Res,
   UploadedFile,
   UploadedFiles,
-  UseInterceptors,
   type ResponseContext,
   type UploadedFileInfo,
 } from "@bunest/core";
 import { serveFile } from "@bunest/storage";
 import { FilesService, type StoredFileMeta } from "./files.service";
 
-@Controller("files")
+@Controller("/files", { tag: "files" })
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
-  @Post("upload")
-  @UseInterceptors(FileInterceptor("file", { mode: "memory" }))
+  @Post("upload", {
+    interceptors: [FileInterceptor("file", { mode: "memory" })],
+    summary: "Upload a single PNG file validated by magic bytes",
+  })
   async uploadPng(
     @UploadedFile(
       new ParseFilePipeBuilder()
@@ -37,8 +38,10 @@ export class FilesController {
     return this.filesService.save(file, body?.label);
   }
 
-  @Post("uploads")
-  @UseInterceptors(FilesInterceptor("files", 5, { mode: "memory" }))
+  @Post("uploads", {
+    interceptors: [FilesInterceptor("files", 5, { mode: "memory" })],
+    summary: "Upload multiple files in a single request",
+  })
   async uploadMultiple(
     @UploadedFiles() files: UploadedFileInfo[],
   ): Promise<{ count: number; files: StoredFileMeta[] }> {
@@ -49,12 +52,12 @@ export class FilesController {
     return { count: saved.length, files: saved };
   }
 
-  @Get()
+  @Get({ summary: "List stored file keys" })
   async list(): Promise<{ keys: string[] }> {
     return { keys: await this.filesService.listKeys() };
   }
 
-  @Get(":key")
+  @Get(":key", { summary: "Download a stored file with ETag and Range support" })
   async download(
     @Param("key") key: string,
     @Req() req: Request,

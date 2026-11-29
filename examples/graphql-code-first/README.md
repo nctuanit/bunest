@@ -4,7 +4,7 @@ Bunest counterpart of NestJS's [`sample/23-graphql-code-first`](https://github.c
 
 - **Code-First Schema**: `@ObjectType()`, `@InputType()`, `@ArgsType()`, `@Field()`, and automatic SDL generation
 - **Resolvers**: `@Resolver(() => Recipe)`, `@Query`, `@Mutation`, `@ResolveField`, and `@Subscription` with `PubSub`
-- **DTO Validation**: `@bunest/validation/validator` decorators validated by `ValidationPipe` on GraphQL mutation inputs
+- **DTO Validation**: Single-decorator `@Prop()` from `@bunest/validation` validated by `ValidationPipe` on GraphQL mutation inputs
 - **GraphiQL Explorer**: Enabled at `GET /graphql`
 
 ## Run

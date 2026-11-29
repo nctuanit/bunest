@@ -2,7 +2,7 @@ import {
   Column,
   Entity,
   PrimaryGeneratedColumn,
-} from "@bunest/core";
+} from "@bunest/orm";
 
 @Entity("coupons")
 export class CouponEntity {

@@ -1,0 +1,20 @@
+{
+  "name": "@bunest/example-serverless-aws-lambda",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "description": "AWS Lambda example using @bunest/core/serverless (APIGW v1/v2, Function URL streaming, SQS partial batch failures, EventBridge Cron, Custom Runtime API)",
+  "scripts": {
+    "build": "bun ../../packages/cli/src/cli.ts build --preset aws-lambda --lambda-mode layer",
+    "build:binary": "bun ../../packages/cli/src/cli.ts build --preset aws-lambda --lambda-mode binary --arch arm64",
+    "test": "bun test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@bunest/core": "workspace:*",
+    "@bunest/jobs": "workspace:*"
+  }
+}

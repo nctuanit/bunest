@@ -1,16 +1,23 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post } from "@bunest/core";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+} from "@bunest/core";
 import { CreateOrderDto } from "./dto/create-order.dto";
 import {
-  OrderCreatedListener,
+  OrdersListener,
   type RecordedOrderEvent,
-} from "./listeners/order-created.listener";
+} from "./listeners/orders.listener";
 import { OrdersService, type OrderRecord } from "./orders.service";
 
-@Controller("orders")
+@Controller("/orders")
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
-    private readonly listener: OrderCreatedListener,
+    private readonly listener: OrdersListener,
   ) {}
 
   @Post()

@@ -1,28 +1,28 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
-  type Logger,
 } from "@bunest/core";
 import { InjectRepository, Transactional, type OrmRepository } from "@bunest/orm";
-import { ShoeEntity } from "../shoes/shoe.entity";
 import { ShoeRepository } from "../shoes/shoe.repository";
-import type { CreateOrderDto } from "./create-order.dto";
+import { ShoesService } from "../shoes/shoes.service";
+import { CreateOrderDto } from "./dto/create-order.dto";
 import { OrderItemEntity } from "./order-item.entity";
 import { OrderEntity, type OrderStatus } from "./order.entity";
 import { OrderRepository, type SalesSummary } from "./order.repository";
 
 @Injectable()
 export class OrdersService {
-  declare readonly logger: Logger;
+  private readonly logger = new Logger(OrdersService.name);
 
   constructor(
     private readonly orderRepo: OrderRepository,
+    // Used for nested relation loading and cascade saving of OrderEntity + OrderItemEntity[]
     @InjectRepository(OrderEntity)
     private readonly orderOrmRepo: OrmRepository<OrderEntity>,
     private readonly shoeRepo: ShoeRepository,
-    @InjectRepository(ShoeEntity)
-    private readonly shoeOrmRepo: OrmRepository<ShoeEntity>,
+    private readonly shoesService: ShoesService,
   ) {}
 
   findAll(status?: OrderStatus): Promise<OrderEntity[]> {
@@ -60,11 +60,8 @@ export class OrdersService {
     let totalAmount = 0;
 
     for (const line of dto.items) {
-      const shoe = await this.shoeOrmRepo.findOne({
-        where: { id: line.shoeId },
-        relations: { brand: true },
-      });
-      if (!shoe || !shoe.active) {
+      const shoe = await this.shoesService.findOne(line.shoeId);
+      if (!shoe.active) {
         throw new NotFoundException(`Shoe #${line.shoeId} not found`);
       }
 
@@ -91,7 +88,7 @@ export class OrdersService {
 
     const saved = await this.orderOrmRepo.save(order);
     this.logger.log(
-      `Placed order ${saved.orderCode} (${items.length} line(s), total ${saved.totalAmount} VND)`,
+      `Placed order ${saved.orderCode} (${items.length} line(s), total $${saved.totalAmount})`,
     );
     return this.findOne(saved.id);
   }

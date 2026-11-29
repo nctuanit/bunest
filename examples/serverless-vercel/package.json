@@ -1,0 +1,19 @@
+{
+  "name": "@bunest/example-serverless-vercel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "description": "Vercel Functions (Bun 1.x Runtime) example using @bunest/core/serverless with Build Output API v3 and authenticated Vercel Cron",
+  "scripts": {
+    "build": "bun ../../packages/cli/src/cli.ts build --preset vercel --entry api/index.ts",
+    "test": "bun test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@bunest/core": "workspace:*",
+    "@bunest/jobs": "workspace:*"
+  }
+}

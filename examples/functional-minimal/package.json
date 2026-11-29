@@ -17,8 +17,5 @@
     "@bunest/core": "workspace:*",
     "@bunest/swagger": "workspace:*",
     "@bunest/validation": "workspace:*"
-  },
-  "devDependencies": {
-    "@bunest/testing": "workspace:*"
   }
 }

@@ -5,11 +5,9 @@ import {
   Param,
   ParseIntPipe,
   Post,
-  UseGuards,
-  UseInterceptors,
 } from "@bunest/core";
+import { Actor } from "../common/decorators/actor.decorator";
 import { Roles } from "../common/decorators/roles.decorator";
-import { Actor } from "../common/decorators/user.decorator";
 import { RolesGuard } from "../common/guards/roles.guard";
 import { LoggingInterceptor } from "../common/interceptors/logging.interceptor";
 import { TransformInterceptor } from "../common/interceptors/transform.interceptor";
@@ -17,9 +15,10 @@ import { CatsService } from "./cats.service";
 import { CreateCatDto } from "./dto/create-cat.dto";
 import type { Cat } from "./interfaces/cat.interface";
 
-@Controller("cats")
-@UseGuards(RolesGuard)
-@UseInterceptors(LoggingInterceptor, TransformInterceptor)
+@Controller("/cats", {
+  guards: [RolesGuard],
+  interceptors: [LoggingInterceptor, TransformInterceptor],
+})
 export class CatsController {
   constructor(private readonly catsService: CatsService) {}
 

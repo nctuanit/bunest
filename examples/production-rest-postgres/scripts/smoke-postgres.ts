@@ -15,19 +15,14 @@
  *                 automatic pool recovery without requiring root/service privileges.
  *   SMOKE_LOG_DIR Directory where redacted app logs are saved (default: .smoke-logs)
  */
-import { strictAssert as assert } from "@bunest/core";
+import { BunestFactory, strictAssert as assert } from "@bunest/core";
 import { DataSource } from "@bunest/orm";
-import { redactSecrets } from "../src/config";
-import { ItemEntity } from "../src/item.entity";
-import {
-  ALL_MIGRATIONS,
-  INITIAL_MIGRATIONS,
-} from "../src/migrations";
-import { runProductionMigrations } from "../src/migrate";
-import { ProductionAppModule, configureProductionApp } from "../src/app.module";
-import { ItemsService } from "../src/items.service";
-import { loadAppConfig } from "../src/config";
-import { BunestFactory } from "@bunest/core";
+import { configureProductionApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
+import { loadAppConfig, redactSecrets } from "../src/config/config";
+import { runProductionMigrations } from "../src/database/migrate";
+import { ALL_MIGRATIONS, INITIAL_MIGRATIONS } from "../src/database/migrations";
+import { ItemsService } from "../src/items/items.service";
 
 const APP_DIR = Bun.fileURLToPath(new URL("..", import.meta.url)).replace(
   /[\\/]$/,
@@ -454,11 +449,10 @@ async function run(): Promise<void> {
     console.log(`[smoke] Step 4: Testing real PostgreSQL transaction rollback integrity`);
     {
       const cfg = loadAppConfig({ DATABASE_URL: primaryUrl });
-      const app = await BunestFactory.create(
-        ProductionAppModule.register(cfg),
-        { logger: false },
-      );
-      configureProductionApp(app, cfg);
+      const app = await BunestFactory.create(AppModule.register(cfg), {
+        logger: false,
+      });
+      configureProductionApp(app);
       await app.init();
       try {
         const svc = app.get(ItemsService);

@@ -1,28 +1,28 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   mergeDefined,
-  type Logger,
 } from "@bunest/core";
 import { InjectRepository, type OrmRepository } from "@bunest/orm";
-import { BrandEntity } from "../brands/brand.entity";
-import type { CreateShoeDto } from "./create-shoe.dto";
+import { BrandRepository } from "../brands/brand.repository";
+import { CreateShoeDto } from "./dto/create-shoe.dto";
+import { UpdateShoeDto } from "./dto/update-shoe.dto";
 import { ShoeEntity } from "./shoe.entity";
 import { ShoeRepository } from "./shoe.repository";
-import type { UpdateShoeDto } from "./update-shoe.dto";
 
 @Injectable()
 export class ShoesService {
-  declare readonly logger: Logger;
+  private readonly logger = new Logger(ShoesService.name);
 
   constructor(
     private readonly shoeRepo: ShoeRepository,
+    // Used for relational `brand` loading and relation-linked saves
     @InjectRepository(ShoeEntity)
     private readonly shoeOrmRepo: OrmRepository<ShoeEntity>,
-    @InjectRepository(BrandEntity)
-    private readonly brandRepo: OrmRepository<BrandEntity>,
-  ) { }
+    private readonly brandRepo: BrandRepository,
+  ) {}
 
   async findAll(filters?: {
     brandId?: number;
@@ -30,7 +30,7 @@ export class ShoesService {
     q?: string;
     minPrice?: number;
     maxPrice?: number;
-  }) {
+  }): Promise<Array<ShoeEntity | (ShoeEntity & { brandName: string })>> {
     if (
       filters?.q ||
       filters?.minPrice !== undefined ||
@@ -76,7 +76,7 @@ export class ShoesService {
     if (await this.shoeRepo.existsBySku(dto.sku)) {
       throw new ConflictException(`SKU "${dto.sku}" already exists`);
     }
-    const brand = await this.brandRepo.findOne({ where: { id: dto.brandId } });
+    const brand = await this.brandRepo.findById(dto.brandId);
     if (!brand) {
       throw new NotFoundException(`Brand #${dto.brandId} not found`);
     }
@@ -92,19 +92,17 @@ export class ShoesService {
       active: dto.active ?? true,
     });
     this.logger.log(
-      `Added shoe ${created.sku} — ${created.name} [${brand.name}] (${created.price} VND)`,
+      `Added shoe ${created.sku} — ${created.name} [${brand.name}] ($${created.price})`,
     );
     return this.findOne(created.id);
   }
-
-
 
   async update(id: number, dto: UpdateShoeDto): Promise<ShoeEntity> {
     const existing = await this.findOne(id);
     const { brandId, ...fields } = dto;
     let brand = existing.brand;
     if (brandId !== undefined) {
-      const nextBrand = await this.brandRepo.findOne({ where: { id: brandId } });
+      const nextBrand = await this.brandRepo.findById(brandId);
       if (!nextBrand) {
         throw new NotFoundException(`Brand #${brandId} not found`);
       }
@@ -114,10 +112,9 @@ export class ShoesService {
     return this.findOne(id);
   }
 
-  async remove(id: number): Promise<{ deleted: true; id: number }> {
+  async remove(id: number): Promise<void> {
     await this.findOne(id);
     await this.shoeRepo.deleteById(id);
     this.logger.log(`Deleted shoe #${id}`);
-    return { deleted: true, id };
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { AppModule, configureCatsApp } from "../src/app.module";
+import { configureCatsApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
 import type { Cat } from "../src/cats/interfaces/cat.interface";
 
 describe("Cats App (NestJS 01-cats-app E2E)", () => {

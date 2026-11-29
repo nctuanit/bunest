@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { AppModule, configureEventEmitterApp } from "../src/app.module";
-import type { RecordedOrderEvent } from "../src/orders/listeners/order-created.listener";
+import { configureEventEmitterApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
+import type { RecordedOrderEvent } from "../src/orders/listeners/orders.listener";
 import type { OrderRecord } from "../src/orders/orders.service";
 
 describe("Event Emitter (NestJS 30-event-emitter E2E)", () => {

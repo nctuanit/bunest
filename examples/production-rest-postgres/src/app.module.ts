@@ -1,26 +1,21 @@
-import {
-  Module,
-  type BunestApplication,
-  type DynamicModule,
-} from "@bunest/core";
+import { Module, type DynamicModule } from "@bunest/core";
 import { OrmModule } from "@bunest/orm";
-import { ValidationPipe } from "@bunest/validation";
-import type { AppConfig } from "./config";
-import { HealthController } from "./health.controller";
-import { APP_CONFIG, HealthService } from "./health.service";
-import { ItemEntity } from "./item.entity";
-import { ItemRepository } from "./item.repository";
-import { ItemsController } from "./items.controller";
-import { ItemsService } from "./items.service";
-import { MetricsController } from "./metrics.controller";
-import { MetricsService } from "./metrics.service";
-import { RequestTelemetryInterceptor } from "./request-telemetry.interceptor";
+import { APP_CONFIG, type AppConfig } from "./config/config";
+import { HealthController } from "./health/health.controller";
+import { HealthService } from "./health/health.service";
+import { ItemEntity } from "./items/item.entity";
+import { ItemRepository } from "./items/item.repository";
+import { ItemsController } from "./items/items.controller";
+import { ItemsService } from "./items/items.service";
+import { MetricsController } from "./metrics/metrics.controller";
+import { MetricsService } from "./metrics/metrics.service";
+import { RequestTelemetryInterceptor } from "./telemetry/request-telemetry.interceptor";
 
 @Module({})
-export class ProductionAppModule {
+export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
-      module: ProductionAppModule,
+      module: AppModule,
       imports: [
         OrmModule.forRoot({
           type: "postgres",
@@ -45,20 +40,4 @@ export class ProductionAppModule {
       exports: [ItemsService, HealthService, MetricsService],
     };
   }
-}
-
-export function configureProductionApp(
-  app: BunestApplication,
-  config: AppConfig,
-): void {
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-  const telemetry = app.get(RequestTelemetryInterceptor);
-  app.useGlobalInterceptors(telemetry);
-  void config;
 }

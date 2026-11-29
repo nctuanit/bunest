@@ -1,17 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { MICROSERVICE_SERVER, TcpServer } from "@bunest/microservices";
 import { Test } from "@bunest/testing";
-import {
-  createMathGatewayModule,
-  createMathServerModule,
-} from "../src/app.module";
+import { MathGatewayModule } from "../src/gateway/math-gateway.module";
 import { MathRpcController } from "../src/math/math-rpc.controller";
+import { MathServerModule } from "../src/math/math-server.module";
 
 describe("Microservices TCP (NestJS 03-microservices E2E)", () => {
   it("communicates between HTTP gateway and live TCP microservice via @MessagePattern, @EventPattern, and RpcException", async () => {
     const tcpServer = new TcpServer({ host: "127.0.0.1", port: 0 });
     const serverMod = await Test.createTestingModule({
-      imports: [createMathServerModule(tcpServer)],
+      imports: [MathServerModule.register(tcpServer)],
     }).compile();
     await serverMod.init();
 
@@ -19,7 +17,7 @@ describe("Microservices TCP (NestJS 03-microservices E2E)", () => {
     expect(boundServer.port).toBeGreaterThan(0);
 
     const gatewayMod = await Test.createTestingModule({
-      imports: [createMathGatewayModule("127.0.0.1", boundServer.port!)],
+      imports: [MathGatewayModule.register("127.0.0.1", boundServer.port!)],
     }).compile();
     const httpApp = gatewayMod.createBunestApplication();
     const client = gatewayMod.createTestClient(httpApp);

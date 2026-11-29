@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { AppModule, configureServeStaticApp } from "../src/app.module";
+import { configureServeStaticApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
 
 describe("Serve Static (NestJS 24-serve-static E2E)", () => {
   it("serves static files with ETag/304, SPA fallback, /api endpoints, StreamableFile, and path traversal defense", async () => {

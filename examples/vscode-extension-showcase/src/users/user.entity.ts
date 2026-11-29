@@ -4,7 +4,7 @@ import {
   Index,
   PrimaryGeneratedColumn,
   Unique,
-} from "@bunest/core";
+} from "@bunest/orm";
 
 @Entity("users")
 export class UserEntity {

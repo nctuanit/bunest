@@ -1,0 +1,9 @@
+{
+  "sourceRoot": "src",
+  "entryFile": "handler",
+  "serverless": {
+    "preset": "aws-lambda",
+    "arch": "arm64",
+    "lambdaMode": "layer"
+  }
+}

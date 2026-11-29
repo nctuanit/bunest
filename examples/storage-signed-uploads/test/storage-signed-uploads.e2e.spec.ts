@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { createStorageSignedUploadsModule } from "../src/app.module";
+import { AppModule } from "../src/app.module";
 
 // Minimal valid 1x1 PNG (IHDR + IDAT + IEND)
 const TINY_PNG = Buffer.from(
@@ -11,7 +11,7 @@ const TINY_PNG = Buffer.from(
 describe("Production Storage & Signed Uploads (E2E)", () => {
   it("issues signed upload URLs, enforces content-type/length, inspects PNG dimensions, and serves signed downloads with Range 206 & ETag 304", async () => {
     const mod = await Test.createTestingModule({
-      imports: [createStorageSignedUploadsModule()],
+      imports: [AppModule.register()],
     }).compile();
 
     const app = mod.createBunestApplication();

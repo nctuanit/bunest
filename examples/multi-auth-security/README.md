@@ -4,7 +4,7 @@ Demonstrates Bunest's native identity & authorization stack (`@bunest/security/a
 
 - **Argon2id password hashing** (`PasswordHasher`)
 - **JWT access tokens + rotating opaque refresh token families** (`TokenService`) with automatic reuse detection & family revocation
-- **Multi-provider credential chain** (`JwtBearerProvider` + `ApiKeyProvider` registered on `AuthenticationRegistry`)
+- **Multi-provider credential chain** (`AppJwtBearerProvider` + `AppApiKeyProvider` registered on `AuthenticationRegistry`)
 - **TOTP MFA** (`MfaService` — AES-GCM encrypted secrets, RFC 6238 verification, `amr: ["mfa"]` elevation)
 - **ABAC Policy-based authorization** (`@Policy()`, `@Can()`, `AuthorizationGuard` deny-by-default)
 
@@ -12,5 +12,6 @@ Demonstrates Bunest's native identity & authorization stack (`@bunest/security/a
 
 ```bash
 bun run --cwd examples/multi-auth-security dev
-bun test examples/multi-auth-security
+bun run --cwd examples/multi-auth-security test
+bun run --cwd examples/multi-auth-security typecheck
 ```

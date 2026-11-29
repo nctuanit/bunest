@@ -1,10 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { GrpcServer, MICROSERVICE_SERVER } from "@bunest/microservices";
 import { Test } from "@bunest/testing";
-import {
-  createHeroGrpcServerModule,
-  createHeroHttpGatewayModule,
-} from "../src/app.module";
+import { HeroGrpcServerModule } from "../src/hero/hero-grpc-server.module";
+import { HeroHttpGatewayModule } from "../src/hero/hero-http-gateway.module";
 import type { Hero } from "../src/hero/hero.interface";
 
 describe("gRPC Microservice (NestJS 04-grpc E2E)", () => {
@@ -15,7 +13,7 @@ describe("gRPC Microservice (NestJS 04-grpc E2E)", () => {
       package: "hero",
     });
     const grpcMod = await Test.createTestingModule({
-      imports: [createHeroGrpcServerModule(grpcServer)],
+      imports: [HeroGrpcServerModule.register(grpcServer)],
     }).compile();
     await grpcMod.init();
 
@@ -23,7 +21,7 @@ describe("gRPC Microservice (NestJS 04-grpc E2E)", () => {
     expect(boundServer.port).toBeGreaterThan(0);
 
     const gatewayMod = await Test.createTestingModule({
-      imports: [createHeroHttpGatewayModule(boundServer.url!)],
+      imports: [HeroHttpGatewayModule.register(boundServer.url!)],
     }).compile();
     const httpApp = gatewayMod.createBunestApplication();
     const client = gatewayMod.createTestClient(httpApp);

@@ -1,8 +1,6 @@
 import { AggregateRoot } from "@bunest/messaging/cqrs";
-import {
-  HeroFoundItemEvent,
-  HeroKilledDragonEvent,
-} from "../events/hero.events";
+import { HeroFoundItemEvent } from "../events/hero-found-item.event";
+import { HeroKilledDragonEvent } from "../events/hero-killed-dragon.event";
 
 export class Hero extends AggregateRoot {
   public readonly slainDragons: string[] = [];

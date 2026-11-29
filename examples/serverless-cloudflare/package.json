@@ -1,0 +1,22 @@
+{
+  "name": "@bunest/example-serverless-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "description": "Cloudflare Workers Edge example using @bunest/core/serverless with dynamic D1, KV, R2 bindings, Cron Triggers, and Queues",
+  "scripts": {
+    "build": "bun ../../packages/cli/src/cli.ts build --preset cloudflare",
+    "test": "bun test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@bunest/cache": "workspace:*",
+    "@bunest/core": "workspace:*",
+    "@bunest/jobs": "workspace:*",
+    "@bunest/orm": "workspace:*",
+    "@bunest/storage": "workspace:*"
+  }
+}

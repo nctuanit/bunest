@@ -1,10 +1,16 @@
 import { BunestFactory } from "@bunest/core";
-import { AppModule, configureFullstackContractApp } from "./app.module";
+import { configureFullstackContractApp } from "./app.config";
+import { AppModule } from "./app.module";
 
-const app = await BunestFactory.create(AppModule);
-configureFullstackContractApp(app);
+async function bootstrap(): Promise<void> {
+  const app = await BunestFactory.create(AppModule);
+  configureFullstackContractApp(app);
+  app.enableShutdownHooks();
 
-const port = Number(Bun.env.PORT ?? 3000);
-await app.listen(port);
-console.log(`Contract RPC server listening on http://localhost:${port}`);
-console.log(`Swagger UI available at http://localhost:${port}/docs`);
+  const port = Number(Bun.env.PORT ?? 3000);
+  const info = await app.listen(port);
+  console.log(`Contract RPC server listening on ${info.url}`);
+  console.log(`Swagger UI available at ${info.url}/docs`);
+}
+
+await bootstrap();

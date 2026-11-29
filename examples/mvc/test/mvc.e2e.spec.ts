@@ -1,9 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
-import { AppModule, configureMvcApp } from "../src/app.module";
+import { configureMvcApp } from "../src/app.config";
+import { AppModule } from "../src/app.module";
 
 describe("MVC & Server-Side Rendering (NestJS 15-mvc / 17-mvc-handlebars E2E)", () => {
-  it("renders @Render('index') HTML, escapes XSS input on form POST + @Redirect, and serves static CSS", async () => {
+  it("renders inline render: 'index' HTML, escapes XSS input on form POST + redirect, and serves static CSS", async () => {
     const mod = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();

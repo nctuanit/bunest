@@ -5,7 +5,6 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
-  Unique,
 } from "@bunest/orm";
 import { BrandEntity } from "../brands/brand.entity";
 
@@ -14,8 +13,7 @@ export class ShoeEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column()
-  @Unique()
+  @Column({ unique: true })
   sku: string;
 
   @Column()

@@ -1,24 +1,17 @@
 import { Field, InputType } from "@bunest/graphql";
-import {
-  IsArray,
-  IsOptional,
-  IsString,
-  MinLength,
-} from "@bunest/validation/validator";
+import { Prop } from "@bunest/validation";
 
 @InputType()
 export class NewRecipeInput {
   @Field()
-  @IsString()
-  @MinLength(3)
+  @Prop({ string: true, minLength: 3 })
   title: string;
 
   @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
+  @Prop({ optional: true })
   description?: string;
 
   @Field(() => [String])
-  @IsArray()
+  @Prop({ array: true })
   ingredients: string[];
 }

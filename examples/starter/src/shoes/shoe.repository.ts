@@ -43,7 +43,7 @@ export abstract class ShoeRepository extends CrudRepository<ShoeEntity, number> 
     return this.searchShoesSql({
       pattern: params.pattern,
       minPrice: params.minPrice ?? 0,
-      maxPrice: params.maxPrice ?? 1_000_000_000,
+      maxPrice: params.maxPrice ?? 1_000_000,
     });
   }
 

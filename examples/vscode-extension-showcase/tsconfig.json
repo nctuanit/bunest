@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "include": [
     "bunest.config.ts",
+    "preload.ts",
     "src/**/*.ts",
     "test/**/*.ts",
     ".bunest/types/**/*.d.ts"

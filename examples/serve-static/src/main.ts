@@ -1,9 +1,15 @@
 import { BunestFactory } from "@bunest/core";
-import { AppModule, configureServeStaticApp } from "./app.module";
+import { configureServeStaticApp } from "./app.config";
+import { AppModule } from "./app.module";
 
-const app = await BunestFactory.create(AppModule);
-configureServeStaticApp(app);
+async function bootstrap(): Promise<void> {
+  const app = await BunestFactory.create(AppModule);
+  configureServeStaticApp(app);
+  app.enableShutdownHooks();
 
-const port = Number(Bun.env.PORT ?? 3000);
-await app.listen(port);
-console.log(`Bunest serve-static listening on http://localhost:${port}`);
+  const port = Number(Bun.env.PORT ?? 3000);
+  const info = await app.listen(port);
+  console.log(`Bunest serve-static listening on ${info.url}`);
+}
+
+await bootstrap();

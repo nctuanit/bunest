@@ -2,7 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { Test } from "@bunest/testing";
 import { AppController } from "../src/app.controller";
 import { AppModule } from "../src/app.module";
-import { ProductsService, type ProductRecord } from "../src/products.service";
+import {
+  ProductsService,
+  type ProductRecord,
+} from "../src/products/products.service";
 
 describe("Caching (NestJS 20-cache E2E)", () => {
   it("caches HTTP responses via CacheInterceptor, respects @NoCache, and supports @Cacheable/@CachePut/@CacheEvict", async () => {

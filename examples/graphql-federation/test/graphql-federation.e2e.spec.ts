@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { BunestFactory } from "@bunest/core";
-import { createGatewayModule } from "../src/gateway/gateway.module";
+import { GatewayModule } from "../src/gateway/gateway.module";
 import { PostsSubgraphModule } from "../src/posts-subgraph/posts-subgraph.module";
 import { UsersResolver } from "../src/users-subgraph/users.resolver";
 import { UsersSubgraphModule } from "../src/users-subgraph/users-subgraph.module";
@@ -32,7 +32,7 @@ describe("GraphQL Federation v2 (NestJS 31-graphql-federation E2E)", () => {
     };
 
     const gatewayApp = await BunestFactory.create(
-      createGatewayModule({
+      GatewayModule.register({
         usersUrl: "http://users.internal/graphql",
         postsUrl: "http://posts.internal/graphql",
         fetcher: inProcessFetcher,

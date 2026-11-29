@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post } from "@bunest/core";
 import { TasksService } from "./tasks.service";
 
-@Controller("tasks")
+@Controller("/tasks")
 export class TasksController {
   constructor(private readonly tasks: TasksService) {}
 

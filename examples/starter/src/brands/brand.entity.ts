@@ -3,7 +3,6 @@ import {
   Entity,
   OneToMany,
   PrimaryGeneratedColumn,
-  Unique,
 } from "@bunest/orm";
 import { ShoeEntity } from "../shoes/shoe.entity";
 
@@ -12,8 +11,7 @@ export class BrandEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column()
-  @Unique()
+  @Column({ unique: true })
   name: string;
 
   @Column()

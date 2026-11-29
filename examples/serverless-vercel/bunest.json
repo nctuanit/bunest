@@ -1,0 +1,7 @@
+{
+  "sourceRoot": "src",
+  "entryFile": "api/index.ts",
+  "serverless": {
+    "preset": "vercel"
+  }
+}

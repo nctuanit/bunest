@@ -1,6 +1,6 @@
 # Bunest Examples (NestJS Sample Parity)
 
-Runnable, zero-external-dependency examples modeled directly after the official [NestJS `sample/`](https://github.com/nestjs/nest/tree/master/sample) apps and recipes — built natively on **Bun >= 1.4.5**.
+35 runnable, zero-external-dependency examples modeled directly after the official [NestJS `sample/`](https://github.com/nestjs/nest/tree/master/sample) apps and recipes — built natively on **Bun >= 1.4.5** with standardized one-class-per-file structure, `bun check` typechecking, and `bun:test` E2E specs.
 
 ## NestJS Sample Mapping
 
@@ -44,12 +44,18 @@ Examples showcasing Bunest-native capabilities that directly solve common NestJS
 | Modern Auth (Better Auth + API Keys) | [`modern-auth-integrations`](./modern-auth-integrations) | Drop-in `BetterAuthModule.forRoot()` mounting `/api/auth/*` + `@InjectBetterAuth()` + `ApiKeyProvider` + `@Policy()` / `@Can()` ABAC |
 | Resilient Broker Microservices | [`broker-microservices`](./broker-microservices) | `InMemoryBroker` RPC/events + automatic cross-RPC CLS propagation + poison-message DLQ + `@Retry` / `@CircuitBreaker` / `@Fallback` + `@Idempotent()` |
 | Signed Uploads & Range Streaming | [`storage-signed-uploads`](./storage-signed-uploads) | `@bunest/storage` presigned PUT/GET URLs, content-type/length enforcement, `inspectImage()`, HTTP Range `206`, and ETag `304` |
+| Cloudflare Workers Edge | [`serverless-cloudflare`](./serverless-cloudflare) | `@bunest/core/serverless` `createCloudflareHandler` with dynamic per-request D1, KV (`waitUntil`), R2 bindings, Cron Triggers, and Queues |
+| AWS Lambda (APIGW + SQS + Streaming) | [`serverless-aws-lambda`](./serverless-aws-lambda) | `createLambdaHandler` + `createLambdaStreamingHandler` + Custom Runtime API (`bootstrap` binary or Layer), SQS partial batch failures, EventBridge Cron |
+| Vercel Functions (Bun 1.x Runtime) | [`serverless-vercel`](./serverless-vercel) | `createVercelHandler` with Build Output API v3 (`bun1.x`), method exports (`GET`/`POST`), and `CRON_SECRET` verified Cron dispatch |
 
 ## Running Any Example
 
 ```bash
 # Run in watch mode
 bun run --cwd examples/<example-name> dev
+
+# Typecheck one example
+bun run --cwd examples/<example-name> typecheck
 
 # Run tests for one example
 bun test examples/<example-name>

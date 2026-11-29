@@ -11,8 +11,8 @@
     "dev": "bun run ../../packages/cli/src/cli.ts dev",
     "start": "bun run src/main.ts",
     "typegen": "bun run ../../packages/cli/src/cli.ts typegen",
-    "check": "bun run ../../packages/cli/src/cli.ts check",
-    "typecheck": "bun run typegen && bunx tsc --noEmit",
+    "check:bunest": "bun run ../../packages/cli/src/cli.ts check",
+    "typecheck": "bun run typegen && bun check",
     "delombok": "bun run ../../packages/cli/src/cli.ts delombok",
     "test": "bun test"
   },
@@ -22,7 +22,6 @@
     "@bunest/orm": "workspace:*"
   },
   "devDependencies": {
-    "@bunest/cli": "workspace:*",
-    "@bunest/testing": "workspace:*"
+    "@bunest/cli": "workspace:*"
   }
 }

@@ -50,9 +50,6 @@
       "dependencies": {
         "@bunest/core": "workspace:*",
       },
-      "devDependencies": {
-        "@bunest/testing": "workspace:*",
-      },
     },
     "examples/auth-jwt-sqlite": {
       "name": "@bunest/example-auth-jwt-sqlite",
@@ -69,7 +66,7 @@
       },
     },
     "examples/broker-microservices": {
-      "name": "@bunest-example/broker-microservices",
+      "name": "@bunest/example-broker-microservices",
       "version": "0.1.0",
       "dependencies": {
         "@bunest/core": "workspace:*",
@@ -181,9 +178,6 @@
         "@bunest/swagger": "workspace:*",
         "@bunest/validation": "workspace:*",
       },
-      "devDependencies": {
-        "@bunest/testing": "workspace:*",
-      },
     },
     "examples/graphql-code-first": {
       "name": "@bunest/example-graphql-code-first",
@@ -203,9 +197,6 @@
       "dependencies": {
         "@bunest/core": "workspace:*",
         "@bunest/graphql": "workspace:*",
-      },
-      "devDependencies": {
-        "@bunest/testing": "workspace:*",
       },
     },
     "examples/graphql-schema-first": {
@@ -252,7 +243,7 @@
       },
     },
     "examples/modern-auth-integrations": {
-      "name": "@bunest-example/modern-auth-integrations",
+      "name": "@bunest/example-modern-auth-integrations",
       "version": "0.1.0",
       "dependencies": {
         "@bunest/core": "workspace:*",
@@ -263,7 +254,7 @@
       },
     },
     "examples/multi-auth-security": {
-      "name": "@bunest-example/multi-auth-security",
+      "name": "@bunest/example-multi-auth-security",
       "version": "0.1.0",
       "dependencies": {
         "@bunest/core": "workspace:*",
@@ -351,6 +342,33 @@
         "@bunest/testing": "workspace:*",
       },
     },
+    "examples/serverless-aws-lambda": {
+      "name": "@bunest/example-serverless-aws-lambda",
+      "version": "0.1.0",
+      "dependencies": {
+        "@bunest/core": "workspace:*",
+        "@bunest/jobs": "workspace:*",
+      },
+    },
+    "examples/serverless-cloudflare": {
+      "name": "@bunest/example-serverless-cloudflare",
+      "version": "0.1.0",
+      "dependencies": {
+        "@bunest/cache": "workspace:*",
+        "@bunest/core": "workspace:*",
+        "@bunest/jobs": "workspace:*",
+        "@bunest/orm": "workspace:*",
+        "@bunest/storage": "workspace:*",
+      },
+    },
+    "examples/serverless-vercel": {
+      "name": "@bunest/example-serverless-vercel",
+      "version": "0.1.0",
+      "dependencies": {
+        "@bunest/core": "workspace:*",
+        "@bunest/jobs": "workspace:*",
+      },
+    },
     "examples/sse": {
       "name": "@bunest/example-sse",
       "version": "0.1.0",
@@ -395,7 +413,6 @@
       },
       "devDependencies": {
         "@bunest/cli": "workspace:*",
-        "@bunest/testing": "workspace:*",
       },
     },
     "examples/websocket-chat": {
@@ -403,9 +420,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@bunest/core": "workspace:*",
-      },
-      "devDependencies": {
-        "@bunest/testing": "workspace:*",
       },
     },
     "packages/ai": {
@@ -600,12 +614,6 @@
     },
   },
   "packages": {
-    "@bunest-example/broker-microservices": ["@bunest-example/broker-microservices@workspace:examples/broker-microservices"],
-
-    "@bunest-example/modern-auth-integrations": ["@bunest-example/modern-auth-integrations@workspace:examples/modern-auth-integrations"],
-
-    "@bunest-example/multi-auth-security": ["@bunest-example/multi-auth-security@workspace:examples/multi-auth-security"],
-
     "@bunest/ai": ["@bunest/ai@workspace:packages/ai"],
 
     "@bunest/cache": ["@bunest/cache@workspace:packages/cache"],
@@ -621,6 +629,8 @@
     "@bunest/example-application-context": ["@bunest/example-application-context@workspace:examples/application-context"],
 
     "@bunest/example-auth-jwt-sqlite": ["@bunest/example-auth-jwt-sqlite@workspace:examples/auth-jwt-sqlite"],
+
+    "@bunest/example-broker-microservices": ["@bunest/example-broker-microservices@workspace:examples/broker-microservices"],
 
     "@bunest/example-cache": ["@bunest/example-cache@workspace:examples/cache"],
 
@@ -652,6 +662,10 @@
 
     "@bunest/example-microservices-tcp": ["@bunest/example-microservices-tcp@workspace:examples/microservices-tcp"],
 
+    "@bunest/example-modern-auth-integrations": ["@bunest/example-modern-auth-integrations@workspace:examples/modern-auth-integrations"],
+
+    "@bunest/example-multi-auth-security": ["@bunest/example-multi-auth-security@workspace:examples/multi-auth-security"],
+
     "@bunest/example-mvc": ["@bunest/example-mvc@workspace:examples/mvc"],
 
     "@bunest/example-production-rest-postgres": ["@bunest/example-production-rest-postgres@workspace:examples/production-rest-postgres"],
@@ -665,6 +679,12 @@
     "@bunest/example-serializer": ["@bunest/example-serializer@workspace:examples/serializer"],
 
     "@bunest/example-serve-static": ["@bunest/example-serve-static@workspace:examples/serve-static"],
+
+    "@bunest/example-serverless-aws-lambda": ["@bunest/example-serverless-aws-lambda@workspace:examples/serverless-aws-lambda"],
+
+    "@bunest/example-serverless-cloudflare": ["@bunest/example-serverless-cloudflare@workspace:examples/serverless-cloudflare"],
+
+    "@bunest/example-serverless-vercel": ["@bunest/example-serverless-vercel@workspace:examples/serverless-vercel"],
 
     "@bunest/example-sse": ["@bunest/example-sse@workspace:examples/sse"],
 

@@ -2,7 +2,7 @@ import { Controller, Get, StreamableFile } from "@bunest/core";
 
 @Controller()
 export class AppController {
-  @Get("info")
+  @Get("info", { summary: "Return application runtime info" })
   getInfo() {
     return {
       name: "bunest-serve-static",
@@ -11,7 +11,7 @@ export class AppController {
     };
   }
 
-  @Get("download")
+  @Get("download", { summary: "Download a generated CSV report" })
   downloadReport(): StreamableFile {
     const csv = "id,name\n1,Bunest\n2,Static\n";
     return new StreamableFile(new TextEncoder().encode(csv), {

@@ -4,5 +4,9 @@
     "src/**/*.ts",
     "test/**/*.ts",
     ".bunest/types/**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
   ]
 }

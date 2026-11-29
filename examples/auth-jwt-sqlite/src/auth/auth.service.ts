@@ -5,8 +5,8 @@ import {
 } from "@bunest/core";
 import { JwtService, PasswordService } from "@bunest/security";
 import { UserRepository } from "../users/user.repository";
-import type { LoginDto } from "./login.dto";
-import type { RegisterDto } from "./register.dto";
+import type { LoginDto } from "./dto/login.dto";
+import type { RegisterDto } from "./dto/register.dto";
 
 export interface AuthenticatedUser {
   readonly sub: string;

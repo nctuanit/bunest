@@ -17,11 +17,11 @@ import {
   serveSignedUrl,
 } from "@bunest/storage";
 
-@Controller("storage")
+@Controller("/storage", { tag: "storage" })
 export class StorageController {
   constructor(private readonly storage: Storage) {}
 
-  @Post("presign-upload")
+  @Post("presign-upload", { summary: "Create a pre-signed direct upload URL" })
   async createSignedUpload(
     @Body()
     body: {
@@ -44,7 +44,7 @@ export class StorageController {
     };
   }
 
-  @Put("signed")
+  @Put("signed", { summary: "Receive a signed upload and inspect image dimensions" })
   async handleSignedUpload(
     @Req() req: Request,
     @Res() res: ResponseContext,
@@ -64,7 +64,7 @@ export class StorageController {
     };
   }
 
-  @Post("presign-download")
+  @Post("presign-download", { summary: "Create a pre-signed download URL" })
   async createSignedDownload(@Body() body: { key: string }) {
     const url = await this.storage.disk().signedUrl(body.key, {
       expiresIn: "5m",
@@ -72,7 +72,7 @@ export class StorageController {
     return { key: body.key, downloadUrl: url };
   }
 
-  @Get("signed")
+  @Get("signed", { summary: "Serve a file via signed URL with Range and ETag support" })
   async handleSignedDownload(
     @Req() req: Request,
     @Res() res: ResponseContext,
@@ -80,7 +80,7 @@ export class StorageController {
     return serveSignedUrl(this.storage.disk(), { req, res });
   }
 
-  @Get("files/:key")
+  @Get("files/:key", { summary: "Stream a stored file directly by key" })
   async getDirect(
     @Param("key") key: string,
     @Req() req: Request,

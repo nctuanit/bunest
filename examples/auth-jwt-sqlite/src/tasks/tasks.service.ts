@@ -1,7 +1,7 @@
 import { Injectable } from "@bunest/core";
 import { Transactional } from "@bunest/orm";
 import { UserRepository } from "../users/user.repository";
-import { CreateTaskDto } from "./create-task.dto";
+import { CreateTaskDto } from "./dto/create-task.dto";
 import type { TaskEntity } from "./task.entity";
 import { TaskRepository } from "./task.repository";
 

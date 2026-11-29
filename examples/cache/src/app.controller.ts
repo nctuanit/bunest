@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Inject,
-  Param,
-  Patch,
-  UseInterceptors,
-} from "@bunest/core";
+import { Controller, Delete, Get, Inject } from "@bunest/core";
 import {
   CACHE_MANAGER,
   Cache,
@@ -16,20 +7,18 @@ import {
   CacheTTL,
   NoCache,
 } from "@bunest/cache";
-import { ProductsService } from "./products.service";
 
 @Controller()
 export class AppController {
   public summaryCalls = 0;
   public liveCalls = 0;
 
-  constructor(
-    private readonly products: ProductsService,
-    @Inject(CACHE_MANAGER) private readonly cache: Cache,
-  ) {}
+  constructor(@Inject(CACHE_MANAGER) private readonly cache: Cache) {}
 
-  @Get("summary")
-  @UseInterceptors(CacheInterceptor)
+  @Get("summary", {
+    interceptors: [CacheInterceptor],
+    summary: "Return HTTP-cached summary",
+  })
   @CacheKey("app_summary")
   @CacheTTL(5000)
   getSummary() {
@@ -40,33 +29,17 @@ export class AppController {
     };
   }
 
-  @Get("live")
-  @UseInterceptors(CacheInterceptor)
+  @Get("live", {
+    interceptors: [CacheInterceptor],
+    summary: "Return live data bypassing CacheInterceptor via @NoCache",
+  })
   @NoCache()
   getLive() {
     this.liveCalls += 1;
     return { liveTick: this.liveCalls };
   }
 
-  @Get("products/:id")
-  getProduct(@Param("id") id: string) {
-    return this.products.findOne(id);
-  }
-
-  @Patch("products/:id")
-  updateProduct(
-    @Param("id") id: string,
-    @Body() body: { price: number },
-  ) {
-    return this.products.updatePrice(id, body.price);
-  }
-
-  @Delete("products/cache")
-  evictProductCache() {
-    return this.products.invalidateAllProducts();
-  }
-
-  @Delete("cache")
+  @Delete("cache", { summary: "Clear all cache entries imperatively" })
   async clearAllCache() {
     await this.cache.clear();
     return { cleared: true };

@@ -1,0 +1,7 @@
+{
+  "sourceRoot": "src",
+  "entryFile": "worker",
+  "serverless": {
+    "preset": "cloudflare"
+  }
+}

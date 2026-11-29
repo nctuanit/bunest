@@ -1,6 +1,17 @@
 {
+  "collection": "@bunest/schematics",
   "sourceRoot": "src",
   "entryFile": "main",
+  "compilerOptions": {
+    "deleteOutDir": true,
+    "assets": [],
+    "plugins": []
+  },
+  "generateOptions": {
+    "spec": true,
+    "flat": false,
+    "specFileSuffix": "spec"
+  },
   "typegen": {
     "enabled": true,
     "outDir": ".bunest/types",

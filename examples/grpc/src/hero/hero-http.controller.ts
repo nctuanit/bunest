@@ -16,14 +16,14 @@ import {
 } from "@bunest/microservices";
 import { HERO_GRPC_CLIENT, type Hero, type HeroById } from "./hero.interface";
 
-@Controller("hero")
+@Controller("/hero", { tag: "hero" })
 export class HeroHttpController {
   constructor(
     @Inject(HERO_GRPC_CLIENT)
     private readonly grpcClient: GrpcClientProxy,
   ) {}
 
-  @Get(":id")
+  @Get(":id", { summary: "Fetch a single hero over unary gRPC" })
   async getHero(
     @Param("id", ParseIntPipe) id: number,
     @Headers("x-request-id") requestId?: string,
@@ -51,7 +51,7 @@ export class HeroHttpController {
     }
   }
 
-  @Get()
+  @Get({ summary: "Stream heroes over server-streaming gRPC" })
   async listHeroes(@Query("minPower") minPowerParam?: string) {
     const minPower = minPowerParam ? Number(minPowerParam) : 0;
     const heroes: Hero[] = [];

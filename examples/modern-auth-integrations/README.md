@@ -4,7 +4,7 @@ Shows how to drop **Better Auth** directly into Bunest via `BetterAuthModule.for
 
 ## Swap in Real `better-auth` in Your App
 
-This workspace example uses a self-contained zero-dependency Better Auth-compatible engine in `src/auth.instance.ts` so `bun test` runs anywhere with zero external DB/secrets. In your production app, simply install `better-auth` and replace `src/auth.instance.ts`:
+This workspace example uses a self-contained zero-dependency Better Auth-compatible engine in `src/auth/auth.instance.ts` so `bun test` runs anywhere with zero external DB/secrets. In your production app, simply install `better-auth` and replace `src/auth/auth.instance.ts`:
 
 ```ts
 import { betterAuth } from "better-auth";
@@ -23,5 +23,6 @@ export const auth = betterAuth({
 
 ```bash
 bun run --cwd examples/modern-auth-integrations dev
-bun test examples/modern-auth-integrations
+bun run --cwd examples/modern-auth-integrations test
+bun run --cwd examples/modern-auth-integrations typecheck
 ```

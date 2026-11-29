@@ -2,11 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { BunestFactory, ContextIdFactory } from "@bunest/core";
 import { AppModule } from "../src/app.module";
 import { JobRunnerService } from "../src/context/job-runner.service";
-import { LifecycleRecorderService } from "../src/lifecycle/lifecycle.service";
-import {
-  RequestScopedJobContext,
-  TransientTokenService,
-} from "../src/scopes/scoped.services";
+import { LifecycleRecorderService } from "../src/lifecycle/lifecycle-recorder.service";
+import { RequestScopedJobContext } from "../src/scopes/request-scoped-job-context.service";
+import { TransientTokenService } from "../src/scopes/transient-token.service";
 
 describe("Standalone Application Context (NestJS 18-context)", () => {
   it("runs lifecycle hooks, isolates TRANSIENT & REQUEST scopes, and propagates ClsService context without HTTP", async () => {
