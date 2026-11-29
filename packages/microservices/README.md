@@ -19,7 +19,7 @@ bun add @bunest/microservices
 ## Quick Start
 
 ```ts
-import { Controller, Inject, Module } from "@bunest/common";
+import { Controller, Inject, Module } from "@bunest/core";
 import { BunestFactory } from "@bunest/core";
 import {
   ClientProxy,

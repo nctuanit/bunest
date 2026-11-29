@@ -52,7 +52,10 @@ export class OrdersProcessor {
       );
     }
 
-    await this.orders.updateStatus(job.data.orderId, "processed");
+    await this.orders.updateStatus({
+      id: job.data.orderId,
+      status: "processed",
+    });
     return { orderId: job.data.orderId };
   }
 }

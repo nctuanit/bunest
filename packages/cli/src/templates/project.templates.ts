@@ -366,10 +366,55 @@ Fix the first failing step, re-run, repeat until \`VERIFY PASS\`. Auto-fixable d
 - Runtime is **Bun >= 1.4.5** only. Never import \`node:*\`, Express, Fastify, RxJS or \`reflect-metadata\`.
 - Import framework APIs from \`@bunest/*\` only: \`BunestFactory\`, \`Module\`, \`Controller\`, \`Injectable\`, … from \`@bunest/core\`;
   DTO validators from \`@bunest/validation/validator\` (not \`class-validator\`).
+- **Never use \`!:\` (definite assignment assertion) on class properties** (entities, DTOs, repositories, GraphQL types, etc.).
+  \`"strictPropertyInitialization": false\` is enabled in \`tsconfig.json\` — always declare properties cleanly (e.g. \`id: number;\`, \`title: string;\`).
 - **Value-import** services, controllers, DTOs and entities (never \`import type\`) — DI reads runtime metadata.
   Use \`import type\` only for interfaces and type aliases.
 - Interfaces/unions/generics are erased at runtime: inject them with \`@Inject(TOKEN)\`.
 - Interceptors return \`Promise<T>\` (\`await next.handle()\`), not Observables.
+- **Unified \`@Controller\` & HTTP route decorators** (\`@bunest/core\`): prefer inline options over stacking \`@ApiTags\`, \`@ApiOperation\`, \`@HttpCode\`, \`@Header\`, \`@Version\`, or \`@UseGuards\` (stacked NestJS decorators remain 100% supported and take precedence when present):
+  \`\`\`ts
+  @Controller("/todos", { tag: "todos" })
+  export class TodosController {
+    @Get({ summary: "List all todos" })
+    list(): Promise<Todo[]> {
+      return this.todosService.findAll();
+    }
+
+    @Delete(":id", { summary: "Delete a todo", status: HttpStatus.NO_CONTENT })
+    remove(@Param("id", ParseIntPipe) id: number): Promise<void> {
+      return this.todosService.remove(id);
+    }
+  }
+  \`\`\`
+- **Single-decorator DTOs** (\`@bunest/validation\`): prefer \`@Prop({ ... })\` over stacking \`@ApiProperty\` + \`@IsOptional\` + \`@IsString\` + \`@MinLength\` on DTO fields:
+  \`\`\`ts
+  export class UpdateTodoDto {
+    @Prop({ optional: true, string: true, minLength: 2, example: "Ship v1" })
+    title?: string;
+  }
+  \`\`\`
+- **Canonical \`@bunest/orm\` \`@Query(...)\` syntax**: declare custom SQL queries as property fields on \`@Repository(...)\` abstract classes (NO \`!:\`, NO dummy method bodies):
+  \`\`\`ts
+  @Repository(Todo)
+  export abstract class TodoRepository extends CrudRepository<Todo, number> {
+    abstract findAllByCompleted(completed: boolean): Promise<Todo[]>;
+
+    @Query("SELECT * FROM todos WHERE completed = $1")
+    public findByCompletedSql: (completed: boolean) => Promise<Todo[]>;
+
+    @Query("SELECT * FROM todos WHERE id = :id", { mode: "one" })
+    public findOneByIdSql: (params: { id: number }) => Promise<Todo | null>;
+
+    @Query("UPDATE todos SET completed = :completed WHERE id = :id", {
+      mode: "execute",
+    })
+    public markCompletedSql: (params: {
+      id: number;
+      completed: boolean;
+    }) => Promise<number>;
+  }
+  \`\`\`
 - Prefer the generators over hand-writing boilerplate:
   \`bunest g resource <name>\`, \`bunest g service <name>\`, \`bunest g controller <name>\` (add \`--dry-run\` to preview).
 

@@ -111,3 +111,5 @@ Gắn `@UseGuards(WsAuthGuard)`, `@UsePipes(new ValidationPipe())` và `@UseFilt
 ## Custom Adapter & Mở rộng nhiều Instance
 
 Mặc định Bunest dùng `BunWebSocketAdapter` trên `Bun.serve({ websocket })`. Khi triển khai nhiều node, hãy gọi `app.useWebSocketAdapter(customAdapter)` kế thừa `AbstractWsAdapter` dùng Redis Pub/Sub (`Bun.RedisClient`) để đồng bộ `server.to(room).emit(...)` giữa các instance.
+
+Xem [The WebSocket Protocol (RFC 6455)](https://www.rfc-editor.org/rfc/rfc6455.html) để tra handshake và frame. Tên message, acknowledgment và room trong tài liệu này là quy ước ở tầng ứng dụng.

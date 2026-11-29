@@ -20,11 +20,47 @@ await app.listen(3000);
 
 > info **Opt-In Execution** Validation decorators (`@IsEmail()`, `@MinLength()`) only register metadata—they do **not** validate incoming requests unless a `ValidationPipe` is attached. Endpoints without DTOs or without `ValidationPipe` pay zero validation overhead.
 
+### Async custom constraints
+
+`@ValidatorConstraint({ async: true })` marks a constraint whose `validate()` returns a promise. Attach it to a DTO with `@Validate(ConstraintClass)`. `ValidationPipe` and `await validate(dto)` wait for async results. `validateSync(dto)` skips constraints marked async.
+
+`@ValidateIf()` takes a synchronous predicate. For checks that must run only after the whole DTO passes structural validation, run the external check as a separate application step after the pipe succeeds. Decorator order and `stopAtFirstError` do not guarantee that all structural checks complete before any asynchronous constraint starts.
+
 ## Writing Validated DTOs
 
-Use `@bunest/validation/validator` constraints and explicit `@Type()` from `@bunest/validation/transformer` for nested DTOs, arrays, and explicit numeric conversions (existing upstream `class-validator` / `class-transformer` DTOs also continue to work automatically):
+Use **`@Prop(...)`** from `@bunest/validation` to combine validation constraints, opt-in coercion/transformation (`coerce: true`, `type`, `expose`/`exclude`), and OpenAPI/Swagger metadata (`description`, `example`, `deprecated`, `format`, `nullable`, etc.) in a single decorator—or use stacked `@bunest/validation/validator` + `@bunest/validation/transformer` decorators (existing upstream `class-validator` / `class-transformer` DTOs also continue to work automatically):
 
 @@filename(create-order.dto.ts)
+@@tab(Minimalist `@Prop()`)
+
+```ts
+import { Prop } from "@bunest/validation";
+
+export class OrderItemDto {
+  @Prop({ example: "SKU-001" })
+  sku: string;
+
+  @Prop({ int: true, min: 1, coerce: true, example: 2 })
+  quantity: number;
+}
+
+export class CreateOrderDto {
+  @Prop({ email: true, example: "ada@bunest.dev" })
+  customerEmail: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  customerName: string;
+
+  @Prop({ nested: () => OrderItemDto, array: true, minItems: 1 })
+  items: OrderItemDto[];
+
+  @Prop({ optional: true, example: "WELCOME10" })
+  promoCode?: string;
+}
+```
+
+@@switch
+@@tab(Stacked Validators)
 
 ```ts
 import { Type } from "@bunest/validation/transformer";
@@ -173,3 +209,5 @@ export class UsersController {
   }
 }
 ```
+
+Schema interoperability follows the [Standard Schema V1 interface](https://standardschema.dev/). Validation and JSON Schema conversion are separate capabilities. Check that a library exposes the capability you need before using the same schema for request validation and OpenAPI generation.

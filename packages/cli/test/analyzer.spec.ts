@@ -158,7 +158,7 @@ describe("BunestStaticAnalyzer: Declarative Repositories, Class Macros & magic-s
     expect(scanned.namedPlaceholders).toEqual(["email", "minAge"]);
     expect(scanned.isWriteSql).toBe(false);
 
-    // Derived -> @Query magic-string edit preserves surrounding code
+    // Derived -> @Query magic-string edit preserves surrounding code and emits canonical property-field @Query (no !: or dummy body)
     const sf = analyzer.getSourceFile(userRepo.sourceFile)!;
     const converted = buildConvertDerivedToQueryEdit({
       filePath: userRepo.sourceFile,
@@ -168,7 +168,13 @@ describe("BunestStaticAnalyzer: Declarative Repositories, Class Macros & magic-s
     });
     expect(converted.changed).toBe(true);
     expect(converted.updated).toContain('@Query("SELECT * FROM \\"users\\" WHERE \\"age\\" >= :age');
-    expect(converted.updated).toContain('@SqlParam("age") age: number');
+    expect(converted.updated).toContain(
+      "public findAllByAgeGreaterThanEqualAndActiveIsTrueOrderByCreatedAtDesc: (params: { age: number }) => Promise<UserEntity[]>;",
+    );
+    expect(converted.updated).not.toContain(
+      'throw new Error("Implemented by Bunest repository proxy")',
+    );
+    expect(converted.updated).not.toContain("!:");
 
     // Entity -> declarative @Repository<Entity, Key>() generator targets @bunest/orm (ZERO Jpa prefix!)
     const generatedRepo = buildGenerateRepositorySource({
@@ -784,5 +790,168 @@ describe("BunestStaticAnalyzer: Declarative Repositories, Class Macros & magic-s
         (d) => d.code !== "BUNEST003" || d.severity === "error",
       ),
     ).toBe(true);
+  });
+
+  it("analyzes canonical property-field @Query(...) declarations without !: (positional, named object, multiline, write modes) cleanly", () => {
+    const cwd = createTempProject({
+      "src/todo.entity.ts": `
+        function Entity(_n?: string): ClassDecorator { return () => {}; }
+        function PrimaryGeneratedColumn(): PropertyDecorator { return () => {}; }
+        function Column(_o?: any): PropertyDecorator { return () => {}; }
+
+        @Entity("todos")
+        export class Todo {
+          @PrimaryGeneratedColumn()
+          id: number;
+
+          @Column()
+          title: string;
+
+          @Column()
+          completed: boolean;
+        }
+      `,
+      "src/todo.repository.ts": `
+        import { Todo } from "./todo.entity";
+        function Span(_o?: any): ClassDecorator { return () => {}; }
+        function Repository(_e?: any): ClassDecorator { return () => {}; }
+        function Query(_sql: string, _opts?: any): PropertyDecorator { return () => {}; }
+        abstract class CrudRepository<T, K = number> {}
+
+        export interface TodoFilterParams {
+          readonly title: string;
+          readonly completed?: boolean;
+        }
+
+        @Span({ kind: "CLIENT" })
+        @Repository(Todo)
+        export abstract class TodoRepository extends CrudRepository<Todo, number> {
+          abstract findAllByCompleted(completed: boolean): Promise<Todo[]>;
+
+          @Query("SELECT * FROM todos WHERE completed = $1")
+          public findByCompletedSql: (completed: boolean) => Promise<Todo[]>;
+
+          @Query("SELECT * FROM todos WHERE id = :id", { mode: "one" })
+          public findOneByIdSql: (params: { id: number }) => Promise<Todo | null>;
+
+          @Query("UPDATE todos SET completed = :completed WHERE id = :id", {
+            mode: "execute",
+          })
+          public markCompletedSql: (params: {
+            id: number;
+            completed: boolean;
+          }) => Promise<number>;
+
+          @Query(\`
+            SELECT * FROM todos
+            WHERE title LIKE :title
+              AND completed = :completed
+          \`)
+          searchTodos: (params: TodoFilterParams) => Promise<Todo[]>;
+
+          @Query("INSERT INTO todos (title) VALUES (:title) RETURNING *", {
+            mode: "one",
+          })
+          public insertAndReturn: (params: { title: string }) => Promise<Todo | null>;
+        }
+      `,
+    });
+
+    const analyzer = new BunestStaticAnalyzer({ cwd, sourceRoot: "src" });
+    const snap = analyzer.analyze();
+
+    const repoDiags = snap.diagnostics.filter((d) =>
+      d.code.startsWith("BUNEST_REPO"),
+    );
+    expect(repoDiags).toHaveLength(0);
+
+    const repo = snap.repositories.find((r) => r.className === "TodoRepository")!;
+    expect(repo).toBeDefined();
+    expect(repo.methods.map((m) => m.name)).toEqual([
+      "findAllByCompleted",
+      "findByCompletedSql",
+      "findOneByIdSql",
+      "markCompletedSql",
+      "searchTodos",
+      "insertAndReturn",
+    ]);
+
+    const findByCompleted = repo.methods.find((m) => m.name === "findByCompletedSql")!;
+    expect(findByCompleted.kind).toBe("customQuery");
+    expect(findByCompleted.declarationKind).toBe("property");
+    expect(findByCompleted.params).toHaveLength(1);
+    expect(findByCompleted.params[0]!.name).toBe("completed");
+    expect(findByCompleted.params[0]!.tsType).toBe("boolean");
+    expect(findByCompleted.returnTypeText).toBe("Promise<Todo[]>");
+    expect(findByCompleted.customQuery?.positionalCount).toBe(1);
+    expect(findByCompleted.customQuery?.isWriteSql).toBe(false);
+
+    const findOne = repo.methods.find((m) => m.name === "findOneByIdSql")!;
+    expect(findOne.customQuery?.mode).toBe("one");
+    expect(findOne.customQuery?.namedPlaceholders).toEqual(["id"]);
+    expect(findOne.customQuery?.namedParams?.map((p) => `${p.name}:${p.tsType}`)).toEqual([
+      "id:number",
+    ]);
+
+    const markCompleted = repo.methods.find((m) => m.name === "markCompletedSql")!;
+    expect(markCompleted.customQuery?.mode).toBe("execute");
+    expect(markCompleted.customQuery?.isWriteSql).toBe(true);
+    expect(markCompleted.customQuery?.isModifying).toBe(true);
+    expect(markCompleted.customQuery?.namedPlaceholders).toEqual(["completed", "id"]);
+    expect(markCompleted.customQuery?.namedParams?.map((p) => p.name)).toEqual([
+      "id",
+      "completed",
+    ]);
+
+    const searchTodos = repo.methods.find((m) => m.name === "searchTodos")!;
+    expect(searchTodos.customQuery?.namedPlaceholders).toEqual(["title", "completed"]);
+    expect(searchTodos.customQuery?.namedParams?.map((p) => p.name)).toEqual([
+      "title",
+      "completed",
+    ]);
+
+    const insertReturn = repo.methods.find((m) => m.name === "insertAndReturn")!;
+    expect(insertReturn.customQuery?.hasReturning).toBe(true);
+    expect(insertReturn.customQuery?.mode).toBe("one");
+  });
+
+  it("reports BUNEST_REPO006 on invalid property-field @Query(...) declarations", () => {
+    const cwd = createTempProject({
+      "src/todo.entity.ts": `
+        function Entity(_n?: string): ClassDecorator { return () => {}; }
+        function PrimaryGeneratedColumn(): PropertyDecorator { return () => {}; }
+        @Entity("todos")
+        export class Todo {
+          @PrimaryGeneratedColumn()
+          id: number;
+        }
+      `,
+      "src/broken.repository.ts": `
+        import { Todo } from "./todo.entity";
+        function Repository(_e?: any): ClassDecorator { return () => {}; }
+        function Query(_sql: string, _opts?: any): PropertyDecorator { return () => {}; }
+        abstract class CrudRepository<T, K = number> {}
+
+        @Repository(Todo)
+        export abstract class BrokenTodoRepository extends CrudRepository<Todo, number> {
+          @Query("UPDATE todos SET completed = :completed WHERE id = :id", { mode: "many" })
+          public invalidReadModeOnWrite: (params: { id: number; completed: boolean }) => Promise<number>;
+
+          @Query("SELECT * FROM todos WHERE id = :id AND title = :title", { mode: "one" })
+          public missingNamedKey: (params: { id: number }) => Promise<Todo | null>;
+
+          @Query("SELECT * FROM todos WHERE completed = $1 AND id = $2")
+          public wrongPositionalCount: (completed: boolean) => Promise<Todo[]>;
+        }
+      `,
+    });
+
+    const analyzer = new BunestStaticAnalyzer({ cwd, sourceRoot: "src" });
+    const snap = analyzer.analyze();
+    const repo006 = snap.diagnostics.filter((d) => d.code === "BUNEST_REPO006");
+
+    expect(repo006.some((d) => d.message.includes("invalidReadModeOnWrite"))).toBe(true);
+    expect(repo006.some((d) => d.message.includes('":title"') && d.message.includes("missingNamedKey"))).toBe(true);
+    expect(repo006.some((d) => d.message.includes("wrongPositionalCount"))).toBe(true);
   });
 });

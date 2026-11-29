@@ -1,15 +1,14 @@
-import { Repository } from "@bunest/orm";
-import type { UserEntity } from "./user.entity";
+import { CrudRepository, Query, Repository } from "@bunest/orm";
+import { UserEntity } from "./user.entity";
 
-@Repository<UserEntity, number>()
-export abstract class UserRepository {
+@Repository(UserEntity)
+export abstract class UserRepository extends CrudRepository<
+  UserEntity,
+  number
+> {
   abstract findByEmail(email: string): Promise<UserEntity | null>;
   abstract existsByEmail(email: string): Promise<boolean>;
 
-  async countRegisteredUsers(): Promise<number> {
-    const row = await this.queryOne<{ count: number }>(
-      "SELECT COUNT(*) AS count FROM users",
-    );
-    return Number(row?.count ?? 0);
-  }
+  @Query("SELECT COUNT(*) AS count FROM users", { mode: "count" })
+  public countRegisteredUsers: () => Promise<number>;
 }

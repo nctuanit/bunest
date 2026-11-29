@@ -94,6 +94,22 @@ describe("Bunest VS Code Extension Showcase", () => {
       });
       expect("totalCents" in (summary as Record<string, unknown>)).toBe(false);
 
+      expect(
+        await orders.updateStatusByOrderCodeSql({
+          orderCode: "ORD-ALPHA-001",
+          status: "SHIPPED",
+        }),
+      ).toBe(1);
+      expect(
+        (await orders.findSummaryByOrderCode("ORD-ALPHA-001"))?.status,
+      ).toBe("SHIPPED");
+      expect(
+        await orders.updateStatusByOrderCodeSql({
+          orderCode: "ORD-ALPHA-001",
+          status: "PAID",
+        }),
+      ).toBe(1);
+
       const page1 = await orders.findPageByStatus("PAID", { page: 1, size: 2 });
       expect(page1.items).toHaveLength(2);
       expect(page1.total).toBe(3);

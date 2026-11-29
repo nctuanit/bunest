@@ -20,7 +20,7 @@ bun add @bunest/mail
 ## Quick Start
 
 ```ts
-import { Injectable, Module } from "@bunest/common";
+import { Injectable, Module } from "@bunest/core";
 import { MailModule, Mailer, SmtpTransport, html } from "@bunest/mail";
 
 @Module({

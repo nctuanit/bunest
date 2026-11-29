@@ -43,12 +43,13 @@ export class AppModule {}
 
 Gắn `@Authenticate()` ở mức controller hoặc handler, rồi trích xuất thông tin user/session bằng `@CurrentUser()` và `@CurrentSession()`:
 
+Ví dụ này giả định ứng dụng đã đăng ký provider trả về user có `id`, `email` và session có `expiresAt`. `AuthenticationModule.forRoot({})` khởi tạo module và guard. Đăng ký provider để guard đọc credential. Xem [ví dụ có luồng đăng nhập](https://github.com/nctuanit/bunest/tree/main/examples/modern-auth-integrations).
+
 @@filename(account.controller.ts)
 
 ```ts
-import { Controller, Get, Post } from "@bunest/core";
-import { CurrentUser, Public } from "@bunest/security";
-import { Authenticate, CurrentSession } from "@bunest/security/auth";
+import { Controller, Get } from "@bunest/core";
+import { Authenticate, CurrentSession, CurrentUser, Public } from "@bunest/security/auth";
 
 @Authenticate()
 @Controller("account")
@@ -58,35 +59,33 @@ export class AccountController {
     @CurrentUser() user: { id: string; email: string },
     @CurrentSession() session: { id: string; expiresAt: Date },
   ) {
-    return { user, sessionId: session.id, expiresAt: session.expiresAt };
+    return { id: user.id, email: user.email, expiresAt: session.expiresAt };
   }
 
   @Public()
-  @Post("login")
-  login() {
-    // Route đăng nhập công khai bỏ qua @Authenticate()
+  @Get("status")
+  status() {
     return { ok: true };
   }
 }
 ```
 
-## Băm mật khẩu an toàn với `PasswordService`
+## Băm mật khẩu an toàn với `PasswordHasher`
 
-Luôn dùng `PasswordService` (sử dụng `Bun.password` Argon2id với cấu hình bộ nhớ/thời gian an toàn mặc định):
+Luôn dùng `PasswordHasher` (sử dụng `Bun.password` Argon2id với cấu hình bộ nhớ/thời gian an toàn mặc định):
 
 @@filename(auth.service.ts)
 
 ```ts
 import { Injectable, UnauthorizedException } from "@bunest/core";
-import { PasswordService } from "@bunest/security";
+import { PasswordHasher } from "@bunest/security/auth";
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly passwords: PasswordService) {}
+  constructor(private readonly passwords: PasswordHasher) {}
 
-  async register(email: string, plainPassword: string) {
-    const passwordHash = await this.passwords.hash(plainPassword);
-    return { email, passwordHash };
+  hashForStorage(plainPassword: string) {
+    return this.passwords.hash(plainPassword);
   }
 
   async verifyLogin(plainPassword: string, storedHash: string) {
@@ -100,10 +99,17 @@ export class AuthService {
 
 ## Xoay vòng Refresh Token & Phát hiện tái sử dụng
 
-Mỗi lần làm mới token, Bunest xoay vòng token và theo dõi **family ID**. Nếu một refresh token cũ (đã dùng rồi) bị gửi lại — dấu hiệu token bị đánh cắp — toàn bộ family sẽ bị thu hồi ngay lập tức và phát sự kiện kiểm toán qua `AuthenticationEvents`.
+Bunest theo dõi refresh token đã xoay vòng theo family. Khi phát hiện một token đã dùng bị gửi lại, Bunest thu hồi family và phát sự kiện xác thực. Access token đã cấp vẫn tuân theo cơ chế xác minh và hết hạn của provider. Thu hồi refresh family riêng lẻ không làm JWT mất hiệu lực ở mọi nơi xác minh.
+
+## Chuẩn giao thức và cấu hình triển khai
+
+- **Phiên trình duyệt.** Dùng HTTPS và cookie `Secure`, `HttpOnly` trên production. Chọn `SameSite` phù hợp với cách triển khai và cấu hình CSRF riêng cho thao tác ghi dựa vào cookie. Dùng store chung nếu các replica cần thấy cùng phiên hoặc trạng thái thu hồi. [Cookie và CORS](/techniques/cookies-cors)
+- **JWT và JWKS.** Cấu hình issuer, audience, thuật toán ký được phép và khóa xác minh hoặc URL JWKS tin cậy. Dùng access token dành cho API này. ID token của OIDC xác nhận danh tính người dùng với client và có luồng kiểm tra riêng. [JWT Best Current Practices (RFC 8725)](https://www.rfc-editor.org/rfc/rfc8725.html) · [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
+- **OAuth 2.0 và OIDC.** Dùng authorization code flow với PKCE `S256`, redirect URI khớp chính xác với URI đã đăng ký và state gắn với trình duyệt đã gửi yêu cầu. Với OIDC, kiểm tra issuer, audience, chữ ký, thời hạn và nonce nếu đã gửi nonce. API profile của nhà cung cấp OAuth 2.0 có luồng tích hợp riêng với bước xác minh ID token OIDC. [OAuth 2.0 Security Best Current Practice (RFC 9700)](https://www.rfc-editor.org/rfc/rfc9700.html) · [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
+- **Passkey.** Cấu hình relying-party ID và origin tin cậy theo môi trường triển khai. Dùng challenge ngắn hạn một lần và lưu credential qua các lần khởi động lại. Chọn yêu cầu xác minh người dùng theo thao tác. [Web Authentication (W3C)](https://www.w3.org/TR/webauthn-3/)
 
 ## Kiểm thử Custom Store (`@bunest/security/testing`)
 
-Khi tự triển khai `SessionStore` hoặc `RefreshTokenStore` (PostgreSQL, Redis, DynamoDB), hãy chạy bộ contract test chính thức từ `@bunest/security/testing` để đảm bảo hết hạn, xoay vòng nguyên tử và thu hồi family hoạt động chính xác.
+Khi tự triển khai `SessionStore` hoặc `RefreshTokenStore` (PostgreSQL, Redis, DynamoDB), hãy chạy bộ test `authenticationStoreContract()` từ `@bunest/security/testing` để kiểm tra hết hạn, xoay vòng đồng thời và thu hồi family.
 
 > info **Bước tiếp theo** Xem hướng dẫn cắm trực tiếp Better Auth, Clerk, Supabase, Auth0, Auth.js và Lucia tại [Tích hợp Auth hiện đại](/security/modern-auth-integrations), kết hợp phân quyền ABAC tại [Phân quyền (Authorization)](/security/authorization) và cấu hình bảo mật tổng thể tại [Security Module](/security/security-module).

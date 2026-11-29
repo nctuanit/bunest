@@ -19,7 +19,7 @@ bun add -d @bunest/testing
 ## Quick Start
 
 ```ts
-import { Controller, Get, Injectable } from "@bunest/common";
+import { Controller, Get, Injectable } from "@bunest/core";
 import { Test, request } from "@bunest/testing";
 import { describe, expect, it } from "bun:test";
 

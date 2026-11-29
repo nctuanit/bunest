@@ -64,7 +64,7 @@ export interface BunestPluginOptions {
   /**
    * Stage 1: Scan classes decorated with Bunest class macros (and custom macros/presets)
    * and auto-append `registerMacroFields(ClassName, [...])` so zero-initializer fields
-   * (`email!: string;`) work with zero manual `fields: [...]`.
+   * (`email: string;`) work with zero manual `fields: [...]`.
    * @default true
    */
   readonly classMacros?: boolean;

@@ -18,7 +18,7 @@ bun add @bunest/elasticsearch
 ## Quick Start
 
 ```ts
-import { Injectable, Module } from "@bunest/common";
+import { Injectable, Module } from "@bunest/core";
 import {
   ElasticsearchModule,
   ElasticsearchService,

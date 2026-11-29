@@ -28,6 +28,10 @@ import {
   scanRouteBodyContracts,
   type RouteBodyContract as ScannedRouteBodyContract,
 } from "../analyzer/body-dto-scanner";
+import {
+  extractControllerDecoratorAst,
+  extractRouteDecoratorAst,
+} from "../analyzer/http-decorator-ast";
 import { normalizeRoutePath } from "../analyzer/route-explain";
 import {
   Node,
@@ -227,19 +231,16 @@ function extractVersionValues(decs: readonly Decorator[]): string[] | undefined 
 
 function extractControllerVersion(cls: ClassDeclaration): string[] | undefined {
   const classDecs = cls.getDecorators();
-  let versions = extractVersionValues(classDecs);
+  const decVersions = extractVersionValues(classDecs);
+  if (decVersions && decVersions.length > 0) return decVersions;
   const ctrlDec = classDecs.find((d) => getDecoratorShortName(d) === "Controller");
   if (ctrlDec) {
-    const arg0 = ctrlDec.getArguments()[0] as Expression | undefined;
-    const verProp = getObjectProp(arg0, "version");
-    if (verProp) {
-      const parsed = extractStringOrArrayLiterals(verProp);
-      if (parsed.values.length > 0) {
-        versions = parsed.values;
-      }
+    const ctrlAst = extractControllerDecoratorAst(ctrlDec);
+    if (ctrlAst.version && ctrlAst.version.length > 0) {
+      return ctrlAst.version;
     }
   }
-  return versions;
+  return undefined;
 }
 
 function collectRouteVersionsAndUnknowns(sourceFiles: readonly SourceFile[]): {
@@ -259,32 +260,14 @@ function collectRouteVersionsAndUnknowns(sourceFiles: readonly SourceFile[]): {
       if (!ctrlDec) continue;
 
       const controllerName = cls.getName() ?? "AnonymousController";
-      const ctrlArg0 = ctrlDec.getArguments()[0] as Expression | undefined;
-      if (ctrlArg0) {
-        if (Node.isObjectLiteralExpression(ctrlArg0)) {
-          const pathProp = getObjectProp(ctrlArg0, "path");
-          if (pathProp) {
-            const parsed = extractStringOrArrayLiterals(pathProp);
-            if (parsed.computed) {
-              unknowns.push({
-                kind: "computed-route",
-                reason: `Controller "${controllerName}" uses computed path "${pathProp.getText()}".`,
-                controller: controllerName,
-                location: nodeToLocation(pathProp),
-              });
-            }
-          }
-        } else {
-          const parsed = extractStringOrArrayLiterals(ctrlArg0);
-          if (parsed.computed) {
-            unknowns.push({
-              kind: "computed-route",
-              reason: `Controller "${controllerName}" uses computed route prefix "${ctrlArg0.getText()}".`,
-              controller: controllerName,
-              location: nodeToLocation(ctrlArg0),
-            });
-          }
-        }
+      const ctrlAst = extractControllerDecoratorAst(ctrlDec);
+      if (ctrlAst.computedPath) {
+        unknowns.push({
+          kind: "computed-route",
+          reason: `Controller "${controllerName}" uses computed route prefix "${ctrlAst.computedPath.getText()}".`,
+          controller: controllerName,
+          location: nodeToLocation(ctrlAst.computedPath),
+        });
       }
 
       const controllerVersions = extractControllerVersion(cls);
@@ -293,46 +276,33 @@ function collectRouteVersionsAndUnknowns(sourceFiles: readonly SourceFile[]): {
         const methodDecs = method.getDecorators();
         const handlerName = method.getName();
         let hasHttpDecorator = false;
+        let inlineRouteVersions: string[] | undefined;
 
         for (const dec of methodDecs) {
           const short = getDecoratorShortName(dec);
-          if (HTTP_METHOD_DECORATORS[short]) {
+          if (HTTP_METHOD_DECORATORS[short] || short === "RequestMapping") {
             hasHttpDecorator = true;
-            const arg0 = dec.getArguments()[0] as Expression | undefined;
-            if (arg0) {
-              const parsed = extractStringOrArrayLiterals(arg0);
-              if (parsed.computed) {
-                unknowns.push({
-                  kind: "computed-route",
-                  reason: `Handler "${controllerName}.${handlerName}" uses computed route path "${arg0.getText()}".`,
-                  controller: controllerName,
-                  handler: handlerName,
-                  location: nodeToLocation(arg0),
-                });
-              }
+            const routeAst = extractRouteDecoratorAst(dec);
+            if (routeAst.computedPath) {
+              unknowns.push({
+                kind: "computed-route",
+                reason: `Handler "${controllerName}.${handlerName}" uses computed route path "${routeAst.computedPath.getText()}".`,
+                controller: controllerName,
+                handler: handlerName,
+                location: nodeToLocation(routeAst.computedPath),
+              });
             }
-          } else if (short === "RequestMapping") {
-            hasHttpDecorator = true;
-            const arg0 = dec.getArguments()[0] as Expression | undefined;
-            const pathExpr = getObjectProp(arg0, "path");
-            if (pathExpr) {
-              const parsed = extractStringOrArrayLiterals(pathExpr);
-              if (parsed.computed) {
-                unknowns.push({
-                  kind: "computed-route",
-                  reason: `Handler "${controllerName}.${handlerName}" uses computed RequestMapping path "${pathExpr.getText()}".`,
-                  controller: controllerName,
-                  handler: handlerName,
-                  location: nodeToLocation(pathExpr),
-                });
-              }
+            if (routeAst.version && routeAst.version.length > 0) {
+              inlineRouteVersions = routeAst.version;
             }
           }
         }
 
         if (!hasHttpDecorator) continue;
         const effectiveVersions =
-          extractVersionValues(methodDecs) ?? controllerVersions;
+          extractVersionValues(methodDecs) ??
+          inlineRouteVersions ??
+          controllerVersions;
         if (effectiveVersions && effectiveVersions.length > 0) {
           versionsByHandler.set(
             `${filePath}::${controllerName}::${handlerName}`,

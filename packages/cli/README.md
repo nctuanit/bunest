@@ -31,6 +31,10 @@ bunx bunest dev
 bunx bunest build
 ```
 
+## Standalone executable
+
+From the application directory, run `bunx bunest build --compile`. With a `src/main.ts` entry point, run `./dist/main` on Linux or macOS and `.\dist\main.exe` on Windows. The CLI builds for the host and includes the Bun runtime. Use `--outdir` to change the output directory. [Deployment guide](../../apps/docs/content/recipes/deployment.md)
+
 ## P0 DX Workflows
 
 ```bash

@@ -21,7 +21,7 @@ bun add @bunest/storage
 ## Quick Start
 
 ```ts
-import { Injectable, Module } from "@bunest/common";
+import { Injectable, Module } from "@bunest/core";
 import {
   InjectDisk,
   LocalDisk,

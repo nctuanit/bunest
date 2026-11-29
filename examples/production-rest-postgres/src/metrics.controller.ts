@@ -1,7 +1,6 @@
 import {
   Controller,
   Get,
-  Header,
   Headers,
   Inject,
   UnauthorizedException,
@@ -17,8 +16,9 @@ export class MetricsController {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  @Get("/metrics")
-  @Header("content-type", "text/plain; version=0.0.4; charset=utf-8")
+  @Get("/metrics", {
+    headers: { "content-type": "text/plain; version=0.0.4; charset=utf-8" },
+  })
   getMetrics(@Headers("authorization") authorization?: string): string {
     if (this.config.metricsToken) {
       const expected = `Bearer ${this.config.metricsToken}`;

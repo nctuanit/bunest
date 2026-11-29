@@ -59,7 +59,7 @@ Instead of cryptic runtime `undefined` crashes, Bunest validates the entire depe
 
 ## 3. Zero External Runtime Dependencies & Single Binaries
 
-Every `@bunest/*` package has **zero** external runtime dependencies (`ADR-017`). Bunest builds directly on `Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.RedisClient`, `Bun.password`, `Bun.CryptoHasher`, and WebCrypto. Combined with `bunest build --compile` (which automatically injects AOT DI metadata), you can ship an entire DI-powered backend as a single executable binary with instant cold starts.
+Every `@bunest/*` package has **zero** external runtime dependencies (`ADR-017`). Bunest builds directly on `Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.RedisClient`, `Bun.password`, `Bun.CryptoHasher`, and WebCrypto. Combined with `bunest build --compile` (which automatically injects AOT DI metadata), you can ship an entire DI-powered backend as a single executable binary with the Bun runtime included.
 
 ## 4. Native `Promise<T>` & `AsyncGenerator` (No RxJS)
 
@@ -105,9 +105,11 @@ const created = await client.tasks.create({ body: { title: "Ship v1" } });
 expect(created.title).toBe("Ship v1");
 ```
 
-## 8. Bulletproof Bundling & Standalone Executables
+## 8. Bundling and standalone executables
 
 Legacy `emitDecoratorMetadata` often breaks when bundled by esbuild/Bun without plugin configuration. `bunest build` and `bunest build --compile` enable `createBunestPlugin({ aotDiMetadata: true })` out of the box so constructor DI metadata is emitted statically at build time.
+
+See [Deployment](/recipes/deployment) for target selection and checks on the resulting binary.
 
 ## 9. Native Identity & ABAC Authorization (Zero Passport)
 

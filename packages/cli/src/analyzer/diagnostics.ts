@@ -31,6 +31,12 @@ import type {
   StaticModuleNode,
   StaticProviderNode,
 } from "./module-graph";
+import {
+  extractControllerDecoratorAst,
+  extractRequestMethodFromExpr,
+  extractRouteDecoratorAst,
+  extractVersionFromDecorators,
+} from "./http-decorator-ast";
 import type {
   AnalyzedEntity,
   AnalyzedRepository,
@@ -706,46 +712,78 @@ function runCoreDiagnostics(
   const seenRoutes = new Map<string, SourceLocation>();
   const seenRpc = new Map<string, SourceLocation>();
   const seenCqrs = new Map<string, SourceLocation>();
+  const HTTP_DECORATOR_METHOD_MAP: Readonly<Record<string, string>> = {
+    Get: "GET",
+    Post: "POST",
+    Put: "PUT",
+    Patch: "PATCH",
+    Delete: "DELETE",
+    Options: "OPTIONS",
+    Head: "HEAD",
+    All: "ALL",
+    Search: "SEARCH",
+    Propfind: "PROPFIND",
+    Proppatch: "PROPPATCH",
+    Mkcol: "MKCOL",
+    Copy: "COPY",
+    Move: "MOVE",
+    Lock: "LOCK",
+    Unlock: "UNLOCK",
+    QueryMethod: "QUERY",
+    Sse: "GET",
+  };
 
   for (const sf of sourceFiles) {
     for (const cls of sf.getClasses()) {
       const decs = cls.getDecorators();
       const ctrlDec = decs.find((d) => d.getName() === "Controller");
       if (ctrlDec) {
-        const arg0 = ctrlDec.getArguments()[0];
-        const prefix =
-          arg0 && Node.isStringLiteral(arg0) ? arg0.getLiteralValue() : "";
+        const ctrlAst = extractControllerDecoratorAst(ctrlDec);
+        const controllerVersions =
+          extractVersionFromDecorators(decs) ?? ctrlAst.version;
         for (const m of cls.getMethods()) {
-          for (const md of m.getDecorators()) {
+          const methodDecs = m.getDecorators();
+          const methodDecVersions = extractVersionFromDecorators(methodDecs);
+          for (const md of methodDecs) {
             const dn = md.getName();
-            if (
-              dn === "Get" ||
-              dn === "Post" ||
-              dn === "Put" ||
-              dn === "Patch" ||
-              dn === "Delete" ||
-              dn === "All"
-            ) {
-              const pArg = md.getArguments()[0];
-              const sub =
-                pArg && Node.isStringLiteral(pArg) ? pArg.getLiteralValue() : "";
-              const fullPath =
-                "/" +
-                [prefix, sub]
-                  .map((s) => s.replace(/^\/+|\/+$/g, ""))
-                  .filter(Boolean)
-                  .join("/");
-              const key = `${dn.toUpperCase()} ${fullPath}`;
+            const mappedMethod = HTTP_DECORATOR_METHOD_MAP[dn];
+            if (mappedMethod || dn === "RequestMapping") {
+              const routeAst = extractRouteDecoratorAst(md);
+              const httpMethod =
+                mappedMethod ??
+                extractRequestMethodFromExpr(routeAst.methodExpr);
+              const versions =
+                methodDecVersions ?? routeAst.version ?? controllerVersions;
+              const versionSlots: readonly (string | undefined)[] =
+                versions && versions.length > 0 ? versions : [undefined];
               const loc = nodeToLocation(m.getNameNode());
-              if (seenRoutes.has(key)) {
-                diagnostics.push({
-                  code: "BUNEST005",
-                  severity: "error",
-                  message: `Duplicate HTTP route "${key}" (already defined in ${seenRoutes.get(key)!.filePath}:${seenRoutes.get(key)!.line}).`,
-                  location: loc,
-                });
-              } else {
-                seenRoutes.set(key, loc);
+              for (const prefix of ctrlAst.prefixes) {
+                for (const sub of routeAst.paths) {
+                  const fullPath =
+                    "/" +
+                    [prefix, sub]
+                      .map((s) => s.replace(/^\/+|\/+$/g, ""))
+                      .filter(Boolean)
+                      .join("/");
+                  for (const ver of versionSlots) {
+                    const displayKey = ver
+                      ? `${httpMethod} ${fullPath} (v${ver})`
+                      : `${httpMethod} ${fullPath}`;
+                    const dedupKey = ver
+                      ? `v${ver}:${httpMethod} ${fullPath}`
+                      : `${httpMethod} ${fullPath}`;
+                    if (seenRoutes.has(dedupKey)) {
+                      diagnostics.push({
+                        code: "BUNEST005",
+                        severity: "error",
+                        message: `Duplicate HTTP route "${displayKey}" (already defined in ${seenRoutes.get(dedupKey)!.filePath}:${seenRoutes.get(dedupKey)!.line}).`,
+                        location: loc,
+                      });
+                    } else {
+                      seenRoutes.set(dedupKey, loc);
+                    }
+                  }
+                }
               }
             } else if (dn === "MessagePattern" || dn === "EventPattern") {
               const pArg = md.getArguments()[0];
@@ -1725,12 +1763,21 @@ export function runDecoratorDiagnostics(
 
       // 9. BUNEST_DEC009: Non-nullable @CurrentUser() on a @Public(), optional-auth, or unguarded HTTP route
       if (classDecByName.has("Controller")) {
-        const classHasPublic = classDecByName.has("Public");
-        const classHasRequiredAuth = resolvedClassDecs.some(
-          (entry) =>
-            AUTH_PROTECTION_DECORATORS.has(entry.name) &&
-            !isOptionalAuthDecorator(entry),
-        );
+        const rawCtrlDec = cls
+          .getDecorators()
+          .find((d) => d.getName() === "Controller");
+        const ctrlAst = rawCtrlDec
+          ? extractControllerDecoratorAst(rawCtrlDec)
+          : undefined;
+        const classHasPublic =
+          classDecByName.has("Public") || ctrlAst?.isPublic === true;
+        const classHasRequiredAuth =
+          ctrlAst?.hasGuardsOrSecurity === true ||
+          resolvedClassDecs.some(
+            (entry) =>
+              AUTH_PROTECTION_DECORATORS.has(entry.name) &&
+              !isOptionalAuthDecorator(entry),
+          );
         const classHasOptionalAuth =
           !classHasRequiredAuth &&
           resolvedClassDecs.some((entry) => isOptionalAuthDecorator(entry));
@@ -1743,12 +1790,20 @@ export function runDecoratorDiagnostics(
           );
           if (!isHttpRoute) continue;
 
-          const methodHasPublic = methodDecNames.has("Public");
-          const methodHasRequiredAuth = methodDecs.some(
-            (entry) =>
-              AUTH_PROTECTION_DECORATORS.has(entry.name) &&
-              !isOptionalAuthDecorator(entry),
-          );
+          const routeAsts = method
+            .getDecorators()
+            .filter((d) => HTTP_ROUTE_DECORATORS.has(d.getName()))
+            .map((d) => extractRouteDecoratorAst(d));
+          const methodHasPublic =
+            methodDecNames.has("Public") ||
+            routeAsts.some((r) => r.isPublic === true);
+          const methodHasRequiredAuth =
+            routeAsts.some((r) => r.hasGuardsOrSecurity) ||
+            methodDecs.some(
+              (entry) =>
+                AUTH_PROTECTION_DECORATORS.has(entry.name) &&
+                !isOptionalAuthDecorator(entry),
+            );
           const methodHasOptionalAuth =
             !methodHasRequiredAuth &&
             methodDecs.some((entry) => isOptionalAuthDecorator(entry));

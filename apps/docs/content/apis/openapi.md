@@ -38,7 +38,48 @@ await app.listen(3000);
 
 ## Decorating Controllers & DTOs
 
+Use Bunest's unified options on `@Controller(path, options)`, HTTP verb decorators (`@Get`, `@Post`, `@Patch`, `@Delete`, ...), and `@Prop(...)` from `@bunest/validation` to generate full OpenAPI 3.1 specs without stacking `@ApiTags`, `@ApiBearerAuth`, `@ApiOperation`, or `@ApiProperty`—or switch to NestJS-style `@Api*` decorators (both produce identical OpenAPI output, and explicit `@Api*` decorators take precedence when stacked):
+
 @@filename(users.controller.ts)
+@@tab(Minimalist Unified Style)
+
+```ts
+import { Body, Controller, Get, Param, Post } from "@bunest/core";
+import { Prop } from "@bunest/validation";
+
+export class CreateUserDto {
+  @Prop({ email: true, example: "ada@example.com" })
+  email: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  name: string;
+}
+
+@Controller("users", { tag: "users", bearerAuth: true })
+export class UsersController {
+  @Get(":id", {
+    summary: "Get user by ID",
+    responses: {
+      200: { type: CreateUserDto },
+      404: "User not found",
+    },
+  })
+  findOne(@Param("id") id: string) {
+    return { id };
+  }
+
+  @Post({
+    summary: "Create user",
+    responses: { 201: { type: CreateUserDto } },
+  })
+  create(@Body() dto: CreateUserDto) {
+    return dto;
+  }
+}
+```
+
+@@switch
+@@tab(NestJS-Compatible `@Api*` Style)
 
 ```ts
 import { Body, Controller, Get, Param, Post } from "@bunest/core";
@@ -243,13 +284,13 @@ import { Column, Entity, PrimaryGeneratedColumn } from "@bunest/core";
 @Entity({ tableName: "accounts", description: "User account" })
 export class AccountEntity {
   @PrimaryGeneratedColumn()
-  id!: number;
+  id: number;
 
   @Column({ minLength: 3, maxLength: 120, description: "Display name" })
-  name!: string;
+  name: string;
 
   @Column({ select: false })
-  passwordHash!: string; // Automatically excluded from OpenAPI schemas
+  passwordHash: string; // Automatically excluded from OpenAPI schemas
 }
 ```
 

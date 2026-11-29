@@ -59,7 +59,7 @@ Thay vì sập ngầm lúc nhận request vì dependency bị `undefined`, Bunes
 
 ## 3. Không phụ thuộc runtime ngoài & biên dịch một file thực thi
 
-Tất cả 19 gói `@bunest/*` đều có **0 phụ thuộc runtime ngoài** (`ADR-017`), chạy trực tiếp trên `Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.RedisClient`, `Bun.password`, `Bun.CryptoHasher` và WebCrypto. Kết hợp với `bunest build --compile` (tự động chèn AOT DI metadata), bạn có thể đóng gói toàn bộ backend thành một file binary duy nhất có thời gian khởi động tức thì.
+Tất cả 19 gói `@bunest/*` đều có **0 phụ thuộc runtime ngoài** (`ADR-017`), chạy trực tiếp trên `Bun.serve`, `Bun.SQL`, `bun:sqlite`, `Bun.RedisClient`, `Bun.password`, `Bun.CryptoHasher` và WebCrypto. Kết hợp với `bunest build --compile` (tự động chèn AOT DI metadata), bạn có thể đóng gói toàn bộ backend thành một file binary duy nhất kèm Bun runtime.
 
 ## 4. `Promise<T>` & `AsyncGenerator` thuần (Không dùng RxJS)
 
@@ -108,6 +108,8 @@ expect(created.title).toBe("Ship v1");
 ## 8. Đóng gói & biên dịch binary không lo mất DI Metadata
 
 `emitDecoratorMetadata` thường hỏng khi qua bundler nếu thiếu plugin cấu hình. `bunest build` và `bunest build --compile` tự động bật `createBunestPlugin({ aotDiMetadata: true })`, tạo metadata DI tĩnh ngay khi build.
+
+Xem [Triển khai](/recipes/deployment) để chọn đúng môi trường build và kiểm tra binary với cấu hình thật.
 
 ## 9. Xác thực & Phân quyền ABAC gốc (Không cần Passport)
 

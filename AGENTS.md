@@ -18,9 +18,69 @@ For apps built *with* Bunest, `bunest new` scaffolds a separate app-level `AGENT
 3. **No circular runtime imports**, and the cross-package dependency graph must stay a DAG.
 4. **Legacy decorators** (`experimentalDecorators` + `emitDecoratorMetadata`), `verbatimModuleSyntax: true`:
    value-import DI classes/DTOs/entities, `import type` only for interfaces/type aliases.
-5. **No RxJS**: interceptors return `Promise<T>`.
+5. **No `!:` (definite assignment assertion) on class properties**: `"strictPropertyInitialization": false` is enabled
+   across this repository and all scaffolded apps. Never write `id!: number;` or `title!: string;` on entities, DTOs,
+   repositories, GraphQL types, or any other class — always declare properties cleanly as `id: number;`,
+   `title: string;`, `findByCompletedSql: (completed: boolean) => Promise<Todo[]>;`.
+6. **No RxJS**: interceptors return `Promise<T>`.
 
 ## Conventions
+
+- **Minimalist unified `@Controller` & route decorators (`@bunest/core`)**: prefer passing inline options on
+  `@Controller(prefix, options)` and `@Get`/`@Post`/`@Put`/`@Patch`/`@Delete`/`@Sse`/`@RequestMapping` instead of
+  stacking `@ApiTags`, `@ApiOperation`, `@HttpCode`, `@Header`, `@ApiBearerAuth`, `@ApiResponse`, or `@UseGuards`
+  (all NestJS-style stacked decorators remain 100% supported for compatibility and take precedence when explicitly stacked):
+
+  ```ts
+  @Controller("/todos", { tag: "todos" })
+  export class TodosController {
+    @Get({ summary: "List all todos" })
+    list(): Promise<Todo[]> { ... }
+
+    @Get(":id", { summary: "Get a todo by ID", responses: { 404: "Todo not found" } })
+    getOne(@Param("id", ParseIntPipe) id: number): Promise<Todo> { ... }
+
+    @Post({ summary: "Create a new todo" })
+    create(@Body() dto: Todo): Promise<Todo> { ... }
+
+    @Delete(":id", { summary: "Delete a todo", status: HttpStatus.NO_CONTENT })
+    remove(@Param("id", ParseIntPipe) id: number): Promise<void> { ... }
+  }
+  ```
+
+  Supported inline options (bridged to `@bunest/swagger` with zero runtime coupling):
+  - `ControllerOptions`: `path`, `host`, `scope`, `version`, `durable`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `guards`, `pipes`, `interceptors`, `filters`.
+  - `RouteDecoratorOptions`: `path`, `status`, `httpCode`, `headers`, `redirect`, `render`, `version`, `guards`, `pipes`, `interceptors`, `filters`, `summary`, `description`, `operationId`, `deprecated`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `responses`.
+
+- **Single-decorator DTO & entity fields (`@Prop` / `@Column`)**: avoid stacking `@ApiPropertyOptional` +
+  `@IsOptional` + `@IsString` + `@MinLength` when a single decorator covers validation, opt-in transform, and OpenAPI:
+  - DTOs (`@bunest/validation`): use `@Prop({ optional: true, minLength: 2, example: "Ship Bunest" })` (infers primitive type from `design:type`, supports `coerce: true`, and feeds `@bunest/swagger` automatically).
+  - Entities (`@bunest/orm`): use `@Column({ type: "text", minLength: 1, description: "Todo title", example: "..." })` (feeds ORM DDL, validation, and OpenAPI automatically).
+
+- **Canonical `@Query(...)` repository pattern (`@bunest/orm`)**: declare custom SQL queries on `@Repository(...)`
+  abstract classes as decorated property fields (no `!:` assertions, no dummy method bodies):
+
+  ```ts
+  @Span({ kind: "CLIENT" })
+  @Repository(Todo)
+  export abstract class TodoRepository extends CrudRepository<Todo, number> {
+    abstract findAllByCompleted(completed: boolean): Promise<Todo[]>;
+
+    @Query("SELECT * FROM todos WHERE completed = $1")
+    public findByCompletedSql: (completed: boolean) => Promise<Todo[]>;
+
+    @Query("SELECT * FROM todos WHERE id = :id", { mode: "one" })
+    public findOneByIdSql: (params: { id: number }) => Promise<Todo | null>;
+
+    @Query("UPDATE todos SET completed = :completed WHERE id = :id", {
+      mode: "execute",
+    })
+    public markCompletedSql: (params: {
+      id: number;
+      completed: boolean;
+    }) => Promise<number>;
+  }
+  ```
 
 - **NestJS conformance (`tests/nestjs-conformance/`)**: never add `.skip`, never weaken or delete an upstream
   assertion. To un-skip a `// BUNEST_BUG:` test, fix `packages/*/src`, remove the `.skip` and the comment, then run

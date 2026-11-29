@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Header,
   Post,
   Query,
   Sse,
@@ -38,8 +37,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 export class AppController {
   constructor(private readonly notifications: NotificationsService) {}
 
-  @Get()
-  @Header("Content-Type", "text/html; charset=utf-8")
+  @Get({ headers: { "Content-Type": "text/html; charset=utf-8" } })
   index(): string {
     return INDEX_HTML;
   }

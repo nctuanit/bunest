@@ -117,7 +117,7 @@ When migrating from NestJS, you can also simplify imperative service code, `Bune
 
 - **Controller/Method Middleware without `configure(consumer)`:** Decorate controllers or route handlers directly with `@UseMiddleware(SecurityHeadersMiddleware)` (`@bunest/core`). Overridden subclass methods automatically inherit parent enhancers unless opted out with `@InheritMethodEnhancers(false)`.
 - **One-Line Security Wiring:** Replace `JwtModule.register(...)` + `ThrottlerModule.forRoot(...)` + multiple `APP_GUARD` providers with `SecurityModule.forRoot({ jwt, throttler, globalGuards: true, securityHeaders: true })` and composite `@Auth("admin")` / `@Protected({ roles, guards, policies })` (`@bunest/security`).
-- **Declarative Transactions & Spring Data-Style Repositories:** Use `@Transactional()` and `@Repository(Entity) abstract class MyRepo extends CrudRepository<Entity, number>` (with compiled-once derived `findByEmail`, `findAllByRoleAndActiveOrderByIdDesc`, and `this.query()`/`this.execute()` for custom SQL via `OrmModule.forFeature([MyRepo])`) in `@bunest/orm` across all SQL dialects (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`).
+- **Declarative Transactions & Spring Data-Style Repositories:** Use `@Transactional()` and `@Repository(Entity) abstract class MyRepo extends CrudRepository<Entity, number>` (with compiled-once derived `findByEmail`, `findAllByRoleAndActiveOrderByIdDesc`, property-field `@Query(sql, options?)`, and `this.query()`/`this.execute()` for custom SQL via `OrmModule.forFeature([MyRepo])`) in `@bunest/orm` across all SQL dialects (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`).
 - **Cross-Cutting Service Method Aspects (work on `@Injectable()` services across `SINGLETON`, `TRANSIENT`, and `REQUEST` scopes):**
   - `@Cacheable`, `@CacheEvict`, `@CachePut` (`@bunest/cache`)
   - `@Span` / `@Trace`, `@Timed`, `@Counted`, `ObservabilityModule.forRoot()` (`@bunest/observability`)
@@ -200,7 +200,7 @@ res.expectStatus(200);
 
 ## 3. Migration Checklist & Common Pitfalls
 
-- [ ] **Check `tsconfig.json`**: Enable `"experimentalDecorators": true`, `"emitDecoratorMetadata": true`, `"verbatimModuleSyntax": true`, `"types": ["bun"]`.
+- [ ] **Check `tsconfig.json`**: Enable `"experimentalDecorators": true`, `"emitDecoratorMetadata": true`, `"verbatimModuleSyntax": true`, `"strictPropertyInitialization": false`, `"types": ["bun"]`.
 - [ ] **Audit imports under `verbatimModuleSyntax: true` (Most Common Pitfall!)**:
   - **Interfaces & type aliases** MUST use `import type { MyInterface } from "./types"` — Bun's transpiler preserves value imports referenced in decorated signatures, so value-importing an interface causes a runtime `SyntaxError: Export named '...' not found`.
   - **DI services, repositories & DTO classes** MUST use regular value imports (`import { UsersService } from "./users.service"`) — using `import type` on a class erases its runtime constructor from `design:paramtypes` (emitting `Object` instead of the class!).

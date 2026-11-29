@@ -72,3 +72,9 @@ export class ArticlesController {
   }
 }
 ```
+
+## Resource and tenant authorization
+
+The global authorization guard denies handlers that have no permission declaration by default. `@Can.Anyone()` opens the authorization check. Use `@Public()` from `@bunest/security/auth` when the authentication guard should also admit guests. With both global guards enabled, register `AuthenticationModule` before `AuthorizationModule`.
+
+Derive the tenant from the caller's verified identity and membership before querying resources. Apply row-level permissions in the query before pagination or counts. For writes, enforce mutable preconditions in the write itself or in a transaction with appropriate concurrency controls. Apply these conditions to HTTP, jobs, and internal service calls. `@Can()` invokes a handler policy. The application defines and applies data filters at the query boundary. [ORM and adapters](/data/orm-adapters) · [PostgreSQL Row Security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)

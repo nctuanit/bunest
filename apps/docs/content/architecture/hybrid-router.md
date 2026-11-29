@@ -51,3 +51,5 @@ fetch(req, server)
 ```
 
 > tip **Parallel E2E Testing** `@bunest/core/http` supports `app.listen(0)` (ephemeral OS-assigned port) and exposes `app.getUrl()`, making parallel `bun test` suites completely port-conflict-free—or use `@bunest/testing`'s zero-socket `request(app)` / `TestClient` / `app.inject()` (see the [Testing guide](/fundamentals/testing)).
+
+For HTTP method semantics, including `HEAD`, `OPTIONS`, and `405 Method Not Allowed` with `Allow`, see [HTTP Semantics (RFC 9110)](https://www.rfc-editor.org/rfc/rfc9110.html). The table describes how Bunest dispatches those requests.

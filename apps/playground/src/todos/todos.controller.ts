@@ -3,49 +3,41 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   ParseIntPipe,
   Patch,
   Post,
 } from "@bunest/core";
-import { ApiOperation, ApiTags } from "@bunest/swagger";
 import { Todo } from "./todo.entity";
 import { TodosService } from "./todos.service";
 import { UpdateTodoDto } from "./update-todo.dto";
 
-@ApiTags("todos")
-@Controller("/todos")
+@Controller("/todos", { tag: "todos" })
 export class TodosController {
   constructor(private readonly todosService: TodosService) {}
 
-  @ApiOperation({ summary: "List all todos" })
-  @Get()
+  @Get({ summary: "List all todos" })
   list(): Promise<Todo[]> {
     return this.todosService.findAll();
   }
 
-  @ApiOperation({ summary: "Get default todo schema template" })
-  @Get("template")
+  @Get("template", { summary: "Get default todo schema template" })
   getTemplate(): Todo {
     return this.todosService.getTemplate();
   }
 
-  @ApiOperation({ summary: "Get a todo by ID" })
-  @Get(":id")
+  @Get(":id", { summary: "Get a todo by ID" })
   getOne(@Param("id", ParseIntPipe) id: number): Promise<Todo> {
     return this.todosService.findOne(id);
   }
 
-  @ApiOperation({ summary: "Create a new todo" })
-  @Post()
+  @Post({ summary: "Create a new todo" })
   create(@Body() dto: Todo): Promise<Todo> {
     return this.todosService.create(dto);
   }
 
-  @ApiOperation({ summary: "Update a todo" })
-  @Patch(":id")
+  @Patch(":id", { summary: "Update a todo" })
   update(
     @Param("id", ParseIntPipe) id: number,
     @Body() dto: UpdateTodoDto,
@@ -53,9 +45,7 @@ export class TodosController {
     return this.todosService.update(id, dto);
   }
 
-  @ApiOperation({ summary: "Delete a todo" })
-  @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(":id", { summary: "Delete a todo", status: HttpStatus.NO_CONTENT })
   remove(@Param("id", ParseIntPipe) id: number): Promise<void> {
     return this.todosService.remove(id);
   }

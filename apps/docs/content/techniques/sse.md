@@ -66,3 +66,5 @@ source.addEventListener("tick", (event) => {
   console.log("Tick:", payload.seq, payload.timestamp);
 });
 ```
+
+Browsers consume `text/event-stream` using `EventSource`. Event IDs let a reconnecting client send `Last-Event-ID`. To resume delivery, the application needs a source of events it can replay from that ID. [HTML Standard, Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)

@@ -36,6 +36,8 @@ bunx @bunest/cli --help
 | --- | --- | --- |
 | **ESM Bundle (default)** | `bunest build --target bun\|node\|browser --sourcemap none\|linked\|inline\|external --minify` | Bundles `dist/*.js` via `Bun.build({ format: "esm" })`, copies configured `assets`, and optionally emits `.d.ts` declarations |
 | **Standalone Native Binary** | `bunest build --compile --minify --bytecode` | Compiles a single self-contained executable (`dist/main` or `dist/main.exe`) via `bun build --compile` with optional `--bytecode` pre-compilation for faster cold starts |
+
+`--compile` names the executable after the entry point and adds `.exe` on Windows. Use `--outdir` to change the directory. The `--target bun|node|browser` option applies to ESM bundles. The CLI currently uses the build host for the executable target. See [Deployment](/recipes/deployment).
 | **Release Archive (`.tar.gz`)** | `bunest build --archive` (or `bunest deploy --archive`) | Packs the built output directory into a zero-dep `.tar.gz` archive via `Bun.Archive` |
 | **Watch Mode** | `bunest build --watch` | Rebuilds automatically on source changes |
 

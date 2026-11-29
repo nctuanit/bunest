@@ -4,7 +4,7 @@ Controllers are responsible for handling incoming **HTTP requests** and returnin
 
 ## Routing
 
-Apply the `@Controller()` class decorator to define an optional route prefix, and attach HTTP verb decorators (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) to handler methods:
+Apply the `@Controller()` class decorator to define an optional route prefix and metadata, and attach HTTP verb decorators (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) to handler methods. Pass HTTP status codes, headers, enhancers, and OpenAPI metadata inline—no need to stack `@ApiTags`, `@ApiOperation`, or `@HttpCode` (though all NestJS-style stacked decorators remain 100% supported):
 
 @@filename(cats.controller.ts)
 
@@ -14,7 +14,6 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -24,31 +23,30 @@ import {
 import { CreateCatDto } from "./dto/create-cat.dto";
 import { UpdateCatDto } from "./dto/update-cat.dto";
 
-@Controller("cats")
+@Controller("cats", { tag: "cats" })
 export class CatsController {
-  @Get()
+  @Get({ summary: "List all cats" })
   findAll(@Query("breed") breed?: string) {
     return { action: "findAll", breed: breed ?? null };
   }
 
-  @Get(":id")
+  @Get(":id", { summary: "Get a cat by ID", responses: { 404: "Cat not found" } })
   findOne(@Param("id") id: string) {
     return { action: "findOne", id };
   }
 
-  @Post()
+  @Post({ summary: "Create a cat" })
   create(@Body() dto: CreateCatDto) {
     // POST automatically returns 201 Created
     return { created: true, data: dto };
   }
 
-  @Patch(":id")
+  @Patch(":id", { summary: "Update a cat" })
   update(@Param("id") id: string, @Body() dto: UpdateCatDto) {
     return { updated: true, id, data: dto };
   }
 
-  @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(":id", { summary: "Delete a cat", status: HttpStatus.NO_CONTENT })
   remove(@Param("id") id: string) {
     // 204 No Content enforces an empty body per RFC 9110
   }
@@ -56,6 +54,14 @@ export class CatsController {
 ```
 
 > info **Hint** Register every controller in a module's `@Module({ controllers: [CatsController] })` array. Undecorated classes listed in `controllers` fail fast at bootstrap with `InvalidControllerException`.
+
+## Unified Controller & Route Options
+
+Every `@Controller(...)`, HTTP verb decorator (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, WebDAV verbs, `@QueryMethod`), `@Sse(...)`, and `@RequestMapping(...)` supports concise `(options)` and `(path, options)` overloads with zero runtime coupling to `@bunest/swagger`:
+
+- **`ControllerOptions`** (`@Controller(options)` or `@Controller(prefix, options)`): `path`, `host`, `scope`, `version`, `durable`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `guards`, `pipes`, `interceptors`, `filters`.
+- **`RouteDecoratorOptions`** (`@Get(options)` or `@Get(path, options)`): `path`, `status` / `httpCode`, `headers`, `redirect`, `render`, `version`, `guards`, `pipes`, `interceptors`, `filters`, `summary`, `description`, `operationId`, `deprecated`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `responses`.
+- **NestJS compatibility:** Stacked decorators (`@ApiTags`, `@ApiOperation`, `@ApiBearerAuth`, `@ApiResponse`, `@HttpCode`, `@Header`, `@Redirect`, `@Render`, `@Version`, `@UseGuards`, etc.) continue to work identically and take precedence when explicitly stacked on the same controller or method.
 
 ## Multiple Prefixes & Host Constraints
 
@@ -111,36 +117,30 @@ Bunest provides NestJS-compatible legacy parameter decorators indexed by paramet
 
 ## Status Codes, Headers & Redirects
 
-By default, **`POST` returns `201 Created`** and all other HTTP verbs return **`200 OK`**. Override status codes, static headers, or redirects declaratively:
+By default, **`POST` returns `201 Created`** and all other HTTP verbs return **`200 OK`**. Override status codes, static headers, or redirects inline on the route decorator (or with standalone `@HttpCode()`, `@Header()`, and `@Redirect()`):
 
 @@filename(response-meta.controller.ts)
 
 ```ts
-import {
-  Controller,
-  Get,
-  Header,
-  HttpCode,
-  Post,
-  Redirect,
-  Res,
-} from "@bunest/core";
-import type { ResponseContext } from "@bunest/core";
+import { Controller, Get, Post, Res, type ResponseContext } from "@bunest/core";
 
-@Controller("downloads")
+@Controller("downloads", { tag: "downloads" })
 export class DownloadsController {
-  @Post("trigger")
-  @HttpCode(202)
-  @Header("X-Powered-By", "Bunest")
-  @Header("Cache-Control", "no-store")
+  @Post("trigger", {
+    status: 202,
+    headers: {
+      "X-Powered-By": "Bunest",
+      "Cache-Control": "no-store",
+    },
+    summary: "Queue a background download",
+  })
   triggerJob() {
     return { status: "queued" };
   }
 
-  @Get("docs")
-  @Redirect("https://bun.sh/docs", 302)
+  @Get("docs", { redirect: { url: "https://bun.sh/docs", statusCode: 302 } })
   redirectToDocs() {
-    // Return { url, statusCode } dynamically to override decorator args
+    // Return { url, statusCode } dynamically to override decorator options
     return { url: "https://bun.sh/docs/api/http", statusCode: 301 };
   }
 

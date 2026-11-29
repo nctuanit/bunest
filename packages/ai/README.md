@@ -21,7 +21,7 @@ bun add @bunest/ai
 ## Quick Start
 
 ```ts
-import { Injectable, Module } from "@bunest/common";
+import { Injectable, Module } from "@bunest/core";
 import { AiModule, AiService } from "@bunest/ai";
 
 @Module({

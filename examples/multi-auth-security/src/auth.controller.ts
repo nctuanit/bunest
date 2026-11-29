@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Post,
   UnauthorizedException,
 } from "@bunest/core";
@@ -32,8 +31,7 @@ export class AuthController {
   ) {}
 
   @Public()
-  @Post("login")
-  @HttpCode(200)
+  @Post("login", { status: 200 })
   async login(
     @Body() body: { email: string; password: string; totpCode?: string },
   ) {
@@ -65,8 +63,7 @@ export class AuthController {
   }
 
   @Public()
-  @Post("refresh")
-  @HttpCode(200)
+  @Post("refresh", { status: 200 })
   async refresh(@Body() body: { refreshToken: string }) {
     try {
       return await this.tokens.refresh(body.refreshToken);
@@ -102,8 +99,7 @@ export class AuthController {
   }
 
   @Can.Anyone()
-  @Post("mfa/confirm")
-  @HttpCode(200)
+  @Post("mfa/confirm", { status: 200 })
   async confirmMfa(
     @CurrentUser() user: AppUser,
     @Body() body: { code: string },

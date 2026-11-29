@@ -92,10 +92,10 @@ DecoratorRegistry.markInternal(OrmTransactionalAspect);
  */
 export function Transactional(
   options: OrmTransactionalOptions = {},
-): ClassDecorator & MethodDecorator {
+): ClassDecorator & MethodDecorator & PropertyDecorator {
   const dsName = options.dataSource ?? DEFAULT_ORM_DATA_SOURCE;
   return createMethodAspectDecorator<OrmTransactionalOptions>(
     getOrmTransactionalAspectToken(dsName),
     options,
-  );
+  ) as ClassDecorator & MethodDecorator & PropertyDecorator;
 }

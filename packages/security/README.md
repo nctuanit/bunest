@@ -20,7 +20,7 @@ bun add @bunest/security
 ## Quick Start
 
 ```ts
-import { Controller, Get, Module, UseGuards } from "@bunest/common";
+import { Controller, Get, Module, UseGuards } from "@bunest/core";
 import {
   CurrentUser,
   JwtAuthGuard,

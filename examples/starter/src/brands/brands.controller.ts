@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -24,8 +23,7 @@ export class BrandsController {
     return this.brandsService.findOne(id);
   }
 
-  @Post()
-  @HttpCode(201)
+  @Post({ status: 201 })
   create(@Body() dto: CreateBrandDto) {
     return this.brandsService.create(dto);
   }

@@ -13,15 +13,13 @@ Core dependency injection container, module graph, lifecycle manager, AOP aspect
 ## Installation
 
 ```bash
-bun add @bunest/core @bunest/common reflect-metadata
+bun add @bunest/core
 ```
 
 ## Quick Start
 
 ```ts
-import "reflect-metadata";
-import { Controller, Get, Module } from "@bunest/common";
-import { BunestFactory } from "@bunest/core";
+import { BunestFactory, Controller, Get, Module } from "@bunest/core";
 
 @Controller("hello")
 class HelloController {
@@ -47,7 +45,7 @@ await app.listen(3000);
 - **Discovery & Inspection**: `DiscoveryModule`, `DiscoveryService`, `MetadataScanner`, `GraphInspector`, `SerializedGraph`, `PartialGraphHost`, `InitializeOnPreviewAllowlist`, `repl`, `createReplContext`
 - **CLS & AOP**: `ClsModule`, `ClsService`, `ClsMiddleware`, `ClsInterceptor`, `@WithCls()`, `WithClsAspect`, `CLS_ID`, `CLS_MODULE_OPTIONS`, `weaveInstanceMethodAspects`, `weaveProxyMethodAspects`
 - **Core Exceptions**: `CoreBootstrapException`, `CircularDependencyException`, `UnknownDependencyException`, `AmbiguousProviderException`, `DuplicateProviderException`, `InvalidModuleException`, `InvalidExportException`, `ScopeLeakException`
-- **Re-exports**: Full `@bunest/common` surface, public `@bunest/http` APIs (`AbstractHttpAdapter`, `BunHttpAdapter`, `ServeStaticModule`, etc.), and `SchemaValidationPipe` from `@bunest/validation`
+- **Subpath exports**: `@bunest/core/common` for shared framework APIs and `@bunest/core/http` for HTTP APIs such as `BunHttpAdapter` and `ServeStaticModule`. Import `SchemaValidationPipe` from `@bunest/validation`.
 
 ## Documentation
 

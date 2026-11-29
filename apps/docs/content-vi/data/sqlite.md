@@ -36,7 +36,7 @@ export class AppModule {}
 
 ## Repository khai báo kiểu Spring Data
 
-Kế thừa `CrudRepository<TEntity, TKey>` và gắn decorator `@Repository()` lên abstract class. Tên các hàm tìm kiếm suy diễn được **biên dịch một lần khi khởi động** thành các truy vấn SQL có tham số hóa — không phân tích cú pháp SQL lúc chạy và bảo vệ chặt chẽ khỏi SQL injection:
+Kế thừa `CrudRepository<TEntity, TKey>` và gắn decorator `@Repository()` lên abstract class. Tên các hàm tìm kiếm suy diễn và các trường **`@Query(sql, options?)`** được **biên dịch một lần khi khởi động** thành các truy vấn SQL tham số hóa — không phân tích cú pháp SQL lúc chạy, không cần `!:` và bảo vệ chặt chẽ khỏi SQL injection:
 
 @@filename(user.repository.ts)
 
@@ -45,8 +45,9 @@ import {
   Column,
   CrudRepository,
   Entity,
-  Repository,
   PrimaryGeneratedColumn,
+  Query,
+  Repository,
 } from "@bunest/orm";
 
 @Entity("users")
@@ -75,10 +76,17 @@ export abstract class UserRepository extends CrudRepository<User, number> {
   abstract existsByEmail(email: string): Promise<boolean>;
   abstract countByRole(role: string): Promise<number>;
 
-  async deactivateByEmail(email: string): Promise<number> {
-    const result = await this.execute("UPDATE users SET active = 0 WHERE email = :email", { email });
-    return result.affectedRows;
-  }
+  // Truy vấn SQL tham số hóa tùy chỉnh biên dịch một lần lúc khởi động:
+  @Query("SELECT * FROM users WHERE role = $1")
+  public findByRoleSql: (role: string) => Promise<User[]>;
+
+  @Query("SELECT * FROM users WHERE email = :email", { mode: "one" })
+  public findOneByEmailSql: (params: { email: string }) => Promise<User | null>;
+
+  @Query("UPDATE users SET active = 0 WHERE email = :email", {
+    mode: "execute",
+  })
+  public deactivateByEmail: (params: { email: string }) => Promise<number>;
 }
 ```
 

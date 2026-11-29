@@ -76,6 +76,9 @@ export const ORM_REPOSITORY_METADATA = Symbol.for(
   "bunest:orm:declarative_repository",
 );
 export const ORM_QUERY_METADATA = Symbol.for("bunest:orm:declarative_query");
+const ORM_QUERY_DECLARATIONS_METADATA = Symbol.for(
+  "bunest:orm:declarative_query_declarations",
+);
 export const ORM_MODIFYING_METADATA = Symbol.for(
   "bunest:orm:declarative_modifying",
 );
@@ -116,14 +119,26 @@ export type OrmQueryReturnMode =
   | "scalar"
   | "count"
   | "exists"
+  | "execute"
   | "changes"
   | "runResult"
   | "void";
 
 export interface OrmQueryOptions {
   /**
-   * Explicitly controls how the query result is shaped.
-   * Defaults to `"auto"` (inferred from `@Modifying()` and method naming convention).
+   * Explicitly controls how the query result is shaped:
+   * - `"auto"` (default): inferred from the SQL statement & member name
+   *   (`INSERT`/`UPDATE`/`DELETE` without `RETURNING` -> `"execute"`, `count*` -> `"count"`,
+   *   `exists*` -> `"exists"`, `findOne*`/`findFirst*`/`getOne*`/`fetchOne*`/`selectOne*` -> `"one"`,
+   *   otherwise `"many"`).
+   * - `"many"`: returns all rows (`T[]`).
+   * - `"one"`: returns the first row or `null` (`T | null`).
+   * - `"scalar"`: returns the first column of the first row or `null`.
+   * - `"count"`: returns `Number(firstColumn ?? 0)`.
+   * - `"exists"`: returns `boolean`.
+   * - `"execute"` / `"changes"`: executes a write statement and returns `affectedRows` (`number`).
+   * - `"runResult"`: executes a write statement and returns normalized `OrmQueryResult` (with `.changes` alias).
+   * - `"void"`: executes a write statement and returns `undefined`.
    */
   readonly mode?: OrmQueryReturnMode;
 
@@ -247,7 +262,7 @@ export interface CompiledOrmRepositoryFactory<TRepo extends object = object> {
  * Spring Data-style abstract base CRUD repository for `@bunest/orm`.
  *
  * Subclass this as an `abstract class`, decorate with `@Repository(Entity)`,
- * declare derived finder methods or `@Query(...)` / `@Modifying()` methods, and register via
+ * declare derived finder methods or `@Query(...)` properties/methods, and register via
  * `OrmModule.forFeature([MyRepository])` or `autoRegisterRepositories: true`.
  */
 export abstract class CrudRepository<
@@ -595,6 +610,104 @@ export function Repository<TEntity = any, TKey = number>(
   };
 }
 
+const VALID_ORM_QUERY_MODES: ReadonlySet<OrmQueryReturnMode> = new Set([
+  "auto",
+  "many",
+  "one",
+  "scalar",
+  "count",
+  "exists",
+  "execute",
+  "changes",
+  "runResult",
+  "void",
+]);
+
+/**
+ * Declares a compiled-once, multi-dialect raw SQL query on an `@Repository(...)`
+ * abstract class property (canonical form, no method body required) or method.
+ *
+ * Supports positional (`$1`, `$2`, `?`) and named (`:id`, `:completed`) parameters
+ * while preserving quoted string literals, comments, and PostgreSQL `::type` casts.
+ *
+ * ```ts
+ * @Repository(Todo)
+ * export abstract class TodoRepository extends CrudRepository<Todo, number> {
+ *   @Query("SELECT * FROM todos WHERE completed = $1")
+ *   public findByCompletedSql: (completed: boolean) => Promise<Todo[]>;
+ *
+ *   @Query("SELECT * FROM todos WHERE id = :id", { mode: "one" })
+ *   public findOneByIdSql: (params: { id: number }) => Promise<Todo | null>;
+ *
+ *   @Query("UPDATE todos SET completed = :completed WHERE id = :id", {
+ *     mode: "execute",
+ *   })
+ *   public markCompletedSql: (params: {
+ *     id: number;
+ *     completed: boolean;
+ *   }) => Promise<number>;
+ * }
+ * ```
+ */
+export function Query(
+  sql: string,
+  options?: OrmQueryOptions,
+): PropertyDecorator & MethodDecorator {
+  if (typeof sql !== "string" || sql.trim().length === 0) {
+    throw new Error(
+      '@Query() requires a non-empty SQL string (e.g. @Query("SELECT * FROM todos WHERE id = :id", { mode: "one" })).',
+    );
+  }
+  if (
+    options?.mode !== undefined &&
+    !VALID_ORM_QUERY_MODES.has(options.mode)
+  ) {
+    throw new Error(
+      `@Query() received invalid mode "${String(options.mode)}". Valid modes: ${[...VALID_ORM_QUERY_MODES].join(", ")}.`,
+    );
+  }
+
+  const normalizedSql = sql.trim();
+  const metadata: OrmQueryMetadata =
+    options !== undefined
+      ? { sql: normalizedSql, options: { ...options } }
+      : { sql: normalizedSql };
+
+  return ((
+    target: object,
+    propertyKey: string | symbol,
+    _descriptor?: PropertyDescriptor,
+  ): void => {
+    if (typeof target === "function") {
+      throw new Error(
+        `@Query() cannot decorate static member "${String(propertyKey)}" on "${target.name || "class"}". Declare it as an instance property or method on a @Repository(...) class instead.`,
+      );
+    }
+    if (typeof propertyKey !== "string") {
+      throw new Error(
+        `@Query() requires a string property or method name, received symbol "${String(propertyKey)}".`,
+      );
+    }
+
+    MetadataRegistry.define(ORM_QUERY_METADATA, metadata, target, propertyKey);
+
+    // Copy-on-write own declaration registry on the prototype so property-field
+    // declarations without initializers (which have no own key on the prototype)
+    // are reliably discovered across inheritance chains by compileOrmRepository().
+    const existing = MetadataRegistry.getOwn<
+      Readonly<Record<string, OrmQueryMetadata>>
+    >(ORM_QUERY_DECLARATIONS_METADATA, target);
+    MetadataRegistry.define(
+      ORM_QUERY_DECLARATIONS_METADATA,
+      {
+        ...(existing ?? {}),
+        [propertyKey]: metadata,
+      },
+      target,
+    );
+  }) as PropertyDecorator & MethodDecorator;
+}
+
 // ============================================================================
 // Inspection Helpers
 // ============================================================================
@@ -606,6 +719,65 @@ export function getOrmRepositoryMetadata(
     ORM_REPOSITORY_METADATA,
     target,
   );
+}
+
+export function getOrmQueryMetadata(
+  target: Function | object,
+  propertyKey: string | symbol,
+): OrmQueryMetadata | undefined {
+  const proto =
+    typeof target === "function"
+      ? (target.prototype as object | undefined)
+      : target;
+  if (!proto) {
+    return undefined;
+  }
+  return MetadataRegistry.get<OrmQueryMetadata>(
+    ORM_QUERY_METADATA,
+    proto,
+    propertyKey,
+  );
+}
+
+export function getOrmQueriesMetadata(
+  target: Function,
+): Readonly<Record<string, OrmQueryMetadata>> {
+  const result: Record<string, OrmQueryMetadata> = {};
+  const protoChain: object[] = [];
+  let cursor: object | null = (target.prototype as object | null) ?? null;
+  while (
+    cursor &&
+    cursor !== Object.prototype &&
+    cursor !== CrudRepository.prototype
+  ) {
+    protoChain.unshift(cursor);
+    cursor = Object.getPrototypeOf(cursor) as object | null;
+  }
+
+  for (let i = 0; i < protoChain.length; i++) {
+    const proto = protoChain[i]!;
+    const ownMap = MetadataRegistry.getOwn<
+      Readonly<Record<string, OrmQueryMetadata>>
+    >(ORM_QUERY_DECLARATIONS_METADATA, proto);
+    if (ownMap) {
+      for (const [name, meta] of Object.entries(ownMap)) {
+        result[name] = meta;
+      }
+    }
+    for (const key of Object.getOwnPropertyNames(proto)) {
+      if (key === "constructor") continue;
+      const direct = MetadataRegistry.getOwn<OrmQueryMetadata>(
+        ORM_QUERY_METADATA,
+        proto,
+        key,
+      );
+      if (direct) {
+        result[key] = direct;
+      }
+    }
+  }
+
+  return result;
 }
 
 export function isDeclarativeOrmRepository(
@@ -761,6 +933,26 @@ function compileDialectSql(
       out += formatPlaceholder(++outParamCounter, dialect);
       i++;
       continue;
+    }
+
+    // PostgreSQL dollar-quoted string literal $$...$$ or $tag$...$tag$
+    if (ch === "$") {
+      let tagEnd = i + 1;
+      if (tagEnd < len && /[A-Za-z_]/.test(rawSql[tagEnd]!)) {
+        tagEnd++;
+        while (tagEnd < len && /[A-Za-z0-9_]/.test(rawSql[tagEnd]!)) {
+          tagEnd++;
+        }
+      }
+      if (tagEnd < len && rawSql[tagEnd] === "$") {
+        const delim = rawSql.slice(i, tagEnd + 1);
+        const closeIdx = rawSql.indexOf(delim, tagEnd + 1);
+        if (closeIdx !== -1) {
+          out += rawSql.slice(i, closeIdx + delim.length);
+          i = closeIdx + delim.length;
+          continue;
+        }
+      }
     }
 
     // Numbered positional placeholder $1, $2, ...
@@ -1751,6 +1943,104 @@ function buildDerivedSqlAndParams(
   return { sql, params };
 }
 
+function extractLeadingSqlKeyword(sql: string): string {
+  let i = 0;
+  const len = sql.length;
+  while (i < len) {
+    const ch = sql[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "-" && i + 1 < len && sql[i + 1] === "-") {
+      i += 2;
+      while (i < len && sql[i] !== "\n") {
+        i++;
+      }
+      continue;
+    }
+    if (ch === "/" && i + 1 < len && sql[i + 1] === "*") {
+      i += 2;
+      while (i < len) {
+        if (sql[i] === "*" && i + 1 < len && sql[i + 1] === "/") {
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    break;
+  }
+  const start = i;
+  while (i < len && /[A-Za-z_]/.test(sql[i]!)) {
+    i++;
+  }
+  return sql.slice(start, i).toUpperCase();
+}
+
+function stripSqlLiteralsAndComments(sql: string): string {
+  let out = "";
+  let i = 0;
+  const len = sql.length;
+
+  while (i < len) {
+    const ch = sql[i]!;
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const quote = ch;
+      out += " ";
+      i++;
+      while (i < len) {
+        if (sql[i] === quote) {
+          if (i + 1 < len && sql[i + 1] === quote) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "-" && i + 1 < len && sql[i + 1] === "-") {
+      out += " ";
+      i += 2;
+      while (i < len && sql[i] !== "\n") {
+        i++;
+      }
+      continue;
+    }
+    if (ch === "/" && i + 1 < len && sql[i + 1] === "*") {
+      out += " ";
+      i += 2;
+      while (i < len) {
+        if (sql[i] === "*" && i + 1 < len && sql[i + 1] === "/") {
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+const WRITE_ONLY_SQL_COMMANDS = new Set<string>([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "REPLACE",
+  "MERGE",
+  "CREATE",
+  "ALTER",
+  "DROP",
+  "TRUNCATE",
+]);
+
 function inferQueryMode(
   methodName: string,
   sql: string,
@@ -1770,14 +2060,13 @@ function inferQueryMode(
     return modifyingOptions.returnType ?? "changes";
   }
 
-  const trimmed = sql.trimStart();
-  const cmd = trimmed.split(/\s+/, 1)[0]?.toUpperCase() ?? "";
-  const hasReturning = /\b(?:RETURNING|OUTPUT|THEN\s+RETURN)\b/i.test(sql);
-  if (
-    (cmd === "INSERT" || cmd === "UPDATE" || cmd === "DELETE") &&
-    !hasReturning
-  ) {
-    return "changes";
+  const cmd = extractLeadingSqlKeyword(sql);
+  const strippedSql = stripSqlLiteralsAndComments(sql);
+  const hasReturning = /\b(?:RETURNING|OUTPUT|THEN\s+RETURN)\b/i.test(
+    strippedSql,
+  );
+  if (WRITE_ONLY_SQL_COMMANDS.has(cmd) && !hasReturning) {
+    return "execute";
   }
 
   if (/^count/i.test(methodName)) {
@@ -1793,11 +2082,7 @@ function inferQueryMode(
   ) {
     return "many";
   }
-  if (
-    /^(?:findOne|findFirst|findBy|getOne|getBy|fetchOne|selectOne)/i.test(
-      methodName,
-    )
-  ) {
+  if (/^(?:findOne|findFirst|getOne|fetchOne|selectOne)/i.test(methodName)) {
     return "one";
   }
   return "many";
@@ -2036,6 +2321,26 @@ function compileAndBindRawSql(
   return { sql: compiled.sql, params: resolved };
 }
 
+function isNamedParamObject(value: unknown): value is Record<string, unknown> {
+  if (isPlainObject(value)) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if (
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    value instanceof Set ||
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function compileCustomQueryMethod(
   decl: RawQueryDeclaration,
   dialect: OrmDialect,
@@ -2094,7 +2399,7 @@ function compileCustomQueryMethod(
     } else {
       const bindings = compiled.bindings;
       extractParams = (args) => {
-        if (args.length === 1 && isPlainObject(args[0])) {
+        if (args.length === 1 && isNamedParamObject(args[0])) {
           const record = args[0];
           return bindings.map((b) => {
             if (b.kind === "named") {
@@ -2110,14 +2415,18 @@ function compileCustomQueryMethod(
             return val === undefined ? null : val;
           });
         }
-        const names = bindings
-          .filter(
-            (b): b is { readonly kind: "named"; readonly name: string } =>
-              b.kind === "named",
-          )
-          .map((b) => `:${b.name}`);
+        const uniqueNames = [
+          ...new Set(
+            bindings
+              .filter(
+                (b): b is { readonly kind: "named"; readonly name: string } =>
+                  b.kind === "named",
+              )
+              .map((b) => b.name),
+          ),
+        ];
         throw new Error(
-          `@Query on ${repoName}.${methodName}() uses named placeholders (${names.join(", ")}) without @SqlParam(...) decorators. Add @SqlParam(...) or pass a parameter object.`,
+          `@Query on ${repoName}.${methodName}() uses named placeholders (${uniqueNames.map((n) => `:${n}`).join(", ")}) and requires a parameter object (e.g. { ${uniqueNames.map((n) => `${n}: ...`).join(", ")} }).`,
         );
       };
     }
@@ -2136,6 +2445,7 @@ function compileCustomQueryMethod(
     const params = extractParams(args);
     const driver = host.driver;
     switch (mode) {
+      case "execute":
       case "changes": {
         const res = await driver.execute(compiled.sql, params);
         return res.affectedRows;
@@ -2210,8 +2520,8 @@ const RESERVED_NON_DERIVED_KEYS = new Set<PropertyKey>([
 /**
  * Compiles an `@Repository(...)` abstract class ONCE into a multi-dialect
  * repository factory with precompiled CRUD (`findById`, `findByIdOrFail`, `findAll`,
- * `save`, `saveMany`, `deleteById`, `count`, `existsById`), `@Query` / `@Modifying` /
- * `@SqlParam`, and cached derived query executors across ALL ORM dialects.
+ * `save`, `saveMany`, `deleteById`, `count`, `existsById`), `@Query(...)`
+ * executors, and cached derived query executors across ALL ORM dialects.
  */
 export function compileOrmRepository<TRepo extends object>(
   RepoClass: Abstract<TRepo>,
@@ -2227,7 +2537,7 @@ export function compileOrmRepository<TRepo extends object>(
   const hydrateRow = createRowHydrator(meta, colMaps);
   const serializeEntity = createEntitySerializer(meta, colMaps);
 
-  // Collect prototype chain and raw @Query declarations ONCE
+  // Collect prototype chain and raw @Query declarations ONCE (base -> derived)
   const protoChain: object[] = [];
   let cursor: object | null = (RepoClass.prototype as object | null) ?? null;
   while (
@@ -2242,6 +2552,53 @@ export function compileOrmRepository<TRepo extends object>(
   const rawQueryDeclarations = new Map<string, RawQueryDeclaration>();
   const methodProjections = new Map<string, readonly string[]>();
   const methodIgnoreScopes = new Map<string, IgnoreScopeSpec>();
+
+  for (let i = 0; i < protoChain.length; i++) {
+    const proto = protoChain[i]!;
+    const declaredQueries = MetadataRegistry.getOwn<
+      Readonly<Record<string, OrmQueryMetadata>>
+    >(ORM_QUERY_DECLARATIONS_METADATA, proto);
+
+    const candidateNames = new Set<string>();
+    if (declaredQueries) {
+      for (const name of Object.keys(declaredQueries)) {
+        candidateNames.add(name);
+      }
+    }
+    for (const key of Object.getOwnPropertyNames(proto)) {
+      if (key !== "constructor") {
+        candidateNames.add(key);
+      }
+    }
+
+    for (const memberName of candidateNames) {
+      const queryMeta =
+        declaredQueries?.[memberName] ??
+        MetadataRegistry.getOwn<OrmQueryMetadata>(
+          ORM_QUERY_METADATA,
+          proto,
+          memberName,
+        );
+      if (queryMeta) {
+        const modifyingMeta = MetadataRegistry.getOwn<OrmModifyingOptions>(
+          ORM_MODIFYING_METADATA,
+          proto,
+          memberName,
+        );
+        const paramMap = MetadataRegistry.getOwn<OrmParamMetadataMap>(
+          ORM_PARAM_METADATA,
+          proto,
+          memberName,
+        );
+        rawQueryDeclarations.set(memberName, {
+          methodName: memberName,
+          queryMeta,
+          ...(modifyingMeta !== undefined ? { modifyingMeta } : {}),
+          ...(paramMap !== undefined ? { paramMap } : {}),
+        });
+      }
+    }
+  }
 
   const repoScopes = getRepositoryScopes(RepoClass);
   const softDeleteConfig = getSoftDeleteConfig(RepoClass);
@@ -3383,7 +3740,12 @@ export function compileOrmRepository<TRepo extends object>(
         if (protoMethod) {
           MetadataRegistry.copyMetadata(protoMethod, fn);
         }
-        target[name] = fn;
+        Object.defineProperty(target, name, {
+          value: fn,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       };
 
       // Bind base CRUD methods (unless genuinely overridden by @Query or concrete subclass method)
@@ -3480,7 +3842,7 @@ export function compileOrmRepository<TRepo extends object>(
         bindFragmentMethods(fragMethods);
       }
 
-      // Bind compiled @Query / @Modifying methods directly onto instance (preserving AOP metadata)
+      // Bind compiled @Query executors directly onto instance (preserving AOP & query metadata)
       for (const [name, executor] of bundle.queryMethods.entries()) {
         const ignoreSpec = methodIgnoreScopes.get(name);
         const fn = ignoreSpec
@@ -3489,6 +3851,10 @@ export function compileOrmRepository<TRepo extends object>(
                 executor(host, args, getCompiledMeta()),
               )
           : (...args: unknown[]) => executor(host, args, getCompiledMeta());
+        const queryDecl = rawQueryDeclarations.get(name);
+        if (queryDecl) {
+          MetadataRegistry.define(ORM_QUERY_METADATA, queryDecl.queryMeta, fn);
+        }
         bindWithMetadata(name, fn, findProtoMethod(name));
       }
 

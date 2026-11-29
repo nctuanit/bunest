@@ -51,3 +51,5 @@ fetch(req, server)
 ```
 
 > tip **Kiểm thử E2E song song** `@bunest/core/http` hỗ trợ `app.listen(0)` (cổng tạm do hệ điều hành cấp phát) và cung cấp `app.getUrl()`, giúp các bộ test `bun test` chạy song song hoàn toàn không xung đột cổng—hoặc sử dụng `request(app)` / `TestClient` / `app.inject()` không cần mở socket của `@bunest/testing` (xem [hướng dẫn Kiểm thử](/fundamentals/testing)).
+
+Xem [HTTP Semantics (RFC 9110)](https://www.rfc-editor.org/rfc/rfc9110.html) để tra ngữ nghĩa của `HEAD`, `OPTIONS` và `405 Method Not Allowed` với header `Allow`. Bảng trên mô tả cách Bunest điều phối các request này.

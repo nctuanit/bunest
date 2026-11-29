@@ -49,12 +49,12 @@ Import từ `@bunest/core`.
 
 | Decorator | Vị trí | Công dụng |
 | --- | --- | --- |
-| `@Controller(prefix \| options)` | Class | Đăng ký HTTP controller với prefix, `host`, và `version`. |
-| `@RequestMapping(metadata)` | Method | Decorator cấp thấp nhận `{ path, method }`. |
-| `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All` | Method | 8 decorator cho các phương thức HTTP chuẩn. |
-| `@QueryMethod(path?)` | Method | Decorator cho phương thức HTTP `QUERY` (truy vấn an toàn, idempotent có request body). |
-| `@Propfind`, `@Proppatch`, `@Mkcol`, `@Copy`, `@Move`, `@Lock`, `@Unlock`, `@Search` | Method | 8 decorator cho các phương thức WebDAV. |
-| `@Sse(path?)` | Method | Khai báo endpoint Server-Sent Events (streaming). |
+| `@Controller(prefix? \| options, options?)` | Class | Đăng ký HTTP controller với prefix, `host`, `scope`, `version`, `durable`, enhancer (`guards`/`pipes`/`interceptors`/`filters`) và tùy chọn OpenAPI (`tag`/`tags`, `bearerAuth`, `security`, `apiExclude`). |
+| `@RequestMapping(path? \| metadata, metadata?)` | Method | Decorator cấp thấp nhận path và/hoặc `RequestMappingMetadata` đầy đủ (`method`, `status`, `headers`, `summary`, `responses`, enhancer, v.v.). |
+| `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All` | Method | 8 decorator HTTP chuẩn; tất cả đều hỗ trợ `(path?)`, `(options)` hoặc `(path, options)` (`RouteDecoratorOptions`: `status`/`httpCode`, `headers`, `redirect`, `render`, `version`, enhancer, `summary`/`description`/`tags`/`bearerAuth`/`responses`). |
+| `@QueryMethod(path? \| options, options?)` | Method | Decorator cho phương thức HTTP `QUERY` (truy vấn an toàn, idempotent có request body); hỗ trợ `RouteDecoratorOptions`. |
+| `@Propfind`, `@Proppatch`, `@Mkcol`, `@Copy`, `@Move`, `@Lock`, `@Unlock`, `@Search` | Method | 8 decorator cho các phương thức WebDAV; tất cả đều hỗ trợ `RouteDecoratorOptions`. |
+| `@Sse(path? \| options, options?)` | Method | Khai báo endpoint Server-Sent Events (streaming); hỗ trợ `SseRouteOptions` (`path`, `headers`, `version`, enhancer, tùy chọn OpenAPI và tùy chọn SSE). |
 | `@Version(version)` | Method / Class | Gắn phiên bản API cho route hoặc controller (`"1"`, `VERSION_NEUTRAL`). |
 | `@HttpCode(status)` | Method | Ghi đè mã trạng thái HTTP trả về mặc định. |
 | `@Header(name, value)` | Method | Thiết lập response header tĩnh cho handler. |
@@ -92,9 +92,7 @@ import {
   Body,
   Controller,
   Get,
-  Header,
   Headers,
-  HttpCode,
   Ip,
   Param,
   ParseIntPipe,
@@ -102,14 +100,15 @@ import {
   Query,
   Sse,
   SseSignal,
-  Version,
 } from "@bunest/core";
 
-@Controller("articles")
+@Controller("articles", { tag: "articles" })
 export class ArticlesController {
-  @Get(":id")
-  @Version("1")
-  @Header("Cache-Control", "public, max-age=60")
+  @Get(":id", {
+    version: "1",
+    headers: { "Cache-Control": "public, max-age=60" },
+    summary: "Lấy bài viết theo ID",
+  })
   findOne(
     @Param("id", ParseIntPipe) id: number,
     @Query("expand") expand?: string,
@@ -119,13 +118,12 @@ export class ArticlesController {
     return { id, expand, lang, ip };
   }
 
-  @Post()
-  @HttpCode(201)
+  @Post({ status: 201, summary: "Tạo bài viết mới" })
   create(@Body() dto: { title: string }) {
     return { created: dto.title };
   }
 
-  @Sse("stream")
+  @Sse("stream", { summary: "Phát luồng mốc thời gian" })
   async *stream(@SseSignal() signal: AbortSignal) {
     while (!signal.aborted) {
       yield { data: { ts: Date.now() } };
@@ -199,7 +197,7 @@ export class ChatGateway {
 
 ## `@bunest/validation` (119 decorators)
 
-> info `@SerializeOptions` và `@UseStandardSchema` cũng được export từ `@bunest/validation` (đã tính trong nhóm `@bunest/core` ở trên).
+> info `@SerializeOptions` và `@UseStandardSchema` cũng được export từ `@bunest/validation` (đã tính trong nhóm `@bunest/core` ở trên). Để khai báo DTO gọn nhẹ chỉ với 1 decorator duy nhất gộp cả validation, ép kiểu chủ động (`coerce: true`) và metadata OpenAPI, hãy dùng **`@Prop(options?)`** từ `@bunest/validation`.
 
 ### 1. Validators (`@bunest/validation/validator` — 112 decorators)
 
@@ -267,7 +265,7 @@ export class CreateUserDto {
 
 ## `@bunest/swagger` (79 decorators)
 
-Import từ `@bunest/swagger`.
+Import từ `@bunest/swagger`. Các metadata OpenAPI phổ biến (`tag`/`tags`, `summary`, `description`, `bearerAuth`, `security`, `responses`, `apiExclude`) cũng có thể khai báo trực tiếp ngay trong `@Controller(...)` và các route decorator của `@bunest/core` mà không cần import `@bunest/swagger`, trong khi toàn bộ decorator `@Api*` vẫn được hỗ trợ 100% cho tương thích NestJS và các schema nâng cao.
 
 ### OpenAPI cốt lõi (29)
 
@@ -330,7 +328,7 @@ Import từ `@bunest/orm`.
 | **Embeddables** | `@Embeddable`, `@Embedded` | Ánh xạ value object. |
 | **Quan hệ (Relations)** | `@OneToOne`, `@OneToMany`, `@ManyToOne`, `@ManyToMany`, `@JoinColumn`, `@JoinTable` | Ánh xạ quan hệ giữa các entity. |
 | **Lifecycle Hooks** (7) | `@BeforeInsert`, `@AfterInsert`, `@BeforeUpdate`, `@AfterUpdate`, `@BeforeRemove`, `@AfterRemove`, `@AfterLoad` | Chạy logic tự động trước/sau các thao tác ghi hoặc tải bản ghi. |
-| **Declarative Repositories** | `@Repository`, `@RepositoryScope` | Khai báo repository và phạm vi truy vấn. |
+| **Declarative Repositories** | `@Repository`, `@Query`, `@RepositoryScope` | Khai báo repository biên dịch một lần, trường truy vấn SQL tham số hóa tùy chỉnh và phạm vi truy vấn. |
 | **Multi-Tenancy & Scopes** | `@TenantScoped` | Giới hạn thao tác repository theo tenant. |
 | **Transactions & DI** (5) | `@Transactional`, `@InjectRepository`, `@InjectDataSource`, `@InjectEntityManager`, `@InjectOrmMigrations` | Quản lý giao dịch/savepoint bằng ALS và inject các thành phần ORM. |
 
@@ -344,9 +342,9 @@ import {
   CreateDateColumn,
   CrudRepository,
   Entity,
-  InjectRepository,
-  Repository,
   PrimaryGeneratedColumn,
+  Query,
+  Repository,
   Transactional,
 } from "@bunest/orm";
 
@@ -370,6 +368,9 @@ export class Order {
 @Repository(Order)
 export abstract class OrderRepository extends CrudRepository<Order, string> {
   abstract findByStatusOrderByCreatedAtDesc(status: string): Promise<Order[]>;
+
+  @Query("SELECT * FROM orders WHERE id = :id", { mode: "one" })
+  public findOneByIdSql: (params: { id: string }) => Promise<Order | null>;
 }
 
 @Injectable()

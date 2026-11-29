@@ -107,7 +107,14 @@ describe("bunest new, bunest build, and bunest dev", () => {
     expect(tsconfig.compilerOptions.emitDecoratorMetadata).toBe(true);
     expect(tsconfig.compilerOptions.verbatimModuleSyntax).toBe(true);
     expect(tsconfig.compilerOptions.strict).toBe(true);
+    expect(tsconfig.compilerOptions.strictPropertyInitialization).toBe(false);
     expect(tsconfig.compilerOptions.types).toEqual(["bun"]);
+
+    const agentsMd = await Bun.file(join(projectDir, "AGENTS.md")).text();
+    expect(agentsMd).toContain("strictPropertyInitialization");
+    expect(agentsMd).toContain("@Query(");
+    expect(agentsMd).toContain("public findByCompletedSql:");
+    expect(agentsMd).toContain('mode: "execute"');
 
     const mainSrc = await Bun.file(join(projectDir, "src/main.ts")).text();
     expect(mainSrc).not.toContain("reflect-metadata");

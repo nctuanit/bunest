@@ -19,7 +19,7 @@ export class TasksService {
       title: dto.title,
     });
 
-    await this.tasks.recordAudit(task.id, "created");
+    await this.tasks.recordAudit({ taskId: task.id, action: "created" });
 
     if (dto.failAfterInsert === "true") {
       throw new Error("Simulated transactional failure after insert");

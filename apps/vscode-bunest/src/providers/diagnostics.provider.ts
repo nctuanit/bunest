@@ -59,7 +59,7 @@ export class BunestDiagnosticsProvider implements vscode.Disposable {
       }
     }
 
-    // Inline SQL diagnostics for open TypeScript documents (BUNEST_SQL001..002)
+    // Inline SQL diagnostics for open TypeScript documents (BUNEST_SQL001..004)
     for (const doc of vscode.workspace.textDocuments) {
       if (
         doc.uri.scheme !== "file" ||
@@ -67,7 +67,10 @@ export class BunestDiagnosticsProvider implements vscode.Disposable {
       ) {
         continue;
       }
-      const sqlDiags = findInlineSqlDiagnostics(doc.getText());
+      const docSnap = this.index.getSnapshotForFile(doc.uri.fsPath);
+      const sqlDiags = findInlineSqlDiagnostics(doc.getText(), {
+        snapshots: docSnap ? [docSnap] : snapshots,
+      });
       if (sqlDiags.length === 0) continue;
 
       const list = byFile.get(doc.uri.fsPath) ?? [];

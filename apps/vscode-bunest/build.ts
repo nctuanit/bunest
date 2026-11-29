@@ -1,5 +1,11 @@
 import type { BunPlugin } from "bun";
-import { type FsWatcher, resolve, watchPath } from "@bunest/core";
+import {
+  existsSyncPath,
+  type FsWatcher,
+  readTextSync,
+  resolve,
+  watchPath,
+} from "@bunest/core";
 
 const appDir = import.meta.dir;
 const repoRoot = resolve(appDir, "../..");
@@ -35,6 +41,21 @@ const aliasPlugin: BunPlugin = {
 
 async function runBuild(): Promise<boolean> {
   const startedAt = performance.now();
+
+  const grammarPath = resolve(appDir, "syntaxes/bunest-sql.tmLanguage.json");
+  if (!existsSyncPath(grammarPath)) {
+    console.error(`[vscode-bunest] Missing TextMate grammar: ${grammarPath}`);
+    return false;
+  }
+  try {
+    JSON.parse(readTextSync(grammarPath));
+  } catch (err) {
+    console.error(
+      `[vscode-bunest] Invalid JSON in ${grammarPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return false;
+  }
+
   const result = await Bun.build({
     entrypoints: [resolve(appDir, "src/extension.ts")],
     outdir: resolve(appDir, "dist"),

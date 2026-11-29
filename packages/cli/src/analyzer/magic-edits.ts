@@ -321,16 +321,31 @@ export function buildConvertDerivedToQueryEdit(options: {
     return `:${name}`;
   });
 
-  const decoratedParams = (
+  const effectiveParams =
     options.method.params.length === derived.expectedParams.length
       ? options.method.params.map((p) => ({ name: p.name, tsType: p.tsType }))
-      : derived.expectedParams
-  ).map((p) => `@SqlParam(${JSON.stringify(p.name)}) ${p.name}: ${p.tsType}`);
+      : derived.expectedParams;
 
   const queryDecName = "Query";
-  const modifyingLine =
-    derived.kind === "delete" ? `\n${indent}@Modifying()` : "";
-  const replacement = `@${queryDecName}(${JSON.stringify(sql)})${modifyingLine}\n${indent}${options.method.name}(${decoratedParams.join(", ")}): ${options.method.returnTypeText || derived.expectedReturnType} {\n${indent}  throw new Error("Implemented by Bunest repository proxy");\n${indent}}`;
+  const queryMode: string | undefined =
+    derived.kind === "findOne"
+      ? "one"
+      : derived.kind === "delete"
+        ? "execute"
+        : derived.kind === "count"
+          ? "count"
+          : derived.kind === "exists"
+            ? "exists"
+            : undefined;
+  const queryDecorator = queryMode
+    ? `@${queryDecName}(${JSON.stringify(sql)}, { mode: ${JSON.stringify(queryMode)} })`
+    : `@${queryDecName}(${JSON.stringify(sql)})`;
+  const returnType = options.method.returnTypeText || derived.expectedReturnType;
+  const paramSignature =
+    effectiveParams.length === 0
+      ? "()"
+      : `(params: { ${effectiveParams.map((p) => `${p.name}: ${p.tsType}`).join("; ")} })`;
+  const replacement = `${queryDecorator}\n${indent}public ${options.method.name}: ${paramSignature} => ${returnType};`;
 
   s.overwrite(options.method.methodStart, options.method.methodEnd, replacement);
 
@@ -552,15 +567,15 @@ export function buildDelombokEdit(options: {
           BASE_ENTITY_ID_DECORATORS[String(bf.strategy)] ??
           "@PrimaryGeneratedColumn()";
         generatedBlocks.push(
-          `${memberIndent}${decLine}\n${memberIndent}${bf.name}!: ${bf.typeText};`,
+          `${memberIndent}${decLine}\n${memberIndent}${bf.name}: ${bf.typeText};`,
         );
       } else if (bf.role === "createdAt") {
         generatedBlocks.push(
-          `${memberIndent}@CreateDateColumn()\n${memberIndent}${bf.name}!: Date;`,
+          `${memberIndent}@CreateDateColumn()\n${memberIndent}${bf.name}: Date;`,
         );
       } else if (bf.role === "updatedAt") {
         generatedBlocks.push(
-          `${memberIndent}@UpdateDateColumn()\n${memberIndent}${bf.name}!: Date;`,
+          `${memberIndent}@UpdateDateColumn()\n${memberIndent}${bf.name}: Date;`,
         );
       } else if (bf.role === "deletedAt") {
         generatedBlocks.push(

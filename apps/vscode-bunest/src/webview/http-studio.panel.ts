@@ -658,7 +658,7 @@ function buildStudioHtml(payload: {
     function renderSidebar() {
       const q = document.getElementById("epSearch").value.trim().toLowerCase();
       const filtered = INIT.schemas.filter((s) =>
-        !q || (s.method + " " + s.path + " " + s.controllerName + " " + s.handlerName + " " + (s.summary || "")).toLowerCase().includes(q)
+        !q || (s.method + " " + s.path + " " + s.controllerName + " " + s.handlerName + " " + (s.summary || "") + " " + (s.tags || []).join(" ")).toLowerCase().includes(q)
       );
       document.getElementById("epTotal").textContent = String(filtered.length);
       const groups = new Map();
@@ -694,9 +694,16 @@ function buildStudioHtml(payload: {
       mBadge.className = "m-pill m-" + found.method;
       document.getElementById("epTitle").textContent = found.summary ? (found.summary + "  (" + found.path + ")") : found.path;
       document.getElementById("epHandler").textContent = found.controllerName + "." + found.handlerName + "()";
-      document.getElementById("epTags").innerHTML = (found.tags || []).map((t) => '<span class="tag-pill">' + esc(t) + '</span>').join(" ");
+      document.getElementById("epTags").innerHTML = [
+        ...(found.tags || []).map((t) => '<span class="tag-pill">' + esc(t) + '</span>'),
+        ...(found.statusCode ? ['<span class="tag-pill">HTTP ' + esc(found.statusCode) + '</span>'] : []),
+        ...(found.deprecated ? ['<span class="lock-pill">Deprecated</span>'] : []),
+      ].join(" ");
       document.getElementById("epLock").style.display = found.isGuarded ? "inline-block" : "none";
-      document.getElementById("resExpected").textContent = found.responseTypeText ? ("Returns: " + found.responseTypeText) : "";
+      const expectedParts = [];
+      if (found.statusCode) expectedParts.push("Status: " + found.statusCode);
+      if (found.responseTypeText) expectedParts.push("Returns: " + found.responseTypeText);
+      document.getElementById("resExpected").textContent = expectedParts.join(" · ");
       document.getElementById("methodSelect").value = found.method;
 
       // Populate Path Params

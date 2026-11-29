@@ -2,6 +2,10 @@ import type { Decorator, SourceFile } from "../ast";
 import type { BunestConfigLike } from "../config/bunest-config.loader";
 import { nodeToLocation } from "../typegen/scanner";
 import type { SourceLocation, TypegenScanResult } from "../typegen/types";
+import {
+  extractControllerDecoratorAst,
+  extractRouteDecoratorAst,
+} from "./http-decorator-ast";
 import type { StaticModuleGraph } from "./module-graph";
 import type { AnalyzedEntity, AnalyzedRepository } from "./repository-query";
 
@@ -148,32 +152,46 @@ export const requireGuardOnMutationsRule: CustomDiagnosticRule =
 
       for (const sf of ctx.sourceFiles) {
         for (const cls of sf.getClasses()) {
-          const clsDecNames = new Set(
-            cls.getDecorators().map(getDecoratorShortName),
+          const clsDecs = cls.getDecorators();
+          const clsDecNames = new Set(clsDecs.map(getDecoratorShortName));
+          const ctrlDec = clsDecs.find(
+            (d) => getDecoratorShortName(d) === "Controller",
           );
-          if (!clsDecNames.has("Controller")) continue;
+          if (!ctrlDec) continue;
 
+          const ctrlAst = extractControllerDecoratorAst(ctrlDec);
           const classHasGuardOrPublic =
-            clsDecNames.has("UseGuards") || clsDecNames.has("Public");
+            clsDecNames.has("UseGuards") ||
+            clsDecNames.has("Public") ||
+            clsDecNames.has("Authenticate") ||
+            ctrlAst.hasGuardsOrSecurity ||
+            ctrlAst.isPublic === true;
           if (classHasGuardOrPublic) continue;
 
           const ctrlName = cls.getName() ?? "AnonymousController";
           for (const method of cls.getMethods()) {
+            const methodDecs = method.getDecorators();
             const methodDecNames = new Set(
-              method.getDecorators().map(getDecoratorShortName),
+              methodDecs.map(getDecoratorShortName),
             );
-            const mutationDec = [...methodDecNames].find((name) =>
-              MUTATION_HTTP_DECORATORS.has(name),
+            const mutationDecs = methodDecs.filter((d) =>
+              MUTATION_HTTP_DECORATORS.has(getDecoratorShortName(d)),
             );
-            if (!mutationDec) continue;
+            if (mutationDecs.length === 0) continue;
 
             if (
               methodDecNames.has("UseGuards") ||
-              methodDecNames.has("Public")
+              methodDecNames.has("Public") ||
+              methodDecNames.has("Authenticate") ||
+              mutationDecs.some((d) => {
+                const routeAst = extractRouteDecoratorAst(d);
+                return routeAst.hasGuardsOrSecurity || routeAst.isPublic === true;
+              })
             ) {
               continue;
             }
 
+            const mutationDec = getDecoratorShortName(mutationDecs[0]!);
             hits.push({
               message: `Mutating route @${mutationDec}() "${ctrlName}.${method.getName()}()" is missing @UseGuards(...) or @Public().`,
               location: nodeToLocation(method.getNameNode()),

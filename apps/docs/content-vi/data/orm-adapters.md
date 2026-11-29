@@ -101,13 +101,14 @@ export class UsersModule {}
 
 ## Repository khai báo kiểu Spring Data (`@Repository` + `CrudRepository`)
 
-Bên cạnh `OrmRepository<Entity>` (`@InjectRepository(Entity)`), `@bunest/orm` bao gồm một engine repository khai báo biên dịch một lần hoạt động trên tất cả các SQL dialect (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`):
+Bên cạnh `OrmRepository<Entity>` (`@InjectRepository(Entity)`), `@bunest/orm` bao gồm một engine repository khai báo biên dịch một lần hoạt động trên tất cả các SQL dialect (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`). Khai báo các hàm finder suy diễn bằng `abstract` và các truy vấn SQL tham số hóa tùy chỉnh bằng **`@Query(sql, options?)`** trực tiếp dưới dạng property có định kiểu (không dùng `!:` và không cần thân hàm giả — `strictPropertyInitialization: false` được bật mặc định):
 
 @@filename(user.repository.ts)
 
 ```ts
 import {
   CrudRepository,
+  Query,
   Repository,
 } from "@bunest/orm";
 import { User } from "./user.entity";
@@ -117,14 +118,43 @@ export abstract class UserRepository extends CrudRepository<User, number> {
   abstract findByEmail(email: string): Promise<User | null>;
   abstract existsByEmail(email: string): Promise<boolean>;
 
-  async updateEmail(id: number, email: string): Promise<number> {
-    const result = await this.execute("UPDATE users SET email = :email WHERE id = :id", { id, email });
-    return result.affectedRows;
-  }
+  @Query("SELECT * FROM users WHERE active = $1")
+  public findByActiveSql: (active: boolean) => Promise<User[]>;
+
+  @Query("SELECT * FROM users WHERE id = :id", { mode: "one" })
+  public findOneByIdSql: (params: { id: number }) => Promise<User | null>;
+
+  @Query("UPDATE users SET email = :email WHERE id = :id", {
+    mode: "execute",
+  })
+  public updateEmail: (params: {
+    id: number;
+    email: string;
+  }) => Promise<number>;
 }
 ```
 
 Truyền `OrmModule.forFeature([UserRepository])` (hoặc bật `autoRegisterRepositories: true` trên `OrmModule.forRoot()`) và tiêm trực tiếp `UserRepository` theo kiểu class (`constructor(private readonly users: UserRepository)`).
+
+### Truy vấn SQL tùy chỉnh (`@Query`)
+
+`@Query(sql, options?)` được biên dịch một lần lúc khởi động, tự động chuyển đổi placeholder sang đúng dialect đang dùng (`?` trên SQLite/MySQL/MariaDB/LibSQL/D1, `$1..$n` trên PostgreSQL/CockroachDB, `@p1..@pn` trên MSSQL) và gắn trực tiếp hàm thực thi đã biên dịch lên instance của repository.
+
+- **Tham số theo vị trí & theo tên:** Dùng placeholder theo vị trí (`$1`, `$2`, hoặc `?`) với tham số truyền tuần tự (`repo.findByActiveSql(true)`), hoặc placeholder theo tên (`:id`, `:email`) với plain object hoặc DTO (`repo.findOneByIdSql({ id: 1 })`). Trình quét bỏ qua an toàn các chuỗi literal, comment SQL, ép kiểu PostgreSQL (`::text`, `::uuid`) và khối dollar-quoted (`$$...$$`).
+- **Tùy chọn (`OrmQueryOptions`):** `{ mode?: OrmQueryReturnMode; single?: boolean; mapRows?: boolean }` — kết quả mặc định được hydrate thành instance `@Entity` (đặt `mapRows: false` để nhận object thô).
+- **Kết hợp AOP:** Xếp chồng `@Transactional()` hoặc `@Span()` trực tiếp lên class repository hoặc trường `@Query`. Khi cần lắp ghép SQL động lúc chạy, `this.query()` và `this.execute()` trên `CrudRepository` vẫn luôn sẵn sàng.
+
+| `mode` (`OrmQueryReturnMode`) | Giá trị trả về |
+| --- | --- |
+| `"auto"` _(mặc định)_ | Tự suy luận `"many"` cho `SELECT` (gồm `findBy*`), `"one"` cho `findOne*`/`findFirst*`/`getOne*`/`fetchOne*`/`selectOne*` hoặc `{ single: true }`, `"count"` cho `count*`, `"exists"` cho `exists*`, và `"execute"` (`affectedRows`) cho câu lệnh ghi không có `RETURNING`/`OUTPUT`/`THEN RETURN` |
+| `"many"` | `TEntity[]` (hoặc mảng object thô khi `mapRows: false`) |
+| `"one"` | `TEntity \| null` (dòng đầu tiên hoặc `null`) |
+| `"scalar"` | Giá trị cột đầu tiên của dòng đầu tiên (hoặc `null`) |
+| `"count"` | Số đếm dạng `number` trích xuất từ giá trị scalar đầu tiên |
+| `"exists"` | `boolean` (`true` nếu có bản ghi / giá trị khác 0) |
+| `"execute"` / `"changes"` | Số dòng bị ảnh hưởng (`number`) |
+| `"runResult"` | Kết quả ghi thô từ driver (`{ affectedRows, insertId?, rows? }`) |
+| `"void"` | `void` (thực thi câu lệnh và bỏ qua kết quả trả về) |
 
 ## Toán tử truy vấn suy diễn tùy chỉnh (`registerQueryOperator`)
 
@@ -215,7 +245,7 @@ export abstract class InvoiceRepository extends composeRepository(
 
 | Subpath | Mục đích |
 | --- | --- |
-| `@bunest/orm` | ORM cốt lõi (`OrmModule`, `DataSource`, `EntityManager`, `Repository`, `MongoRepository`, `CrudRepository`, `@Repository`, `@Transactional`, `OrmMigrationRunner`, các driver, query builder) |
+| `@bunest/orm` | ORM cốt lõi (`OrmModule`, `DataSource`, `EntityManager`, `Repository`, `MongoRepository`, `CrudRepository`, `@Repository`, `@Query`, `@Transactional`, `OrmMigrationRunner`, các driver, query builder) |
 | `@bunest/orm/plugin` | Plugin Bun nạp trước cho entity tham chiếu vòng an toàn với TDZ |
 | `@bunest/orm/store` | Bộ công cụ SQL store nền tảng (`runStoreCli`, `SqlExecutor`, `SqlTransaction`, các bộ ép kiểu giá trị) |
 | `@bunest/orm/postgres` | Trình chạy migration & helper dialect PostgreSQL trên `Bun.SQL` gốc |

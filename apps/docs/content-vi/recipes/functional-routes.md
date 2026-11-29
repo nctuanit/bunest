@@ -93,8 +93,6 @@ export default {
 
 ## 4. Biên dịch thành Single Binary độc lập (`bunest build --compile`)
 
-Các ứng dụng NestJS truyền thống thường gặp lỗi khi bundle hoặc đóng gói binary vì `emitDecoratorMetadata` dễ bị mất trong quá trình đóng gói.
-
 Trong Bunest, cả `bunest build` và `bunest build --compile` đều tự động chạy **`createBunestPlugin({ aotDiMetadata: true })`**, sinh tĩnh toàn bộ DI metadata của constructor trước khi biên dịch binary:
 
 ```bash
@@ -102,19 +100,20 @@ Trong Bunest, cả `bunest build` và `bunest build --compile` đều tự độ
 bunest build
 
 # Biên dịch thành một file thực thi gốc duy nhất
-bunest build --compile --outfile dist/notes-api
-./dist/notes-api
+bunest build --compile
+./dist/main
 ```
+
+Trên Windows, chạy `.\dist\main.exe`. Xem [Triển khai](/recipes/deployment) để cấu hình môi trường chạy và các file đi kèm.
 
 Bạn vẫn có thể tùy chỉnh plugin trong `bunest.config.ts` khi cần:
 
 ```ts
-import { defineBunestConfig } from "@bunest/cli";
+import { defineBunestConfig } from "@bunest/core";
 
 export default defineBunestConfig({
   plugin: {
     aotDiMetadata: true,
-    expandAutoModuleGlobs: true,
   },
 });
 ```

@@ -72,3 +72,9 @@ export class ArticlesController {
   }
 }
 ```
+
+## Quyền theo resource và tenant
+
+Guard toàn cục từ chối handler thiếu yêu cầu quyền theo mặc định. `@Can.Anyone()` mở bước kiểm tra quyền. Dùng `@Public()` từ `@bunest/security/auth` nếu route cũng cho phép khách đi qua bước xác thực. Với cả hai guard toàn cục, đăng ký `AuthenticationModule` trước `AuthorizationModule`.
+
+Dùng tenant đã xác minh từ danh tính và membership của caller để truy vấn resource. Khi các quyền quyết định hàng nào được thấy, đưa điều kiện vào truy vấn trước khi phân trang hay đếm. Với thao tác ghi, kiểm tra các điều kiện có thể thay đổi trong chính câu lệnh ghi hoặc trong transaction với cơ chế đồng thời phù hợp. Áp dụng cùng điều kiện cho đường gọi từ HTTP, job và service nội bộ. `@Can()` gọi policy cho handler. Ứng dụng khai báo và áp dụng điều kiện dữ liệu ở tầng truy vấn. [ORM và adapter](/data/orm-adapters) · [PostgreSQL Row Security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)

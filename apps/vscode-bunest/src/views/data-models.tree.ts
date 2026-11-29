@@ -170,7 +170,10 @@ export class BunestDataModelsTreeProvider
         item.description = cond(
           [
             [Boolean(m.derived), "derived"],
-            [Boolean(m.customQuery), "@Query"],
+            [
+              Boolean(m.customQuery),
+              m.customQuery?.mode ? `@Query (${m.customQuery.mode})` : "@Query",
+            ],
           ],
           m.kind,
         );

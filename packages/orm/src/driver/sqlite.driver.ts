@@ -134,13 +134,59 @@ export class SqliteOrmDriver implements OrmDriver {
   }
 
   private isReadReturningSql(sql: string): boolean {
-    const upper = sql.trimStart().toUpperCase();
+    let stripped = "";
+    let i = 0;
+    const len = sql.length;
+    while (i < len) {
+      const ch = sql[i]!;
+      if (ch === "'" || ch === '"' || ch === "`") {
+        const quote = ch;
+        stripped += " ";
+        i++;
+        while (i < len) {
+          if (sql[i] === quote) {
+            if (i + 1 < len && sql[i + 1] === quote) {
+              i += 2;
+              continue;
+            }
+            i++;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+      if (ch === "-" && i + 1 < len && sql[i + 1] === "-") {
+        stripped += " ";
+        i += 2;
+        while (i < len && sql[i] !== "\n") {
+          i++;
+        }
+        continue;
+      }
+      if (ch === "/" && i + 1 < len && sql[i + 1] === "*") {
+        stripped += " ";
+        i += 2;
+        while (i < len) {
+          if (sql[i] === "*" && i + 1 < len && sql[i + 1] === "/") {
+            i += 2;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+      stripped += ch;
+      i++;
+    }
+    const upper = stripped.trimStart().toUpperCase();
     return (
       upper.startsWith("SELECT") ||
       upper.startsWith("PRAGMA") ||
       upper.startsWith("WITH") ||
       upper.startsWith("EXPLAIN") ||
-      /\bRETURNING\b/i.test(upper)
+      upper.startsWith("VALUES") ||
+      /\bRETURNING\b/.test(upper)
     );
   }
 

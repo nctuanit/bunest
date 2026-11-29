@@ -1,20 +1,14 @@
-import { ApiPropertyOptional } from "@bunest/swagger";
-import {
-  IsBoolean,
-  IsOptional,
-  IsString,
-  MinLength,
-} from "@bunest/validation/validator";
+import { Prop } from "@bunest/validation";
 
 export class UpdateTodoDto {
-  @ApiPropertyOptional({ example: "Ship Bunest v0.1", minLength: 2 })
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
+  @Prop({
+    optional: true,
+    string: true,
+    minLength: 2,
+    example: "Ship Bunest v0.1",
+  })
   title?: string;
 
-  @ApiPropertyOptional({ example: true })
-  @IsOptional()
-  @IsBoolean()
+  @Prop({ optional: true, boolean: true, example: true })
   completed?: boolean;
 }

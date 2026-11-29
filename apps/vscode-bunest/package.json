@@ -1,7 +1,7 @@
 {
   "name": "vscode-bunest",
   "displayName": "Bunest — Framework IntelliSense, Declarative Repositories & Class Macros",
-  "description": "First-class VS Code DX for Bunest: Live Global Typegen, Declarative Repository Derived Query Autocomplete & SQL Preview (@SoftDelete/@TenantScoped/@Projection/Page<T>/Custom Operators), Custom Class Macros & Presets (Hover / Diagnostics), bunest.config.ts Hot-Reload, Static & Architecture Diagnostics with TextEditor AST Quick Fixes, Inline HTTP Runner, and Interactive DI Module Graph.",
+  "description": "First-class VS Code DX for Bunest: Standard SQL Syntax Highlighting & IntelliSense for @Query(...) and Raw SQL Calls, Live Global Typegen, Declarative Repository Derived Query Autocomplete & SQL Preview (@SoftDelete/@TenantScoped/@Projection/Page<T>/Custom Operators), Custom Class Macros & Presets (Hover / Diagnostics), bunest.config.ts Hot-Reload, Static & Architecture Diagnostics with TextEditor AST Quick Fixes, Inline HTTP & SQL Runners, and Interactive DI Module Graph.",
   "version": "0.1.0",
   "publisher": "bunest",
   "icon": "media/bunest-logo.png",
@@ -30,6 +30,8 @@
     "typescript",
     "nestjs",
     "repository",
+    "sql",
+    "syntax-highlighting",
     "lombok",
     "di",
     "typegen"
@@ -38,10 +40,18 @@
     "workspaceContains:bunest.config.ts",
     "workspaceContains:bunest.json",
     "workspaceContains:package.json",
-    "onLanguage:typescript"
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "grammars": [
+      {
+        "scopeName": "inline.sql.bunest",
+        "path": "./syntaxes/bunest-sql.tmLanguage.json",
+        "injectTo": ["source.ts", "source.tsx"]
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {

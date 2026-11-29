@@ -90,14 +90,63 @@ describe("REST CRUD Example (E2E)", () => {
       const doc = (await openApiRes.json()) as {
         openapi: string;
         info: { title: string };
-        paths: Record<string, unknown>;
-        components?: { schemas?: Record<string, unknown> };
+        paths: Record<string, any>;
+        components?: { schemas?: Record<string, any> };
       };
       expect(doc.openapi).toBe("3.1.0");
       expect(doc.info.title).toBe("Bunest REST CRUD API");
-      expect(doc.paths["/users"]).toBeDefined();
-      expect(doc.paths["/users/{id}"]).toBeDefined();
-      expect(doc.components?.schemas?.CreateUserDto).toBeDefined();
+      expect(doc.paths["/users"]?.post).toMatchObject({
+        tags: ["users"],
+        summary: "Create a new user",
+      });
+      expect(doc.paths["/users"]?.post?.responses?.["201"]?.description).toBe(
+        "User created successfully",
+      );
+      expect(doc.paths["/users"]?.post?.responses?.["400"]?.description).toBe(
+        "DTO validation failed",
+      );
+      expect(doc.paths["/users"]?.get).toMatchObject({
+        tags: ["users"],
+        summary: "List all users",
+      });
+      expect(doc.paths["/users"]?.get?.responses?.["200"]?.description).toBe(
+        "Array of users",
+      );
+      expect(doc.paths["/users/{id}"]?.get).toMatchObject({
+        tags: ["users"],
+        summary: "Get a user by ID",
+      });
+      expect(
+        doc.paths["/users/{id}"]?.get?.responses?.["404"]?.description,
+      ).toBe("User not found");
+      expect(doc.paths["/users/{id}"]?.patch).toMatchObject({
+        tags: ["users"],
+        summary: "Update a user by ID",
+      });
+      expect(doc.paths["/users/{id}"]?.delete).toMatchObject({
+        tags: ["users"],
+        summary: "Delete a user by ID",
+      });
+      expect(
+        doc.paths["/users/{id}"]?.delete?.responses?.["204"]?.description,
+      ).toBe("User deleted");
+      expect(doc.components?.schemas?.CreateUserDto?.properties?.name).toMatchObject({
+        type: "string",
+        minLength: 2,
+        example: "Ada Lovelace",
+      });
+      expect(doc.components?.schemas?.CreateUserDto?.properties?.email).toMatchObject({
+        type: "string",
+        format: "email",
+        example: "ada@bunest.dev",
+      });
+      expect(doc.components?.schemas?.CreateUserDto?.properties?.age).toMatchObject({
+        example: 36,
+        minimum: 13,
+        maximum: 150,
+      });
+      expect(doc.components?.schemas?.UpdateUserDto?.properties?.name).toBeDefined();
+      expect(doc.components?.schemas?.UpdateUserDto?.required).toBeUndefined();
 
       const htmlRes = await client.get("/docs");
       expect(htmlRes.status).toBe(200);

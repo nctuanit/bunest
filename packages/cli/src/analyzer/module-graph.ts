@@ -9,6 +9,7 @@ import {
 } from "../ast";
 import { nodeToLocation } from "../typegen/scanner";
 import type { SourceLocation } from "../typegen/types";
+import { extractControllerDecoratorAst } from "./http-decorator-ast";
 
 export type ProviderScope = "SINGLETON" | "REQUEST" | "TRANSIENT";
 
@@ -348,8 +349,10 @@ function extractInjectableScope(cls: ClassDeclaration): ProviderScope {
   for (const dec of cls.getDecorators()) {
     const short = getDecoratorShortName(dec);
     if (short !== "Injectable" && short !== "Controller") continue;
-    const arg0 = dec.getArguments()[0] as Expression | undefined;
-    const scopeExpr = getObjectProp(arg0, "scope");
+    const scopeExpr =
+      short === "Controller"
+        ? extractControllerDecoratorAst(dec).scope
+        : getObjectProp(dec.getArguments()[0] as Expression | undefined, "scope");
     if (!scopeExpr) continue;
     const txt = scopeExpr.getText();
     if (txt.includes("REQUEST") || txt === "1") return "REQUEST";

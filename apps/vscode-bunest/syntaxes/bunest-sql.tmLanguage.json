@@ -1,0 +1,296 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Bunest Inline SQL",
+  "scopeName": "inline.sql.bunest",
+  "injectionSelector": "L:source.ts -comment -string -meta.embedded, L:source.tsx -comment -string -meta.embedded",
+  "patterns": [
+    { "include": "#bunest-query-decorator" },
+    { "include": "#bunest-this-sql-call" },
+    { "include": "#bunest-datasource-sql-call" }
+  ],
+  "repository": {
+    "bunest-query-decorator": {
+      "name": "meta.decorator.sql.bunest",
+      "begin": "(@)(?:([A-Za-z_$][A-Za-z0-9_$]*)(\\.))?(Query)\\s*(\\()(?=\\s*(?:$|[\"'](?:\\s|\\\\[nrt])*(?:(?:--(?:(?!\\\\[rn])[^\\n])*\\\\[rn]|/\\*.*?\\*/)(?:\\s|\\\\[nrt])*)*(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)|`(?:\\s*(?:(?:--[^\\n]*|/\\*.*?\\*/)\\s*)*(?:$|/\\*[^\\n]*$|(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)))))",
+      "beginCaptures": {
+        "1": { "name": "punctuation.decorator.ts" },
+        "2": { "name": "variable.other.object.ts" },
+        "3": { "name": "punctuation.accessor.ts" },
+        "4": { "name": "entity.name.function.ts" },
+        "5": { "name": "meta.brace.round.ts" }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": { "name": "meta.brace.round.ts" }
+      },
+      "patterns": [
+        { "include": "#ts-comments" },
+        { "include": "#sql-strings" },
+        { "include": "#ts-remaining-args" },
+        { "include": "#ts-nested-parens" },
+        { "include": "source.ts" }
+      ]
+    },
+    "bunest-this-sql-call": {
+      "name": "meta.function-call.sql.bunest",
+      "begin": "\\b(this)(\\.)(queryOne|query|execute)(<(?:[^<>\\n]|<[^<>\\n]*>)*>)?\\s*(\\()(?=\\s*(?:$|[\"'](?:\\s|\\\\[nrt])*(?:(?:--(?:(?!\\\\[rn])[^\\n])*\\\\[rn]|/\\*.*?\\*/)(?:\\s|\\\\[nrt])*)*(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)|`(?:\\s*(?:(?:--[^\\n]*|/\\*.*?\\*/)\\s*)*(?:$|/\\*[^\\n]*$|(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)))))",
+      "beginCaptures": {
+        "1": { "name": "variable.language.this.ts" },
+        "2": { "name": "punctuation.accessor.ts" },
+        "3": { "name": "entity.name.function.ts" },
+        "4": {
+          "patterns": [
+            { "include": "source.ts" }
+          ]
+        },
+        "5": { "name": "meta.brace.round.ts" }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": { "name": "meta.brace.round.ts" }
+      },
+      "patterns": [
+        { "include": "#ts-comments" },
+        { "include": "#sql-strings" },
+        { "include": "#ts-remaining-args" },
+        { "include": "#ts-nested-parens" },
+        { "include": "source.ts" }
+      ]
+    },
+    "bunest-datasource-sql-call": {
+      "name": "meta.function-call.sql.bunest",
+      "begin": "\\b(dataSource|entityManager)(\\.)(queryOne|query|execute)(<(?:[^<>\\n]|<[^<>\\n]*>)*>)?\\s*(\\()(?=\\s*(?:$|[\"'](?:\\s|\\\\[nrt])*(?:(?:--(?:(?!\\\\[rn])[^\\n])*\\\\[rn]|/\\*.*?\\*/)(?:\\s|\\\\[nrt])*)*(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)|`(?:\\s*(?:(?:--[^\\n]*|/\\*.*?\\*/)\\s*)*(?:$|/\\*[^\\n]*$|(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)))))",
+      "beginCaptures": {
+        "1": { "name": "variable.other.object.ts" },
+        "2": { "name": "punctuation.accessor.ts" },
+        "3": { "name": "entity.name.function.ts" },
+        "4": {
+          "patterns": [
+            { "include": "source.ts" }
+          ]
+        },
+        "5": { "name": "meta.brace.round.ts" }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": { "name": "meta.brace.round.ts" }
+      },
+      "patterns": [
+        { "include": "#ts-comments" },
+        { "include": "#sql-strings" },
+        { "include": "#ts-remaining-args" },
+        { "include": "#ts-nested-parens" },
+        { "include": "source.ts" }
+      ]
+    },
+    "ts-remaining-args": {
+      "begin": ",",
+      "beginCaptures": {
+        "0": { "name": "punctuation.separator.comma.ts" }
+      },
+      "end": "(?=\\))",
+      "patterns": [
+        { "include": "#ts-nested-parens" },
+        { "include": "source.ts" }
+      ]
+    },
+    "ts-nested-parens": {
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": { "name": "meta.brace.round.ts" }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": { "name": "meta.brace.round.ts" }
+      },
+      "patterns": [
+        { "include": "#ts-nested-parens" },
+        { "include": "source.ts" }
+      ]
+    },
+    "ts-comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.ts",
+          "match": "//[^\\n]*"
+        },
+        {
+          "name": "comment.block.ts",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "sql-strings": {
+      "patterns": [
+        { "include": "#sql-double-quoted" },
+        { "include": "#sql-single-quoted" },
+        { "include": "#sql-template-literal" }
+      ]
+    },
+    "sql-double-quoted": {
+      "name": "meta.embedded.inline.sql",
+      "contentName": "source.sql",
+      "begin": "(\")(?=(?:\\s|\\\\[nrt])*(?:(?:--(?:(?!\\\\[rn])[^\\n])*\\\\[rn]|/\\*.*?\\*/)(?:\\s|\\\\[nrt])*)*(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b))",
+      "beginCaptures": {
+        "1": { "name": "string.quoted.double.ts punctuation.definition.string.begin.ts" }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": { "name": "string.quoted.double.ts punctuation.definition.string.end.ts" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.ts",
+          "match": "\\\\."
+        },
+        {
+          "name": "comment.line.double-dash.sql",
+          "match": "--(?:(?!\\\\[rn])[^\"\\n])*"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\")"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\")",
+          "patterns": [
+            {
+              "name": "constant.character.escape.sql",
+              "match": "''|\\\\."
+            }
+          ]
+        },
+        { "include": "#sql-placeholders" },
+        { "include": "source.sql" }
+      ]
+    },
+    "sql-single-quoted": {
+      "name": "meta.embedded.inline.sql",
+      "contentName": "source.sql",
+      "begin": "(')(?=(?:\\s|\\\\[nrt])*(?:(?:--(?:(?!\\\\[rn])[^\\n])*\\\\[rn]|/\\*.*?\\*/)(?:\\s|\\\\[nrt])*)*(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b))",
+      "beginCaptures": {
+        "1": { "name": "string.quoted.single.ts punctuation.definition.string.begin.ts" }
+      },
+      "end": "(')",
+      "endCaptures": {
+        "1": { "name": "string.quoted.single.ts punctuation.definition.string.end.ts" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.ts",
+          "match": "\\\\."
+        },
+        {
+          "name": "comment.line.double-dash.sql",
+          "match": "--(?:(?!\\\\[rn])[^'\\n])*"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=')"
+        },
+        {
+          "name": "string.quoted.double.sql",
+          "begin": "\"",
+          "end": "\"|(?=')",
+          "patterns": [
+            {
+              "name": "constant.character.escape.sql",
+              "match": "\"\"|\\\\."
+            }
+          ]
+        },
+        { "include": "#sql-placeholders" },
+        { "include": "source.sql" }
+      ]
+    },
+    "sql-template-literal": {
+      "name": "meta.embedded.block.sql",
+      "contentName": "source.sql",
+      "begin": "(`)(?=\\s*(?:(?:--[^\\n]*|/\\*.*?\\*/)\\s*)*(?:$|/\\*[^\\n]*$|(?i:(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|REPLACE|MERGE|EXPLAIN|PRAGMA|TRUNCATE|BEGIN|COMMIT|ROLLBACK|CALL|EXEC|VALUES)\\b)))",
+      "beginCaptures": {
+        "1": { "name": "string.template.ts punctuation.definition.string.template.begin.ts" }
+      },
+      "end": "(`)",
+      "endCaptures": {
+        "1": { "name": "string.template.ts punctuation.definition.string.template.end.ts" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.ts",
+          "match": "\\\\."
+        },
+        { "include": "#sql-template-expression" },
+        {
+          "name": "comment.line.double-dash.sql",
+          "match": "--[^`\\n]*"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=`)"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=`)",
+          "patterns": [
+            { "include": "#sql-template-expression" },
+            {
+              "name": "constant.character.escape.sql",
+              "match": "''|\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.sql",
+          "begin": "\"",
+          "end": "\"|(?=`)",
+          "patterns": [
+            { "include": "#sql-template-expression" },
+            {
+              "name": "constant.character.escape.sql",
+              "match": "\"\"|\\\\."
+            }
+          ]
+        },
+        { "include": "#sql-placeholders" },
+        { "include": "source.sql" }
+      ]
+    },
+    "sql-template-expression": {
+      "name": "meta.template.expression.ts",
+      "begin": "\\$\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.template-expression.begin.ts" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.template-expression.end.ts" }
+      },
+      "patterns": [
+        { "include": "source.ts" }
+      ]
+    },
+    "sql-placeholders": {
+      "patterns": [
+        {
+          "name": "variable.parameter.sql",
+          "match": "(?<!:):([A-Za-z_][A-Za-z0-9_]*)"
+        },
+        {
+          "name": "variable.parameter.sql",
+          "match": "(?<![A-Za-z0-9_$])\\$[1-9][0-9]*\\b"
+        },
+        {
+          "name": "variable.parameter.sql",
+          "match": "\\?"
+        }
+      ]
+    }
+  }
+}

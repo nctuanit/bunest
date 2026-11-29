@@ -209,9 +209,28 @@ bootstrap();
 
 ## Thêm validation (DTO)
 
-Import các validation decorator từ `@bunest/validation/validator` (không có dependency bên ngoài) và dùng value-import cho class DTO trong controller:
+Dùng decorator hợp nhất **`@Prop(...)`** từ `@bunest/validation` (gộp validation, ép kiểu chủ động và metadata OpenAPI trong một decorator duy nhất) hoặc các decorator từ `@bunest/validation/validator` — không dependency ngoài, không cần `!:` trên thuộc tính (`strictPropertyInitialization: false`), và nhớ value-import class DTO trong controller:
 
 @@filename(src/users/dto/create-user.dto.ts)
+@@tab(Tối giản `@Prop()`)
+
+```ts
+import { Prop } from "@bunest/validation";
+
+export class CreateUserDto {
+  @Prop({ email: true, example: "ada@bunest.dev" })
+  email: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  name: string;
+
+  @Prop({ optional: true, int: true, min: 18, example: 28 })
+  age?: number;
+}
+```
+
+@@switch
+@@tab(Kiểu NestJS Validators)
 
 ```ts
 import {
@@ -225,11 +244,11 @@ import {
 
 export class CreateUserDto {
   @IsEmail()
-  email!: string;
+  email: string;
 
   @IsString()
   @MinLength(2)
-  name!: string;
+  name: string;
 
   @IsOptional()
   @IsInt()

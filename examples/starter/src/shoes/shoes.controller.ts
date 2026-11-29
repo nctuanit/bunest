@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -40,8 +39,7 @@ export class ShoesController {
     return this.shoesService.findOne(id);
   }
 
-  @Post()
-  @HttpCode(201)
+  @Post({ status: 201 })
   create(@Body() dto: CreateShoeDto) {
     return this.shoesService.create(dto);
   }

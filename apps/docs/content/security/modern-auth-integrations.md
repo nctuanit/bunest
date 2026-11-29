@@ -172,6 +172,8 @@ BetterAuthModule.forRootAsync({
 > [!TIP]
 > See the full runnable example with Better Auth + `ApiKeyProvider` + ABAC `@Policy()` in [`examples/modern-auth-integrations`](https://github.com/nctuanit/bunest/tree/main/examples/modern-auth-integrations).
 
+The example uses a simulated auth engine and in-memory storage to demonstrate the integration. In a deployed app, configure the actual identity provider, supply secrets at runtime, and choose persistent storage appropriate to the application.
+
 ---
 
 ## 2. Clerk (`ExternalJwtAuthModule.forClerk`)

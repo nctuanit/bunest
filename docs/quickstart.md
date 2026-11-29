@@ -38,6 +38,7 @@ Or initialize manually with the required `tsconfig.json` settings (see [ADR-002]
     "emitDecoratorMetadata": true,
     "verbatimModuleSyntax": true,
     "strict": true,
+    "strictPropertyInitialization": false,
     "noEmit": true,
     "types": ["bun"]
   }
@@ -69,48 +70,27 @@ bunx @bunest/cli g res users
 
 ## Step 3: Define Validated DTOs (`src/users/dto/create-user.dto.ts`)
 
+Use `@Prop(...)` from `@bunest/validation` to declare validation, opt-in coercion, and OpenAPI schema metadata in a single decorator (no `!:` assertions needed because `"strictPropertyInitialization": false` is enabled; traditional stacked `@ApiProperty` + `@IsEmail` + `@IsString` decorators also remain 100% supported):
+
 ```ts
-import {
-  IsEmail,
-  IsInt,
-  IsOptional,
-  IsString,
-  Min,
-  MinLength,
-} from "@bunest/validation/validator";
-import { Type } from "@bunest/validation/transformer";
-import { ApiProperty, ApiPropertyOptional } from "@bunest/swagger";
+import { Prop } from "@bunest/validation";
 
 export class CreateUserDto {
-  @ApiProperty({ example: "ada@bunest.dev" })
-  @IsEmail()
-  email!: string;
+  @Prop({ email: true, example: "ada@bunest.dev" })
+  email: string;
 
-  @ApiProperty({ example: "Ada Lovelace", minLength: 2 })
-  @IsString()
-  @MinLength(2)
-  name!: string;
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  name: string;
 
-  @ApiPropertyOptional({ example: 28, minimum: 13 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(13)
+  @Prop({ optional: true, int: true, min: 13, coerce: true, example: 28 })
   age?: number;
 }
 
 export class UpdateUserDto {
-  @ApiPropertyOptional({ example: "Ada Byron" })
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
+  @Prop({ optional: true, minLength: 2, example: "Ada Byron" })
   name?: string;
 
-  @ApiPropertyOptional({ example: 29, minimum: 13 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(13)
+  @Prop({ optional: true, int: true, min: 13, coerce: true, example: 29 })
   age?: number;
 }
 ```
@@ -180,7 +160,7 @@ export class UsersService {
 
 ## Step 5: Create the Controller (`src/users/users.controller.ts`)
 
-Notice how `UsersService`, `CreateUserDto`, and `UpdateUserDto` are **value-imported** (never `import type`) so constructor DI and `ValidationPipe` receive their runtime class constructors:
+Pass OpenAPI metadata (`tag`, `summary`, `responses`) and HTTP status codes (`status`) inline on `@Controller` and HTTP verb decorators—no need to stack `@ApiTags`, `@ApiOperation`, or `@HttpCode` (though all NestJS-style stacked decorators remain 100% supported). Notice how `UsersService`, `CreateUserDto`, and `UpdateUserDto` are **value-imported** (never `import type`) so constructor DI and `ValidationPipe` receive their runtime class constructors:
 
 ```ts
 import {
@@ -188,56 +168,46 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
 } from "@bunest/core";
-import {
-  ApiCreatedResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-} from "@bunest/swagger";
 import { CreateUserDto, UpdateUserDto } from "./dto/create-user.dto";
 import { UsersService } from "./users.service";
 
-@ApiTags("users")
-@Controller("/users")
+@Controller("/users", { tag: "users" })
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
-  @Get()
-  @ApiOperation({ summary: "List all users" })
+  @Get({ summary: "List all users" })
   findAll() {
     return this.users.findAll();
   }
 
-  @Get(":id")
-  @ApiOperation({ summary: "Get a user by ID" })
-  @ApiOkResponse({ description: "User found" })
+  @Get(":id", {
+    summary: "Get a user by ID",
+    responses: { 200: "User found", 404: "User not found" },
+  })
   findOne(@Param("id") id: string) {
     return this.users.findOne(id);
   }
 
-  @Post()
-  @ApiOperation({ summary: "Create a user" })
-  @ApiCreatedResponse({ description: "User created" })
+  @Post({
+    summary: "Create a user",
+    responses: { 201: "User created" },
+  })
   create(@Body() dto: CreateUserDto) {
     // POST defaults to HTTP 201 Created (ADR-010)
     return this.users.create(dto);
   }
 
-  @Patch(":id")
-  @ApiOperation({ summary: "Update a user" })
+  @Patch(":id", { summary: "Update a user" })
   update(@Param("id") id: string, @Body() dto: UpdateUserDto) {
     return this.users.update(id, dto);
   }
 
-  @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: "Delete a user" })
+  @Delete(":id", { summary: "Delete a user", status: HttpStatus.NO_CONTENT })
   remove(@Param("id") id: string) {
     this.users.remove(id);
   }

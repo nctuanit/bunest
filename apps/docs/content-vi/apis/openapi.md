@@ -38,7 +38,48 @@ await app.listen(3000);
 
 ## Gắn Decorator cho Controller & DTO
 
+Sử dụng các tùy chọn hợp nhất trên `@Controller(path, options)`, decorator HTTP verb (`@Get`, `@Post`, `@Patch`, `@Delete`, ...) và `@Prop(...)` từ `@bunest/validation` để sinh đặc tả OpenAPI 3.1 đầy đủ mà không cần xếp chồng `@ApiTags`, `@ApiBearerAuth`, `@ApiOperation` hay `@ApiProperty` — hoặc dùng các decorator `@Api*` kiểu NestJS (cả hai cho ra kết quả OpenAPI giống hệt nhau, và decorator `@Api*` tường minh luôn được ưu tiên khi khai báo cùng nhau):
+
 @@filename(users.controller.ts)
+@@tab(Phong cách tối giản hợp nhất)
+
+```ts
+import { Body, Controller, Get, Param, Post } from "@bunest/core";
+import { Prop } from "@bunest/validation";
+
+export class CreateUserDto {
+  @Prop({ email: true, example: "ada@example.com" })
+  email: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  name: string;
+}
+
+@Controller("users", { tag: "users", bearerAuth: true })
+export class UsersController {
+  @Get(":id", {
+    summary: "Lấy thông tin user theo ID",
+    responses: {
+      200: { type: CreateUserDto },
+      404: "Không tìm thấy user",
+    },
+  })
+  findOne(@Param("id") id: string) {
+    return { id };
+  }
+
+  @Post({
+    summary: "Tạo user mới",
+    responses: { 201: { type: CreateUserDto } },
+  })
+  create(@Body() dto: CreateUserDto) {
+    return dto;
+  }
+}
+```
+
+@@switch
+@@tab(Tương thích NestJS `@Api*`)
 
 ```ts
 import { Body, Controller, Get, Param, Post } from "@bunest/core";
@@ -243,13 +284,13 @@ import { Column, Entity, PrimaryGeneratedColumn } from "@bunest/core";
 @Entity({ tableName: "accounts", description: "Tài khoản người dùng" })
 export class AccountEntity {
   @PrimaryGeneratedColumn()
-  id!: number;
+  id: number;
 
   @Column({ minLength: 3, maxLength: 120, description: "Tên hiển thị" })
-  name!: string;
+  name: string;
 
   @Column({ select: false })
-  passwordHash!: string; // Tự động ẩn khỏi OpenAPI schema
+  passwordHash: string; // Tự động ẩn khỏi OpenAPI schema
 }
 ```
 

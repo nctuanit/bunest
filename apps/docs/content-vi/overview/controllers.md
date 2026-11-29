@@ -4,7 +4,7 @@ Controller chịu trách nhiệm tiếp nhận các **HTTP request** gửi đế
 
 ## Định tuyến (Routing)
 
-Gắn class decorator `@Controller()` để khai báo tiền tố route (tùy chọn), và gắn các decorator HTTP verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) lên các method xử lý:
+Gắn class decorator `@Controller()` để khai báo tiền tố route và metadata, và gắn các decorator HTTP verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) lên các method xử lý. Bạn có thể truyền trực tiếp mã trạng thái HTTP, header, enhancer và metadata OpenAPI ngay trong decorator — không cần chồng nhiều `@ApiTags`, `@ApiOperation` hay `@HttpCode` (các decorator xếp chồng kiểu NestJS vẫn được hỗ trợ đầy đủ 100%):
 
 @@filename(cats.controller.ts)
 
@@ -14,7 +14,6 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -24,31 +23,30 @@ import {
 import { CreateCatDto } from "./dto/create-cat.dto";
 import { UpdateCatDto } from "./dto/update-cat.dto";
 
-@Controller("cats")
+@Controller("cats", { tag: "cats" })
 export class CatsController {
-  @Get()
+  @Get({ summary: "Danh sách mèo" })
   findAll(@Query("breed") breed?: string) {
     return { action: "findAll", breed: breed ?? null };
   }
 
-  @Get(":id")
+  @Get(":id", { summary: "Lấy thông tin mèo theo ID", responses: { 404: "Không tìm thấy" } })
   findOne(@Param("id") id: string) {
     return { action: "findOne", id };
   }
 
-  @Post()
+  @Post({ summary: "Tạo mới" })
   create(@Body() dto: CreateCatDto) {
     // POST automatically returns 201 Created
     return { created: true, data: dto };
   }
 
-  @Patch(":id")
+  @Patch(":id", { summary: "Cập nhật" })
   update(@Param("id") id: string, @Body() dto: UpdateCatDto) {
     return { updated: true, id, data: dto };
   }
 
-  @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(":id", { summary: "Xóa", status: HttpStatus.NO_CONTENT })
   remove(@Param("id") id: string) {
     // 204 No Content enforces an empty body per RFC 9110
   }
@@ -56,6 +54,14 @@ export class CatsController {
 ```
 
 > info **Gợi ý** Hãy đăng ký mọi controller vào mảng `@Module({ controllers: [CatsController] })` của module. Các class không có decorator nhưng được đưa vào `controllers` sẽ báo lỗi fail-fast lúc bootstrap với `InvalidControllerException`.
+
+## Tùy chọn hợp nhất cho Controller & Route
+
+Mọi `@Controller(...)`, decorator HTTP verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, WebDAV, `@QueryMethod`), `@Sse(...)` và `@RequestMapping(...)` đều hỗ trợ các overload gọn nhẹ `(options)` và `(path, options)` mà không kéo theo phụ thuộc runtime tới `@bunest/swagger`:
+
+- **`ControllerOptions`** (`@Controller(options)` hoặc `@Controller(prefix, options)`): `path`, `host`, `scope`, `version`, `durable`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `guards`, `pipes`, `interceptors`, `filters`.
+- **`RouteDecoratorOptions`** (`@Get(options)` hoặc `@Get(path, options)`): `path`, `status` / `httpCode`, `headers`, `redirect`, `render`, `version`, `guards`, `pipes`, `interceptors`, `filters`, `summary`, `description`, `operationId`, `deprecated`, `tag`, `tags`, `apiExclude`, `bearerAuth`, `security`, `responses`.
+- **Tương thích NestJS:** Các decorator xếp chồng (`@ApiTags`, `@ApiOperation`, `@ApiBearerAuth`, `@ApiResponse`, `@HttpCode`, `@Header`, `@Redirect`, `@Render`, `@Version`, `@UseGuards`, v.v.) vẫn hoạt động y hệt và được ưu tiên khi khai báo tường minh cùng nhau.
 
 ## Nhiều tiền tố & Ràng buộc Host
 
@@ -111,36 +117,30 @@ Bunest cung cấp các legacy parameter decorator tương thích NestJS, đượ
 
 ## Mã trạng thái (Status Codes), Header & Chuyển hướng (Redirects)
 
-Mặc định, **`POST` trả về `201 Created`** và mọi HTTP verb khác trả về **`200 OK`**. Bạn có thể ghi đè status code, header tĩnh hoặc redirect theo cách khai báo:
+Mặc định, **`POST` trả về `201 Created`** và mọi HTTP verb khác trả về **`200 OK`**. Bạn có thể ghi đè status code, header tĩnh hoặc redirect trực tiếp trong tùy chọn của route decorator (hoặc dùng các decorator tách rời `@HttpCode()`, `@Header()`, `@Redirect()`):
 
 @@filename(response-meta.controller.ts)
 
 ```ts
-import {
-  Controller,
-  Get,
-  Header,
-  HttpCode,
-  Post,
-  Redirect,
-  Res,
-} from "@bunest/core";
-import type { ResponseContext } from "@bunest/core";
+import { Controller, Get, Post, Res, type ResponseContext } from "@bunest/core";
 
-@Controller("downloads")
+@Controller("downloads", { tag: "downloads" })
 export class DownloadsController {
-  @Post("trigger")
-  @HttpCode(202)
-  @Header("X-Powered-By", "Bunest")
-  @Header("Cache-Control", "no-store")
+  @Post("trigger", {
+    status: 202,
+    headers: {
+      "X-Powered-By": "Bunest",
+      "Cache-Control": "no-store",
+    },
+    summary: "Đưa tác vụ tải xuống vào hàng đợi",
+  })
   triggerJob() {
     return { status: "queued" };
   }
 
-  @Get("docs")
-  @Redirect("https://bun.sh/docs", 302)
+  @Get("docs", { redirect: { url: "https://bun.sh/docs", statusCode: 302 } })
   redirectToDocs() {
-    // Return { url, statusCode } dynamically to override decorator args
+    // Trả về { url, statusCode } để ghi đè động tùy chọn decorator
     return { url: "https://bun.sh/docs/api/http", statusCode: 301 };
   }
 

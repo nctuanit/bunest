@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import {
   BunestStaticAnalyzer,
   CUSTOM_MACROS_REGISTRY_SYMBOL,
@@ -16,249 +16,17 @@ import {
   removePath,
   writeTextSync,
 } from "@bunest/core";
-
-// ============================================================================
-// Lightweight Headless VS Code API Mock (Zero `node:*` imports)
-// ============================================================================
-
-class MockPosition {
-  constructor(
-    public readonly line: number,
-    public readonly character: number,
-  ) {}
-}
-
-class MockRange {
-  readonly start: MockPosition;
-  readonly end: MockPosition;
-  constructor(
-    startOrLine: MockPosition | number,
-    endOrCol: MockPosition | number,
-    endLine?: number,
-    endCol?: number,
-  ) {
-    if (typeof startOrLine === "number") {
-      this.start = new MockPosition(startOrLine, Number(endOrCol));
-      this.end = new MockPosition(endLine ?? startOrLine, endCol ?? Number(endOrCol));
-    } else {
-      this.start = startOrLine;
-      this.end = endOrCol as MockPosition;
-    }
-  }
-}
-
-class MockLocation {
-  constructor(
-    public readonly uri: MockUri,
-    public readonly range: MockRange,
-  ) {}
-}
-
-class MockUri {
-  constructor(public readonly fsPath: string) {}
-  static file(p: string): MockUri {
-    return new MockUri(p);
-  }
-}
-
-class MockMarkdownString {
-  value = "";
-  isTrusted = false;
-  constructor(initial = "") {
-    this.value = initial;
-  }
-  appendMarkdown(text: string): this {
-    this.value += text;
-    return this;
-  }
-}
-
-class MockHover {
-  constructor(public readonly contents: MockMarkdownString) {}
-}
-
-class MockCodeLens {
-  constructor(
-    public readonly range: MockRange,
-    public readonly command?: {
-      title: string;
-      command: string;
-      arguments?: unknown[];
-      tooltip?: string;
-    },
-  ) {}
-}
-
-class MockCompletionItem {
-  detail?: string;
-  sortText?: string;
-  insertText?: string;
-  range?: MockRange;
-  filterText?: string;
-  documentation?: MockMarkdownString;
-  command?: { command: string; title: string };
-  constructor(
-    public readonly label: string,
-    public readonly kind?: number,
-  ) {}
-}
-
-class MockDiagnostic {
-  code?: string | number;
-  source?: string;
-  constructor(
-    public readonly range: MockRange,
-    public readonly message: string,
-    public readonly severity: number,
-  ) {}
-}
-
-class MockWorkspaceEdit {
-  readonly edits: Array<{
-    readonly kind: "replace" | "insert";
-    readonly uri: MockUri;
-    readonly rangeOrPos: MockRange | MockPosition;
-    readonly text: string;
-  }> = [];
-  replace(uri: MockUri, range: MockRange, newText: string): void {
-    this.edits.push({ kind: "replace", uri, rangeOrPos: range, text: newText });
-  }
-  insert(uri: MockUri, pos: MockPosition, newText: string): void {
-    this.edits.push({ kind: "insert", uri, rangeOrPos: pos, text: newText });
-  }
-}
-
-class MockCodeAction {
-  edit?: MockWorkspaceEdit;
-  diagnostics?: MockDiagnostic[];
-  isPreferred?: boolean;
-  constructor(
-    public readonly title: string,
-    public readonly kind?: string,
-  ) {}
-}
-
-class MockEventEmitter<T> {
-  private readonly listeners = new Set<(e: T) => void>();
-  readonly event = (listener: (e: T) => void) => {
-    this.listeners.add(listener);
-    return { dispose: () => this.listeners.delete(listener) };
-  };
-  fire(data: T): void {
-    for (const l of this.listeners) l(data);
-  }
-  dispose(): void {
-    this.listeners.clear();
-  }
-}
-
-let mockWorkspaceFolders: Array<{ uri: MockUri; name: string; index: number }> = [];
-let mockConfigValues: Record<string, unknown> = {};
-let mockOpenDocuments: Array<ReturnType<typeof createMockTextDocument>> = [];
-const mockPublishedDiagnostics = new Map<string, MockDiagnostic[]>();
-const mockDidChangeDocEmitter = new MockEventEmitter<{
-  readonly document: ReturnType<typeof createMockTextDocument>;
-  readonly contentChanges: ReadonlyArray<{ readonly text: string }>;
-}>();
-const mockDidSaveDocEmitter = new MockEventEmitter<
-  ReturnType<typeof createMockTextDocument>
->();
-const mockDidOpenDocEmitter = new MockEventEmitter<
-  ReturnType<typeof createMockTextDocument>
->();
-const mockDidCloseDocEmitter = new MockEventEmitter<
-  ReturnType<typeof createMockTextDocument>
->();
-
-mock.module("vscode", () => ({
-  Position: MockPosition,
-  Range: MockRange,
-  Location: MockLocation,
-  Uri: MockUri,
-  MarkdownString: MockMarkdownString,
-  Hover: MockHover,
-  CodeLens: MockCodeLens,
-  TreeItem: class {
-    constructor(
-      public label: string,
-      public collapsibleState?: number,
-    ) {}
-  },
-  TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-  ThemeIcon: class {
-    constructor(
-      public id: string,
-      public color?: unknown,
-    ) {}
-  },
-  ThemeColor: class {
-    constructor(public id: string) {}
-  },
-  CompletionItem: MockCompletionItem,
-  CompletionItemKind: {
-    Method: 1,
-    Field: 4,
-    Keyword: 13,
-    Operator: 24,
-  },
-  Diagnostic: MockDiagnostic,
-  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
-  WorkspaceEdit: MockWorkspaceEdit,
-  CodeAction: MockCodeAction,
-  CodeActionKind: {
-    QuickFix: "quickfix",
-    RefactorRewrite: "refactor.rewrite",
-  },
-  StatusBarAlignment: { Left: 1, Right: 2 },
-  EventEmitter: MockEventEmitter,
-  window: {
-    createOutputChannel: () => ({
-      appendLine: () => {},
-      show: () => {},
-      dispose: () => {},
-    }),
-    createStatusBarItem: () => ({
-      text: "",
-      tooltip: "",
-      command: "",
-      show: () => {},
-      dispose: () => {},
-    }),
-  },
-  languages: {
-    createDiagnosticCollection: () => ({
-      clear: () => mockPublishedDiagnostics.clear(),
-      set: (uri: MockUri, diags: MockDiagnostic[]) => {
-        mockPublishedDiagnostics.set(uri.fsPath, diags);
-      },
-      dispose: () => mockPublishedDiagnostics.clear(),
-    }),
-  },
-  workspace: {
-    get workspaceFolders() {
-      return mockWorkspaceFolders;
-    },
-    get textDocuments() {
-      return mockOpenDocuments;
-    },
-    getConfiguration: () => ({
-      get: (key: string) => mockConfigValues[key],
-    }),
-    createFileSystemWatcher: () => ({
-      onDidChange: () => ({ dispose: () => {} }),
-      onDidCreate: () => ({ dispose: () => {} }),
-      onDidDelete: () => ({ dispose: () => {} }),
-      dispose: () => {},
-    }),
-    onDidSaveTextDocument: (cb: any) => mockDidSaveDocEmitter.event(cb),
-    onDidChangeTextDocument: (cb: any) => mockDidChangeDocEmitter.event(cb),
-    onDidOpenTextDocument: (cb: any) => mockDidOpenDocEmitter.event(cb),
-    onDidCloseTextDocument: (cb: any) => mockDidCloseDocEmitter.event(cb),
-    onDidCreateFiles: () => ({ dispose: () => {} }),
-    onDidDeleteFiles: () => ({ dispose: () => {} }),
-    onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
-  },
-}));
+import {
+  MockCodeAction,
+  MockCodeLens,
+  MockCompletionItem,
+  MockHover,
+  MockPosition,
+  MockRange,
+  MockUri,
+  createMockTextDocument,
+  vscodeMockState,
+} from "./vscode-mock";
 
 const { BunestWorkspaceIndex } = await import("../src/workspace/workspace-index");
 const { BunestHoverProvider } = await import("../src/providers/hover.provider");
@@ -272,30 +40,6 @@ const { BunestDiagnosticsProvider } = await import(
 const { BunestCodeActionsProvider } = await import(
   "../src/providers/code-actions.provider"
 );
-
-function createMockTextDocument(filePath: string, text: string) {
-  const lines = text.split("\n");
-  const lineStarts: number[] = [];
-  let offset = 0;
-  for (const line of lines) {
-    lineStarts.push(offset);
-    offset += line.length + 1;
-  }
-
-  return {
-    uri: MockUri.file(filePath),
-    getText: () => text,
-    lineAt: (line: number) => ({ text: lines[line] ?? "" }),
-    positionAt: (posOffset: number) => {
-      let line = 0;
-      for (let i = 0; i < lineStarts.length; i++) {
-        if (lineStarts[i]! <= posOffset) line = i;
-        else break;
-      }
-      return new MockPosition(line, Math.max(0, posOffset - (lineStarts[line] ?? 0)));
-    },
-  };
-}
 
 const tempDirs: string[] = [];
 
@@ -313,10 +57,10 @@ function createTempWorkspace(files: Record<string, string>): string {
 }
 
 afterEach(async () => {
-  mockWorkspaceFolders = [];
-  mockConfigValues = {};
-  mockOpenDocuments = [];
-  mockPublishedDiagnostics.clear();
+  vscodeMockState.workspaceFolders = [];
+  vscodeMockState.configValues = {};
+  vscodeMockState.openDocuments = [];
+  vscodeMockState.publishedDiagnostics.clear();
   const g = globalThis as unknown as Record<symbol, unknown>;
   delete g[GLOBAL_MACRO_DEFAULTS_SYMBOL];
   const macroMap = g[CUSTOM_MACROS_REGISTRY_SYMBOL];
@@ -345,11 +89,11 @@ describe("vscode-bunest providers integration (headless analyzer + customizable 
         @Builder()
         export class UserEntity {
           @PrimaryGeneratedColumn()
-          id!: number;
+          id: number;
           @Column()
-          email!: string;
+          email: string;
           @Column()
-          active!: boolean;
+          active: boolean;
         }
       `,
       "src/user.repository.ts": `
@@ -389,8 +133,8 @@ function Auditable(): ClassDecorator { return () => {}; }
 @DomainEntity()
 @Auditable()
 export class AccountModel {
-  id!: number;
-  email!: string;
+  id: number;
+  email: string;
 }
 `;
 
@@ -422,7 +166,7 @@ export class AccountModel {
       "src/account.model.ts": modelSource,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -515,17 +259,17 @@ function Column(): PropertyDecorator { return () => {}; }
 @Entity("articles")
 export class ArticleEntity {
   @PrimaryGeneratedColumn()
-  id!: number;
+  id: number;
   @Column()
-  title!: string;
+  title: string;
   @Column()
-  bio!: string;
+  bio: string;
 }
 `,
       "src/article.repository.ts": repoSource,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -634,13 +378,13 @@ export class TodoOrdersController {
       "src/orders.controller.ts": controllerSource,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     const diagProvider = new BunestDiagnosticsProvider(index);
     await index.initialize();
 
     const ctrlPath = join(dir, "src/orders.controller.ts");
-    const published = mockPublishedDiagnostics.get(ctrlPath) ?? [];
+    const published = vscodeMockState.publishedDiagnostics.get(ctrlPath) ?? [];
     const codes = new Set(published.map((d) => String(d.code)));
     expect(codes.has("BUNEST_ARCH001")).toBe(true);
     expect(codes.has("BUNEST_ARCH002")).toBe(true);
@@ -666,7 +410,7 @@ export class TodoOrdersController {
     writeTextSync(join(dir, "bunest.config.ts"), `export default {};\n`);
     const ctx = index.getContextForFile(ctrlPath)!;
     await index.reloadConfigForFolder(ctx);
-    const afterReload = mockPublishedDiagnostics.get(ctrlPath) ?? [];
+    const afterReload = vscodeMockState.publishedDiagnostics.get(ctrlPath) ?? [];
     expect(afterReload.some((d) => d.code === "BUNEST_ARCH001")).toBe(false);
     expect(afterReload.some((d) => d.code === "ACME_NO_TODO")).toBe(false);
 
@@ -675,7 +419,7 @@ export class TodoOrdersController {
   });
 
   it("regenerates .bunest/types/bunest.d.ts live from unsaved .ts and .env buffers without saving, resists mid-keystroke syntax errors, and reverts on close-without-save", async () => {
-    mockConfigValues = { "typegen.debounceMs": 15, "typegen.live": true };
+    vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": true };
 
     const initialEntity = `function Data(): ClassDecorator { return () => {}; }
 function Builder(): ClassDecorator { return () => {}; }
@@ -683,8 +427,8 @@ function Builder(): ClassDecorator { return () => {}; }
 @Data()
 @Builder()
 export class UserEntity {
-  id!: number;
-  email!: string;
+  id: number;
+  email: string;
 }
 `;
     const dir = createTempWorkspace({
@@ -696,7 +440,7 @@ export class UserEntity {
       "src/user.entity.ts": initialEntity,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -711,14 +455,14 @@ export class UserEntity {
 
     // 2. Unsaved edit in `user.entity.ts` (NOT written to disk!) immediately updates `.bunest/types/bunest.d.ts`
     const editedEntity = initialEntity.replace(
-      "email!: string;",
-      "email!: string;\n  phone!: string;",
+      "email: string;",
+      "email: string;\n  phone: string;",
     );
     const editedDoc = createMockTextDocument(entityPath, editedEntity);
-    mockOpenDocuments = [editedDoc];
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.openDocuments = [editedDoc];
+    vscodeMockState.didChangeDocEmitter.fire({
       document: editedDoc,
-      contentChanges: [{ text: "phone!: string;" }],
+      contentChanges: [{ text: "phone: string;" }],
     });
     await Bun.sleep(60);
 
@@ -730,12 +474,12 @@ export class UserEntity {
 
     // 3. Mid-keystroke partial field (`nickname:` without type yet) never writes invalid syntax
     const partialEntity = editedEntity.replace(
-      "phone!: string;",
-      "phone!: string;\n  nickname:",
+      "phone: string;",
+      "phone: string;\n  nickname:",
     );
     const partialDoc = createMockTextDocument(entityPath, partialEntity);
-    mockOpenDocuments = [partialDoc];
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.openDocuments = [partialDoc];
+    vscodeMockState.didChangeDocEmitter.fire({
       document: partialDoc,
       contentChanges: [{ text: "nickname:" }],
     });
@@ -750,8 +494,8 @@ export class UserEntity {
       envPath,
       "PORT=3000\nSTRIPE_SECRET=sk_live_999\n",
     );
-    mockOpenDocuments = [partialDoc, envDoc];
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.openDocuments = [partialDoc, envDoc];
+    vscodeMockState.didChangeDocEmitter.fire({
       document: envDoc,
       contentChanges: [{ text: "STRIPE_SECRET=sk_live_999\n" }],
     });
@@ -766,9 +510,9 @@ export class UserEntity {
     });
 
     // 5. Closing unsaved documents without saving reverts `.bunest/types/bunest.d.ts` cleanly back to disk
-    mockOpenDocuments = [];
-    mockDidCloseDocEmitter.fire(partialDoc);
-    mockDidCloseDocEmitter.fire(envDoc);
+    vscodeMockState.openDocuments = [];
+    vscodeMockState.didCloseDocEmitter.fire(partialDoc);
+    vscodeMockState.didCloseDocEmitter.fire(envDoc);
     await Bun.sleep(60);
 
     const revertedDts = readTextSync(dtsPath);
@@ -780,7 +524,7 @@ export class UserEntity {
   });
 
   it("lazily discovers nested Bunest subprojects inside a monorepo workspace and respects bunest.typegen.live = false", async () => {
-    mockConfigValues = { "typegen.debounceMs": 15, "typegen.live": true };
+    vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": true };
 
     const monoRoot = createTempWorkspace({
       "package.json": JSON.stringify({ name: "my-monorepo", private: true }),
@@ -788,12 +532,12 @@ export class UserEntity {
       "examples/demo/src/item.entity.ts": `function Data(): ClassDecorator { return () => {}; }
 @Data()
 export class ItemEntity {
-  id!: number;
+  id: number;
 }
 `,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(monoRoot), name: "mono", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(monoRoot), name: "mono", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -804,14 +548,14 @@ export class ItemEntity {
     const editedItem = `function Data(): ClassDecorator { return () => {}; }
 @Data()
 export class ItemEntity {
-  id!: number;
-  sku!: string;
+  id: number;
+  sku: string;
 }
 `;
     const itemDoc = createMockTextDocument(itemPath, editedItem);
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.didChangeDocEmitter.fire({
       document: itemDoc,
-      contentChanges: [{ text: "sku!: string;" }],
+      contentChanges: [{ text: "sku: string;" }],
     });
     const deadline = Date.now() + 1000;
     while (!existsSyncPath(subDtsPath) && Date.now() < deadline) {
@@ -822,11 +566,11 @@ export class ItemEntity {
     expect(readTextSync(subDtsPath)).toContain("getSku(): string;");
 
     // Turning `bunest.typegen.live` off prevents subsequent disk writes while keeping AST index alive
-    mockConfigValues = { "typegen.debounceMs": 15, "typegen.live": false };
-    const editedAgain = editedItem.replace("sku!: string;", "sku!: string;\n  price!: number;");
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": false };
+    const editedAgain = editedItem.replace("sku: string;", "sku: string;\n  price: number;");
+    vscodeMockState.didChangeDocEmitter.fire({
       document: createMockTextDocument(itemPath, editedAgain),
-      contentChanges: [{ text: "price!: number;" }],
+      contentChanges: [{ text: "price: number;" }],
     });
     await Bun.sleep(60);
 
@@ -841,7 +585,7 @@ export class ItemEntity {
   });
 
   it("supports @BaseEntity<Key>() in live zero-save typegen, Hover, repository autocomplete, and SQL preview", async () => {
-    mockConfigValues = { "typegen.debounceMs": 15, "typegen.live": true };
+    vscodeMockState.configValues = { "typegen.debounceMs": 15, "typegen.live": true };
 
     const entitySrc = `function BaseEntity<Key = number>(_opts?: any): ClassDecorator { return () => {}; }
 function Column(): PropertyDecorator { return () => {}; }
@@ -849,7 +593,7 @@ function Column(): PropertyDecorator { return () => {}; }
 @BaseEntity<string>({ tableName: "invoices", idStrategy: "uuid" })
 export class InvoiceEntity {
   @Column()
-  code!: string;
+  code: string;
 }
 `;
     const repoSrc = `import { InvoiceEntity } from "./invoice.entity";
@@ -871,7 +615,7 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
       "src/invoice.repository.ts": repoSrc,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -943,7 +687,7 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
       '@BaseEntity<string>({ tableName: "invoices", idStrategy: "uuid" })',
       '@BaseEntity<number>({ tableName: "invoices" })',
     );
-    mockDidChangeDocEmitter.fire({
+    vscodeMockState.didChangeDocEmitter.fire({
       document: createMockTextDocument(entityPath, liveEdited),
       contentChanges: [{ text: "number" }],
     });
@@ -981,7 +725,7 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
         '@AuditedEntity<string>("products")',
         "export class ProductEntity {",
         "  @Column()",
-        "  sku!: string;",
+        "  sku: string;",
         "}",
       ].join("\n"),
       "src/bad.ts": [
@@ -990,7 +734,7 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
         "@Value()",
         "@Setter()",
         "export class ConflictingModel {",
-        "  label!: string;",
+        "  label: string;",
         "}",
       ].join("\n"),
     });
@@ -999,10 +743,10 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
     const badPath = join(dir, "src/bad.ts");
     const productSrc = readTextSync(productPath);
 
-    mockWorkspaceFolders = [
+    vscodeMockState.workspaceFolders = [
       { uri: MockUri.file(dir), name: "composed-dec-app", index: 0 },
     ];
-    mockConfigValues = {
+    vscodeMockState.configValues = {
       "diagnostics.enabled": true,
       "typegen.live": true,
       "typegen.debounceMs": 10,
@@ -1029,7 +773,7 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
     expect(hover!.contents.value).toContain("getSku()");
 
     // 3. Diagnostics provider publishes BUNEST_DEC001 for @Value() + @Setter()
-    const badDiags = mockPublishedDiagnostics.get(badPath) ?? [];
+    const badDiags = vscodeMockState.publishedDiagnostics.get(badPath) ?? [];
     expect(badDiags.some((d) => d.code === "BUNEST_DEC001")).toBe(true);
 
     diagProvider.dispose();
@@ -1058,13 +802,13 @@ export abstract class InvoiceRepository extends CrudRepository<InvoiceEntity, st
         '@Entity("users")',
         "export class UserEntity {",
         "  @PrimaryGeneratedColumn()",
-        "  id!: number;",
+        "  id: number;",
         "}",
       ].join("\n"),
       "src/user.repository.ts": repoSource,
     });
 
-    mockWorkspaceFolders = [{ uri: MockUri.file(dir), name: "sql-app", index: 0 }];
+    vscodeMockState.workspaceFolders = [{ uri: MockUri.file(dir), name: "sql-app", index: 0 }];
     const index = new BunestWorkspaceIndex();
     await index.initialize();
 
@@ -1150,14 +894,14 @@ class Repo {
 
     const sample = parseDtoClassBodyToSample(`
       @IsEmail()
-      email!: string;
+      email: string;
       @IsString()
-      name!: string;
+      name: string;
       @IsInt()
       @Min(5)
-      quantity!: number;
+      quantity: number;
       @IsBoolean()
-      active!: boolean;
+      active: boolean;
       @IsArray()
       tags?: string[];
     `);

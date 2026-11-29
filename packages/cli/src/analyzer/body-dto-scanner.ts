@@ -21,6 +21,11 @@ import {
   type PropertyDeclaration,
   type SourceFile,
 } from "../ast";
+import {
+  extractControllerDecoratorAst,
+  extractRequestMethodFromExpr,
+  extractRouteDecoratorAst,
+} from "./http-decorator-ast";
 
 // ============================================================================
 // Public Types
@@ -585,6 +590,7 @@ function resolveReExportedOrigin(
 interface ControllerRouteInfo {
   readonly prefixes: readonly string[];
   readonly version?: string;
+  readonly pipes: readonly Expression[];
 }
 
 function extractVersionDecorator(decorators: readonly Decorator[]): string | undefined {
@@ -604,45 +610,40 @@ function extractControllerInfo(cls: ClassDeclaration): ControllerRouteInfo | und
   if (!dec) return undefined;
 
   const classVersion = extractVersionDecorator(cls.getDecorators());
-  const firstArg = unwrapParensAndAs(
-    dec.getArguments()[0] as Expression | undefined,
-  );
-  if (!firstArg) {
-    return { prefixes: [""], version: classVersion };
-  }
-  const direct = extractStringOrArrayLiterals(firstArg);
-  if (direct.length > 0) {
-    return { prefixes: direct, version: classVersion };
-  }
-  if (Node.isObjectLiteralExpression(firstArg)) {
-    const pathInit = getPropertyInitializer(firstArg, "path");
-    const objPaths = extractStringOrArrayLiterals(pathInit);
-    const versionInit = getPropertyInitializer(firstArg, "version");
-    const objVersions = extractStringOrArrayLiterals(versionInit);
-    return {
-      prefixes: objPaths.length > 0 ? objPaths : [""],
-      version: objVersions[0] ?? classVersion,
-    };
-  }
-  return { prefixes: [""], version: classVersion };
+  const ctrlAst = extractControllerDecoratorAst(dec);
+  return {
+    prefixes: ctrlAst.prefixes,
+    version: classVersion ?? ctrlAst.version?.[0],
+    pipes: ctrlAst.pipes,
+  };
 }
 
-function extractMethodHttpRoutes(
-  method: MethodDeclaration,
-): Array<{ readonly httpMethod: string; readonly path: string }> {
-  const out: Array<{ readonly httpMethod: string; readonly path: string }> = [];
+function extractMethodHttpRoutes(method: MethodDeclaration): Array<{
+  readonly httpMethod: string;
+  readonly path: string;
+  readonly version?: string;
+  readonly pipes: readonly Expression[];
+}> {
+  const out: Array<{
+    readonly httpMethod: string;
+    readonly path: string;
+    readonly version?: string;
+    readonly pipes: readonly Expression[];
+  }> = [];
   for (const dec of method.getDecorators()) {
     const shortName = getDecoratorShortName(dec);
     const httpMethod = HTTP_METHOD_DECORATORS[shortName];
-    if (!httpMethod) continue;
-    const args = dec.getArguments();
-    const paths = extractStringOrArrayLiterals(args[0] as Expression | undefined);
-    if (paths.length === 0) {
-      out.push({ httpMethod, path: "" });
-    } else {
-      for (const p of paths) {
-        out.push({ httpMethod, path: p });
-      }
+    if (!httpMethod && shortName !== "RequestMapping") continue;
+    const routeAst = extractRouteDecoratorAst(dec);
+    const resolvedMethod =
+      httpMethod ?? extractRequestMethodFromExpr(routeAst.methodExpr);
+    for (const p of routeAst.paths) {
+      out.push({
+        httpMethod: resolvedMethod,
+        path: p,
+        version: routeAst.version?.[0],
+        pipes: routeAst.pipes,
+      });
     }
   }
   return out;
@@ -1358,14 +1359,15 @@ export async function scanRouteBodyContracts(
         projectRoot,
         controllerPipeReasons,
       );
+      for (const pipeExpr of controllerInfo.pipes) {
+        inspectPipeExpression(pipeExpr, projectRoot, controllerPipeReasons);
+      }
 
       for (const method of cls.getMethods()) {
         const httpRoutes = extractMethodHttpRoutes(method);
         if (httpRoutes.length === 0) continue;
 
-        const methodVersion =
-          extractVersionDecorator(method.getDecorators()) ??
-          controllerInfo.version;
+        const methodDecVersion = extractVersionDecorator(method.getDecorators());
         const handlerName = method.getName();
         const routeLine = getNodeLine(method.getNameNode());
 
@@ -1435,11 +1437,19 @@ export async function scanRouteBodyContracts(
           for (const route of httpRoutes) {
             const fullPath = joinRoutePath(prefix, route.path);
             const key = `${route.httpMethod} ${fullPath}`;
+            const effectiveVersion =
+              methodDecVersion ?? route.version ?? controllerInfo.version;
+            const perRouteReasons = [...routeReasons];
+            for (const pipeExpr of route.pipes) {
+              inspectPipeExpression(pipeExpr, projectRoot, perRouteReasons);
+            }
             routes.push({
               key,
               method: route.httpMethod,
               path: fullPath,
-              ...(methodVersion !== undefined ? { version: methodVersion } : {}),
+              ...(effectiveVersion !== undefined
+                ? { version: effectiveVersion }
+                : {}),
               controllerName,
               handlerName,
               routeSourceFile,
@@ -1449,7 +1459,7 @@ export async function scanRouteBodyContracts(
               ...(dtoLine !== undefined ? { dtoLine } : {}),
               ...(dtoLocation !== undefined ? { dtoLocation } : {}),
               fields: [...fields],
-              unsupportedReasons: [...routeReasons],
+              unsupportedReasons: perRouteReasons,
             });
           }
         }

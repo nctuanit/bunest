@@ -159,6 +159,7 @@ export interface MockTextDocument {
   readonly uri: MockUri;
   readonly languageId: string;
   readonly isDirty: boolean;
+  readonly lineCount: number;
   getText(): string;
   lineAt(line: number): { readonly text: string };
   positionAt(offset: number): MockPosition;
@@ -183,6 +184,7 @@ export function createMockTextDocument(
     uri: MockUri.file(filePath),
     languageId: "typescript",
     isDirty,
+    lineCount: lines.length,
     getText: () => text,
     lineAt: (line: number) => ({ text: lines[line] ?? "" }),
     positionAt: (posOffset: number) => {
@@ -253,7 +255,9 @@ mock.module("vscode", () => ({
   CompletionItemKind: {
     Method: 1,
     Field: 4,
+    Variable: 5,
     Keyword: 13,
+    Struct: 21,
     Operator: 24,
   },
   Diagnostic: MockDiagnostic,

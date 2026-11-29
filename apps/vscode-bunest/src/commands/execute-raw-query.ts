@@ -13,6 +13,11 @@ import {
   type ExecuteRawSqlResult,
   type SqlConnectionConfig,
 } from "../sql/raw-query-runner";
+import {
+  findQueryDecoratorsInSource,
+  isSqlStatement,
+  parseObjectTypeProperties,
+} from "../providers/sql-intellisense.provider";
 import type { BunestWorkspaceIndex } from "../workspace/workspace-index";
 
 export interface RawQueryExecutionRequest {
@@ -21,6 +26,11 @@ export interface RawQueryExecutionRequest {
   readonly cwd?: string;
   readonly repo?: AnalyzedRepository;
   readonly method?: AnalyzedQueryMethod;
+  readonly paramTypes?: Readonly<Record<string, string>>;
+  readonly positionalParams?: readonly {
+    readonly name: string;
+    readonly tsType: string;
+  }[];
 }
 
 const lastParamValues = new Map<string, string>();
@@ -265,10 +275,89 @@ interface ParamInputSpec {
   readonly rawValue: string;
 }
 
+export interface ResolvedQueryParamMeta {
+  readonly key: string;
+  readonly name: string;
+  readonly tsType?: string;
+  readonly style: "named" | "positional";
+}
+
+/**
+ * Resolves parameter metadata (names & TS types) for a SQL query from an analyzed
+ * `@Query(...)` property field or method — supporting BOTH:
+ * - Object-param signatures: `(params: { id: number; completed: boolean }) => Promise<number>`
+ * - Positional signatures: `(completed: boolean) => Promise<Todo[]>`
+ * - Legacy `@SqlParam(...)` signatures
+ */
+export function resolveQueryParamMetadata(
+  sql: string,
+  method?: AnalyzedQueryMethod,
+  extra?: {
+    readonly paramTypes?: Readonly<Record<string, string>>;
+    readonly positionalParams?: readonly {
+      readonly name: string;
+      readonly tsType: string;
+    }[];
+  },
+): ResolvedQueryParamMeta[] {
+  const placeholders = extractSqlPlaceholders(sql);
+  if (placeholders.style === "none") return [];
+
+  if (placeholders.style === "named") {
+    const namedMap = new Map<string, string>();
+    if (method?.customQuery?.namedParams) {
+      for (const np of method.customQuery.namedParams) {
+        namedMap.set(np.name, np.tsType);
+      }
+    }
+    if (extra?.paramTypes) {
+      for (const [k, v] of Object.entries(extra.paramTypes)) {
+        if (!namedMap.has(k)) namedMap.set(k, v);
+      }
+    }
+    if (namedMap.size === 0 && method?.params.length === 1) {
+      for (const field of parseObjectTypeProperties(method.params[0]!.tsType)) {
+        namedMap.set(field.name, field.tsType);
+      }
+    }
+    return placeholders.named.map((name) => {
+      const mParam = method?.params.find(
+        (p) => p.sqlParamName === name || p.name === name,
+      );
+      const tsType = namedMap.get(name) ?? mParam?.tsType;
+      return {
+        key: name,
+        name: mParam?.sqlParamName === name ? mParam.name : name,
+        ...(tsType ? { tsType } : {}),
+        style: "named" as const,
+      };
+    });
+  }
+
+  const out: ResolvedQueryParamMeta[] = [];
+  for (let i = 0; i < placeholders.positionalCount; i++) {
+    const mParam = method?.params[i] ?? extra?.positionalParams?.[i];
+    out.push({
+      key: String(i + 1),
+      name: mParam?.name ?? `$${i + 1}`,
+      ...(mParam?.tsType ? { tsType: mParam.tsType } : {}),
+      style: "positional" as const,
+    });
+  }
+  return out;
+}
+
 async function promptForParameters(
   sql: string,
   cacheKey: string,
   method?: AnalyzedQueryMethod,
+  extra?: {
+    readonly paramTypes?: Readonly<Record<string, string>>;
+    readonly positionalParams?: readonly {
+      readonly name: string;
+      readonly tsType: string;
+    }[];
+  },
 ): Promise<{
   readonly cancelled: boolean;
   readonly specs: readonly ParamInputSpec[];
@@ -279,18 +368,18 @@ async function promptForParameters(
     return { cancelled: false, specs: [], params: [] };
   }
 
+  const resolvedMeta = resolveQueryParamMetadata(sql, method, extra);
+
   if (placeholders.style === "named") {
     const specs: ParamInputSpec[] = [];
     const params: Record<string, unknown> = {};
-    for (const name of placeholders.named) {
-      const mParam = method?.params.find(
-        (p) => p.sqlParamName === name || p.name === name,
-      );
+    for (const meta of resolvedMeta) {
+      const name = meta.key;
       const key = `${cacheKey}:named:${name}`;
       const entered = await vscode.window.showInputBox({
         title: `SQL Parameter :${name}`,
-        prompt: mParam
-          ? `Value for :${name} (${mParam.name}: ${mParam.tsType}) — type "null" for SQL NULL`
+        prompt: meta.tsType
+          ? `Value for :${name} (${meta.name}: ${meta.tsType}) — type "null" for SQL NULL`
           : `Value for :${name} — type "null" for SQL NULL`,
         value: lastParamValues.get(key) ?? "",
       });
@@ -300,11 +389,11 @@ async function promptForParameters(
       lastParamValues.set(key, entered);
       specs.push({
         key: name,
-        label: `:${name}${mParam ? ` (${mParam.tsType})` : ""}`,
-        tsType: mParam?.tsType,
+        label: `:${name}${meta.tsType ? ` (${meta.tsType})` : ""}`,
+        tsType: meta.tsType,
         rawValue: entered,
       });
-      params[name] = coerceSqlParamValue(entered, mParam?.tsType);
+      params[name] = coerceSqlParamValue(entered, meta.tsType);
     }
     return { cancelled: false, specs, params };
   }
@@ -312,15 +401,16 @@ async function promptForParameters(
   // Positional (`?` or `$1`)
   const specs: ParamInputSpec[] = [];
   const params: unknown[] = [];
-  for (let i = 0; i < placeholders.positionalCount; i++) {
-    const mParam = method?.params[i];
+  for (let i = 0; i < resolvedMeta.length; i++) {
+    const meta = resolvedMeta[i]!;
     const key = `${cacheKey}:pos:${i + 1}`;
-    const label = mParam
-      ? `$${i + 1} (${mParam.name}: ${mParam.tsType})`
+    const hasMeta = meta.tsType !== undefined || meta.name !== `$${i + 1}`;
+    const label = hasMeta
+      ? `$${i + 1} (${meta.name}: ${meta.tsType ?? "unknown"})`
       : `$${i + 1}`;
     const entered = await vscode.window.showInputBox({
       title: `SQL Parameter ${label}`,
-      prompt: `Value for positional parameter #${i + 1}${mParam ? ` (${mParam.name}: ${mParam.tsType})` : ""} — type "null" for SQL NULL`,
+      prompt: `Value for positional parameter #${i + 1}${hasMeta ? ` (${meta.name}: ${meta.tsType ?? "unknown"})` : ""} — type "null" for SQL NULL`,
       value: lastParamValues.get(key) ?? "",
     });
     if (entered === undefined) {
@@ -330,10 +420,10 @@ async function promptForParameters(
     specs.push({
       key: String(i + 1),
       label,
-      tsType: mParam?.tsType,
+      tsType: meta.tsType,
       rawValue: entered,
     });
-    params.push(coerceSqlParamValue(entered, mParam?.tsType));
+    params.push(coerceSqlParamValue(entered, meta.tsType));
   }
   return { cancelled: false, specs, params };
 }
@@ -798,43 +888,82 @@ function renderSqlResultHtml(state: {
 </html>`;
 }
 
-function findQueryAtCursor(
+export function findQueryAtCursor(
   index: BunestWorkspaceIndex,
   editor: vscode.TextEditor,
 ): RawQueryExecutionRequest | undefined {
   const filePath = editor.document.uri.fsPath;
   const ctx = index.getContextForFile(filePath);
   const snap = ctx?.snapshot;
-  if (!ctx || !snap) return undefined;
-
   const line1 = editor.selection.active.line + 1;
-  for (const repo of snap.repositories) {
-    if (repo.sourceFile !== filePath) continue;
-    for (const m of repo.methods) {
-      if (m.customQuery) {
-        const decLoc = m.customQuery.decoratorLocation;
-        if (line1 >= decLoc.line && line1 <= m.location.endLine) {
-          return {
-            sql: m.customQuery.sql,
-            title: `${repo.className}.${m.name}()`,
-            cwd: ctx.cwd,
-            repo,
-            method: m,
-          };
-        }
-      } else if (m.derived) {
-        if (line1 >= m.location.line && line1 <= m.location.endLine) {
-          return {
-            sql: m.derived.sqlPreview,
-            title: `${repo.className}.${m.name}()`,
-            cwd: ctx.cwd,
-            repo,
-            method: m,
-          };
+
+  if (ctx && snap) {
+    for (const repo of snap.repositories) {
+      if (repo.sourceFile !== filePath) continue;
+      for (const m of repo.methods) {
+        if (m.customQuery) {
+          const decLoc = m.customQuery.decoratorLocation;
+          const endLine1 = Math.max(
+            m.location.endLine,
+            editor.document.positionAt(m.methodEnd).line + 1,
+          );
+          if (line1 >= decLoc.line && line1 <= endLine1) {
+            return {
+              sql: m.customQuery.sql,
+              title: `${repo.className}.${m.name}()`,
+              cwd: ctx.cwd,
+              repo,
+              method: m,
+            };
+          }
+        } else if (m.derived) {
+          const endLine1 = Math.max(
+            m.location.endLine,
+            editor.document.positionAt(m.methodEnd).line + 1,
+          );
+          if (line1 >= m.location.line && line1 <= endLine1) {
+            return {
+              sql: m.derived.sqlPreview,
+              title: `${repo.className}.${m.name}()`,
+              cwd: ctx.cwd,
+              repo,
+              method: m,
+            };
+          }
         }
       }
     }
   }
+
+  // Fallback: direct source scan for `@Query(...)` property fields / methods in unsaved or unindexed files
+  const sourceText = editor.document.getText();
+  const offset = editor.document.offsetAt(editor.selection.active);
+  for (const entry of findQueryDecoratorsInSource(sourceText)) {
+    if (entry.kind !== "decorator") continue;
+    if (!entry.sql.trim() || !isSqlStatement(entry.sql)) continue;
+    const endOffset = entry.member?.memberEndOffset ?? entry.decoratorEndOffset;
+    if (offset >= entry.decoratorStartOffset && offset <= endOffset) {
+      const paramTypes: Record<string, string> = {};
+      for (const f of entry.member?.objectParamFields ?? []) {
+        paramTypes[f.name] = f.tsType;
+      }
+      const positionalParams = (entry.member?.params ?? []).map((p) => ({
+        name: p.name,
+        tsType: p.tsType,
+      }));
+      const title = entry.member
+        ? `${entry.className ? `${entry.className}.` : ""}${entry.member.methodName}()`
+        : "Raw SQL Query";
+      return {
+        sql: entry.sql,
+        title,
+        cwd: ctx?.cwd,
+        ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
+        ...(positionalParams.length > 0 ? { positionalParams } : {}),
+      };
+    }
+  }
+
   return undefined;
 }
 
@@ -894,6 +1023,10 @@ export async function runExecuteRawQueryCommand(
     sql,
     cacheKey,
     resolvedReq?.method,
+    {
+      paramTypes: resolvedReq?.paramTypes,
+      positionalParams: resolvedReq?.positionalParams,
+    },
   );
   if (paramResult.cancelled) return;
 

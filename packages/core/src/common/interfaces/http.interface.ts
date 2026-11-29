@@ -3,7 +3,12 @@ import type {
   RouteHttpMethod,
   Scope,
 } from "../enums/scope.enum";
-import type { ExecutionContext } from "./pipeline.interface";
+import type {
+  ExceptionFilterLike,
+  ExecutionContext,
+  GuardLike,
+  InterceptorLike,
+} from "./pipeline.interface";
 import type { StandardSchemaV1 } from "./standard-schema.interface";
 import type { InjectionToken, Type } from "./type.interface";
 import type { VersionValue } from "./versioning.interface";
@@ -73,8 +78,7 @@ export interface ResponseDecoratorOptions {
   passthrough?: boolean;
 }
 
-export interface RequestMappingMetadata {
-  path?: string | string[];
+export interface RequestMappingMetadata extends RouteDecoratorOptions {
   method?: RequestMethod | RouteHttpMethod;
 }
 
@@ -158,12 +162,178 @@ export interface RedirectMetadata {
   readonly statusCode?: number;
 }
 
+/**
+ * OpenAPI security requirement map (`{ [schemeName]: scopes }`) bridged to `@bunest/swagger`.
+ */
+export type RouteSecurityRequirement = Readonly<
+  Record<string, readonly string[]>
+>;
+
+/**
+ * Flexible OpenAPI security requirement input accepted by `@Controller` and HTTP route decorators:
+ * - Scheme name string (e.g. `"bearer"`, `"api-key"`) -> `{ [name]: [] }`
+ * - Security requirement object (e.g. `{ oauth2: ["read:todos"] }`)
+ * - Array of scheme names / requirement objects
+ */
+export type RouteSecurityInput =
+  | string
+  | RouteSecurityRequirement
+  | readonly (string | RouteSecurityRequirement)[];
+
+/**
+ * Type reference input accepted inside inline `responses` definitions and bridged to `@bunest/swagger`.
+ */
+export type RouteResponseTypeInput =
+  | Type<unknown>
+  | Function
+  | readonly [Function]
+  | string
+  | (() => Type<unknown> | Function | readonly [Function]);
+
+/**
+ * Inline OpenAPI response definition accepted inside `RouteDecoratorOptions["responses"]`
+ * and bridged to `@bunest/swagger` without adding any runtime dependency from `@bunest/core`.
+ */
+export interface RouteResponseOption {
+  readonly description?: string;
+  readonly summary?: string;
+  readonly type?: RouteResponseTypeInput;
+  readonly isArray?: boolean;
+  readonly nullable?: boolean;
+  readonly standardSchema?: StandardSchemaV1;
+  readonly schema?: Readonly<Record<string, unknown>>;
+  readonly contentType?: string;
+  readonly example?: unknown;
+  readonly examples?: Readonly<
+    Record<string, { readonly summary: string; readonly value: unknown }>
+  >;
+  readonly headers?: Readonly<Record<string, unknown>>;
+  readonly content?: Readonly<Record<string, unknown>>;
+  readonly links?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Status-keyed OpenAPI response definitions map (e.g. `{ 404: "Todo not found", 200: { description: "OK", type: Todo } }`).
+ */
+export interface RouteResponsesMap {
+  readonly [status: number]: string | RouteResponseOption | undefined;
+  readonly default?: string | RouteResponseOption;
+  readonly "1XX"?: string | RouteResponseOption;
+  readonly "2XX"?: string | RouteResponseOption;
+  readonly "3XX"?: string | RouteResponseOption;
+  readonly "4XX"?: string | RouteResponseOption;
+  readonly "5XX"?: string | RouteResponseOption;
+}
+
+/**
+ * Unified inline route configuration options accepted by `@Get`, `@Post`, `@Put`, `@Patch`,
+ * `@Delete`, `@Options`, `@Head`, `@All`, `@Search`, `@Propfind`, `@Proppatch`, `@Mkcol`,
+ * `@Copy`, `@Move`, `@Lock`, `@Unlock`, `@QueryMethod`, `@RequestMapping`, and `@Sse`.
+ */
+export interface RouteDecoratorOptions {
+  /** Route path (or array of paths) relative to the controller prefix. Defaults to `""`. */
+  path?: string | string[];
+  /**
+   * Default HTTP response status code (shorthand alias for `httpCode`, equivalent to `@HttpCode(...)`).
+   * If both `httpCode` and `status` are provided, `httpCode` takes precedence.
+   */
+  status?: number;
+  /**
+   * Default HTTP response status code (equivalent to `@HttpCode(...)`).
+   * Takes precedence over `status` when both are provided.
+   */
+  httpCode?: number;
+  /** Static response headers (equivalent to stacked `@Header(name, value)`). */
+  headers?: Readonly<Record<string, string>>;
+  /** HTTP redirect target URL or `{ url, statusCode }` (equivalent to `@Redirect(...)`). */
+  redirect?: string | RedirectMetadata;
+  /** View template name to render (equivalent to `@Render(template)`). */
+  render?: string;
+  /** Route API version(s) (equivalent to `@Version(...)`). */
+  version?: VersionValue;
+  /** Route-level guards (equivalent to `@UseGuards(...guards)`). */
+  guards?: readonly GuardLike[];
+  /** Route-level pipes (equivalent to `@UsePipes(...pipes)`). */
+  pipes?: readonly PipeLike[];
+  /** Route-level interceptors (equivalent to `@UseInterceptors(...interceptors)`). */
+  interceptors?: readonly InterceptorLike[];
+  /** Route-level exception filters (equivalent to `@UseFilters(...filters)`). */
+  filters?: readonly ExceptionFilterLike[];
+  /** OpenAPI operation summary (equivalent to `@ApiOperation({ summary })`). */
+  summary?: string;
+  /** OpenAPI operation description (equivalent to `@ApiOperation({ description })`). */
+  description?: string;
+  /** Explicit OpenAPI `operationId` (equivalent to `@ApiOperation({ operationId })`). */
+  operationId?: string;
+  /** Marks the operation as deprecated in OpenAPI (equivalent to `@ApiOperation({ deprecated })`). */
+  deprecated?: boolean;
+  /** Shorthand single OpenAPI tag for this route (merged with `tags`, deduplicated). */
+  tag?: string;
+  /** OpenAPI tags for this route (equivalent to `@ApiTags(...tags)`). */
+  tags?: readonly string[];
+  /** Excludes this route from generated OpenAPI documents (equivalent to `@ApiExcludeEndpoint()`). */
+  apiExclude?: boolean;
+  /**
+   * Attaches OpenAPI Bearer authentication security requirement to this route
+   * (`true` -> `"bearer"`, or a custom security scheme name string).
+   */
+  bearerAuth?: boolean | string;
+  /** OpenAPI security requirement(s) for this route (equivalent to `@ApiSecurity(...)`). */
+  security?: RouteSecurityInput;
+  /**
+   * OpenAPI response definitions keyed by status code or `"default"`
+   * (e.g. `{ 404: "Todo not found", 200: { description: "Found", type: Todo } }`).
+   */
+  responses?: RouteResponsesMap;
+}
+
+/**
+ * Combined options accepted by `@Sse(...)`, unifying NestJS v12 `SseOptions`
+ * with inline route enhancers and OpenAPI documentation fields.
+ */
+export interface SseRouteOptions
+  extends SseOptions, Omit<RouteDecoratorOptions, "redirect" | "render"> {}
+
+/**
+ * Signature shared by all HTTP route method decorators (`@Get`, `@Post`, `@Put`, `@Patch`,
+ * `@Delete`, `@Options`, `@Head`, `@All`, `@Search`, WebDAV verbs, and `@QueryMethod`).
+ */
+export interface RouteMethodDecorator {
+  (path?: string | string[]): MethodDecorator;
+  (options: RouteDecoratorOptions): MethodDecorator;
+  (
+    path: string | string[],
+    options?: Omit<RouteDecoratorOptions, "path">,
+  ): MethodDecorator;
+}
+
 export interface ControllerOptions {
   path?: string | string[];
   host?: string | RegExp | Array<string | RegExp>;
   scope?: Scope;
   version?: VersionValue;
   durable?: boolean;
+  /** Shorthand single OpenAPI tag (merged with `tags`, deduplicated). */
+  tag?: string;
+  /** OpenAPI tags applied to every operation on this controller (equivalent to `@ApiTags(...)`). */
+  tags?: readonly string[];
+  /** Excludes this controller from generated OpenAPI documents (equivalent to `@ApiExcludeController()`). */
+  apiExclude?: boolean;
+  /**
+   * Attaches OpenAPI Bearer authentication security requirement to all routes
+   * on this controller (`true` -> `"bearer"`, or a custom security scheme name string).
+   */
+  bearerAuth?: boolean | string;
+  /** OpenAPI security requirement(s) applied to all routes on this controller (equivalent to `@ApiSecurity(...)`). */
+  security?: RouteSecurityInput;
+  /** Controller-level guards (equivalent to `@UseGuards(...guards)`). */
+  guards?: readonly GuardLike[];
+  /** Controller-level pipes (equivalent to `@UsePipes(...pipes)`). */
+  pipes?: readonly PipeLike[];
+  /** Controller-level interceptors (equivalent to `@UseInterceptors(...interceptors)`). */
+  interceptors?: readonly InterceptorLike[];
+  /** Controller-level exception filters (equivalent to `@UseFilters(...filters)`). */
+  filters?: readonly ExceptionFilterLike[];
 }
 
 export interface ControllerMetadata {

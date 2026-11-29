@@ -40,6 +40,15 @@ import {
   resolveComposedDecorators,
   type ResolvedDecoratorEntry,
 } from "../decorators";
+import {
+  extractApiOperationFromDecorators,
+  extractApiTagsFromDecorators,
+  extractControllerDecoratorAst,
+  extractHttpCodeFromDecorators,
+  extractRequestMethodFromExpr,
+  extractRouteDecoratorAst,
+  extractVersionFromDecorators,
+} from "../analyzer/http-decorator-ast";
 import { sanitizeTypeText } from "./emitter";
 import {
   selectActiveTypegenPlugins,
@@ -1746,67 +1755,104 @@ export class BunestTypegenScanner {
 
   // ─── 5. HTTP Routes Scanner (`@Controller` + `@Get`/`@Post`/...) ──────────
 
-  private extractControllerPrefixes(
-    cls: ClassDeclaration,
-  ): string[] | undefined {
-    const dec = cls
-      .getDecorators()
-      .find((d) => getDecoratorShortName(d) === "Controller");
+  private extractControllerMeta(cls: ClassDeclaration):
+    | {
+        readonly prefixes: string[];
+        readonly tags: string[];
+        readonly version?: string[];
+        readonly deprecated?: boolean;
+        readonly isGuarded: boolean;
+        readonly isPublic: boolean;
+      }
+    | undefined {
+    const classDecs = cls.getDecorators();
+    const dec = classDecs.find((d) => getDecoratorShortName(d) === "Controller");
     if (!dec) return undefined;
-    const firstArg = unwrapParensAndAs(
-      dec.getArguments()[0] as Expression | undefined,
+    const ctrlAst = extractControllerDecoratorAst(dec);
+    const mergedTags = Array.from(
+      new Set([...ctrlAst.tags, ...extractApiTagsFromDecorators(classDecs)]),
     );
-    if (!firstArg) return [""];
-    const direct = extractStringOrArrayLiterals(firstArg);
-    if (direct.length > 0) return direct;
-    if (Node.isObjectLiteralExpression(firstArg)) {
-      const pathInit = getPropertyInitializer(firstArg, "path");
-      const objPaths = extractStringOrArrayLiterals(pathInit);
-      return objPaths.length > 0 ? objPaths : [""];
-    }
-    return [""];
+    const classDecNames = new Set(classDecs.map(getDecoratorShortName));
+    const isGuarded =
+      ctrlAst.hasGuardsOrSecurity ||
+      classDecNames.has("UseGuards") ||
+      classDecNames.has("Authenticate") ||
+      classDecNames.has("ApiBearerAuth") ||
+      classDecNames.has("ApiBasicAuth") ||
+      classDecNames.has("ApiSecurity") ||
+      classDecNames.has("ApiOAuth2") ||
+      classDecNames.has("ApiCookieAuth");
+    const isPublic =
+      ctrlAst.isPublic === true || classDecNames.has("Public");
+    return {
+      prefixes: ctrlAst.prefixes,
+      tags: mergedTags,
+      version: extractVersionFromDecorators(classDecs) ?? ctrlAst.version,
+      deprecated: ctrlAst.deprecated,
+      isGuarded,
+      isPublic,
+    };
   }
 
-  private extractMethodHttpRoutes(
-    method: MethodDeclaration,
-  ): Array<{ httpMethod: string; path: string }> {
-    const out: Array<{ httpMethod: string; path: string }> = [];
+  private extractMethodHttpRoutes(method: MethodDeclaration): Array<{
+    readonly httpMethod: string;
+    readonly path: string;
+    readonly summary?: string;
+    readonly description?: string;
+    readonly tags: readonly string[];
+    readonly statusCode?: number;
+    readonly deprecated?: boolean;
+    readonly version?: readonly string[];
+    readonly isGuarded: boolean;
+    readonly isPublic: boolean;
+  }> {
+    const out: Array<{
+      readonly httpMethod: string;
+      readonly path: string;
+      readonly summary?: string;
+      readonly description?: string;
+      readonly tags: readonly string[];
+      readonly statusCode?: number;
+      readonly deprecated?: boolean;
+      readonly version?: readonly string[];
+      readonly isGuarded: boolean;
+      readonly isPublic: boolean;
+    }> = [];
     for (const dec of method.getDecorators()) {
       const shortName = getDecoratorShortName(dec);
       if (shortName in HTTP_METHOD_DECORATORS) {
         const httpMethod = HTTP_METHOD_DECORATORS[shortName]!;
-        const args = dec.getArguments();
-        const paths = extractStringOrArrayLiterals(
-          args[0] as Expression | undefined,
-        );
-        if (paths.length === 0) {
-          out.push({ httpMethod, path: "" });
-        } else {
-          for (const p of paths) {
-            out.push({ httpMethod, path: p });
-          }
+        const ast = extractRouteDecoratorAst(dec);
+        for (const p of ast.paths) {
+          out.push({
+            httpMethod,
+            path: p,
+            summary: ast.summary,
+            description: ast.description,
+            tags: ast.tags,
+            statusCode: ast.status,
+            deprecated: ast.deprecated,
+            version: ast.version,
+            isGuarded: ast.hasGuardsOrSecurity,
+            isPublic: ast.isPublic === true,
+          });
         }
       } else if (shortName === "RequestMapping") {
-        const arg = dec.getArguments()[0] as Expression | undefined;
-        const pathExpr = getPropertyInitializer(arg, "path");
-        const methodExpr = unwrapParensAndAs(
-          getPropertyInitializer(arg, "method"),
-        );
-        let httpMethod = "GET";
-        if (methodExpr) {
-          const text = methodExpr
-            .getText()
-            .replace(/^RequestMethod\./, "")
-            .replace(/^['"]|['"]$/g, "");
-          httpMethod = REQUEST_METHOD_ENUM_MAP[text] ?? "GET";
-        }
-        const paths = extractStringOrArrayLiterals(pathExpr);
-        if (paths.length === 0) {
-          out.push({ httpMethod, path: "" });
-        } else {
-          for (const p of paths) {
-            out.push({ httpMethod, path: p });
-          }
+        const ast = extractRouteDecoratorAst(dec);
+        const httpMethod = extractRequestMethodFromExpr(ast.methodExpr);
+        for (const p of ast.paths) {
+          out.push({
+            httpMethod,
+            path: p,
+            summary: ast.summary,
+            description: ast.description,
+            tags: ast.tags,
+            statusCode: ast.status,
+            deprecated: ast.deprecated,
+            version: ast.version,
+            isGuarded: ast.hasGuardsOrSecurity,
+            isPublic: ast.isPublic === true,
+          });
         }
       }
     }
@@ -2547,13 +2593,30 @@ export class BunestTypegenScanner {
     const filePath = sf.getFilePath();
 
     for (const cls of sf.getClasses()) {
-      const prefixes = this.extractControllerPrefixes(cls);
-      if (!prefixes) continue;
+      const ctrlMeta = this.extractControllerMeta(cls);
+      if (!ctrlMeta) continue;
+      const prefixes = ctrlMeta.prefixes;
       const controllerName = cls.getName() ?? "AnonymousController";
 
       for (const method of cls.getMethods()) {
         const httpRoutes = this.extractMethodHttpRoutes(method);
         if (httpRoutes.length === 0) continue;
+
+        const methodDecs = method.getDecorators();
+        const methodDecNames = new Set(methodDecs.map(getDecoratorShortName));
+        const methodApiOp = extractApiOperationFromDecorators(methodDecs);
+        const methodApiTags = extractApiTagsFromDecorators(methodDecs);
+        const methodHttpCode = extractHttpCodeFromDecorators(methodDecs);
+        const methodVersion = extractVersionFromDecorators(methodDecs);
+        const methodHasGuardDec =
+          methodDecNames.has("UseGuards") ||
+          methodDecNames.has("Authenticate") ||
+          methodDecNames.has("ApiBearerAuth") ||
+          methodDecNames.has("ApiBasicAuth") ||
+          methodDecNames.has("ApiSecurity") ||
+          methodDecNames.has("ApiOAuth2") ||
+          methodDecNames.has("ApiCookieAuth");
+        const methodHasPublicDec = methodDecNames.has("Public");
 
         const handlerName = method.getName();
         const imports: ExtractedImportRef[] = [];
@@ -2723,6 +2786,32 @@ export class BunestTypegenScanner {
               paramsTypeText = `{ ${entries.join("; ")} }`;
             }
 
+            const summary = methodApiOp.summary ?? route.summary;
+            const description = methodApiOp.description ?? route.description;
+            const tags = Array.from(
+              new Set([...ctrlMeta.tags, ...route.tags, ...methodApiTags]),
+            );
+            const statusCode = methodHttpCode ?? route.statusCode;
+            const deprecated =
+              methodApiOp.deprecated ?? route.deprecated ?? ctrlMeta.deprecated;
+            const resolvedVersions =
+              methodVersion ?? route.version ?? ctrlMeta.version;
+            const version =
+              resolvedVersions && resolvedVersions.length > 0
+                ? resolvedVersions.length === 1
+                  ? resolvedVersions[0]
+                  : resolvedVersions
+                : undefined;
+            const routeHasRequiredGuard =
+              route.isGuarded || methodHasGuardDec;
+            const effectivelyPublic =
+              methodHasPublicDec ||
+              route.isPublic ||
+              (ctrlMeta.isPublic && !routeHasRequiredGuard);
+            const isGuarded =
+              !effectivelyPublic &&
+              (ctrlMeta.isGuarded || routeHasRequiredGuard);
+
             routesMap.set(key, {
               key,
               method: route.httpMethod,
@@ -2735,6 +2824,13 @@ export class BunestTypegenScanner {
               handlerName,
               sourceFile: filePath,
               location: nodeToLocation(method.getNameNode()),
+              ...(summary !== undefined ? { summary } : {}),
+              ...(description !== undefined ? { description } : {}),
+              ...(tags.length > 0 ? { tags } : {}),
+              ...(statusCode !== undefined ? { statusCode } : {}),
+              ...(deprecated === true ? { deprecated: true } : {}),
+              ...(version !== undefined ? { version } : {}),
+              ...(isGuarded ? { isGuarded: true } : {}),
               imports: [...imports],
             });
           }

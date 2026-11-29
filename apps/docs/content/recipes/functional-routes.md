@@ -93,8 +93,6 @@ export default {
 
 ## 4. Compile to a Standalone Single Binary (`bunest build --compile`)
 
-Traditional NestJS apps struggle with bundlers and single-file executables because `emitDecoratorMetadata` requires TypeScript's reflection emission to survive bundling.
-
 In Bunest, both `bunest build` and `bunest build --compile` automatically run **`createBunestPlugin({ aotDiMetadata: true })`**, emitting static constructor DI metadata during bundling before compiling the binary:
 
 ```bash
@@ -102,19 +100,20 @@ In Bunest, both `bunest build` and `bunest build --compile` automatically run **
 bunest build
 
 # Compile into a self-contained native executable
-bunest build --compile --outfile dist/notes-api
-./dist/notes-api
+bunest build --compile
+./dist/main
 ```
+
+On Windows, run `.\dist\main.exe`. See [Deployment](/recipes/deployment) for runtime settings and files.
 
 You can still override plugin options in `bunest.config.ts` if needed:
 
 ```ts
-import { defineBunestConfig } from "@bunest/cli";
+import { defineBunestConfig } from "@bunest/core";
 
 export default defineBunestConfig({
   plugin: {
     aotDiMetadata: true,
-    expandAutoModuleGlobs: true,
   },
 });
 ```

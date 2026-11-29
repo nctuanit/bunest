@@ -10,7 +10,7 @@ import { MetadataRegistry } from "../metadata/metadata-registry";
 
 export type { ExceptionFilterLike, GuardLike, InterceptorLike, MiddlewareLike };
 
-function validateEnhancerItem(
+export function validateEnhancerItem(
   decoratorName: string,
   requiredMethod: string | undefined,
   item: unknown,

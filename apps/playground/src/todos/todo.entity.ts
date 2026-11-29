@@ -9,7 +9,7 @@ export interface TodoItem {
 @Entity("todos")
 export class Todo implements TodoItem {
   @PrimaryGeneratedColumn()
-  id!: number;
+  id: number;
 
   @Column({
     type: "text",
@@ -17,7 +17,7 @@ export class Todo implements TodoItem {
     description: "Todo title",
     example: "Try Bunest Playground",
   })
-  title!: string;
+  title: string;
 
   @Column({
     type: "boolean",
@@ -25,5 +25,5 @@ export class Todo implements TodoItem {
     description: "Whether the todo is completed",
     example: false,
   })
-  completed!: boolean;
+  completed: boolean;
 }

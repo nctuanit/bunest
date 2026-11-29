@@ -12,6 +12,11 @@ import { nodeToLocation } from "../typegen/scanner";
 import type { SourceLocation } from "../typegen/types";
 import type { BunestDiagnostic } from "./diagnostics";
 import {
+  extractControllerDecoratorAst,
+  extractRequestMethodFromExpr,
+  extractRouteDecoratorAst,
+} from "./http-decorator-ast";
+import {
   buildAddProviderToModuleEdit,
   buildConvertTypeImportEdit,
   type TextEditSpan,
@@ -562,105 +567,91 @@ function extractStaticRoutes(
 
       const controllerName = cls.getName() ?? "AnonymousController";
       const controllerLocation = nodeToLocation(cls.getNameNode() ?? cls);
-      const classPublic = classDecs.some(
-        (d) => getDecoratorShortName(d) === "Public",
-      );
+      const ctrlAst = extractControllerDecoratorAst(ctrlDec);
+      const classPublic =
+        ctrlAst.isPublic === true ||
+        classDecs.some((d) => getDecoratorShortName(d) === "Public");
 
-      let prefixes: string[] = [""];
-      let controllerVersions = extractVersionDecorator(classDecs);
+      const prefixes = ctrlAst.prefixes;
+      if (ctrlAst.computedPath) {
+        unknowns.push({
+          kind: "computed-route",
+          reason: `Controller "${controllerName}" uses computed route prefix "${ctrlAst.computedPath.getText()}".`,
+          location: nodeToLocation(ctrlAst.computedPath),
+        });
+      }
+      const controllerVersions =
+        extractVersionDecorator(classDecs) ?? ctrlAst.version;
 
-      const ctrlArg0 = ctrlDec.getArguments()[0] as Expression | undefined;
-      if (ctrlArg0) {
-        if (Node.isObjectLiteralExpression(ctrlArg0)) {
-          const pathProp = getObjectProp(ctrlArg0, "path");
-          if (pathProp) {
-            const parsed = extractStringOrArrayLiterals(pathProp);
-            if (parsed.computed) {
-              unknowns.push({
-                kind: "computed-route",
-                reason: `Controller "${controllerName}" uses computed path "${pathProp.getText()}".`,
-                location: nodeToLocation(pathProp),
-              });
-            }
-            if (parsed.values.length > 0) prefixes = parsed.values;
-          }
-          const verProp = getObjectProp(ctrlArg0, "version");
-          if (verProp) {
-            const parsedVer = extractStringOrArrayLiterals(verProp);
-            if (parsedVer.values.length > 0) {
-              controllerVersions = parsedVer.values;
-            }
-          }
-        } else {
-          const parsed = extractStringOrArrayLiterals(ctrlArg0);
-          if (parsed.computed) {
-            unknowns.push({
-              kind: "computed-route",
-              reason: `Controller "${controllerName}" uses computed route prefix "${ctrlArg0.getText()}".`,
-              location: nodeToLocation(ctrlArg0),
+      const pushInlineEnhancers = (
+        target: RouteExplainPipelineEntry[],
+        ast: {
+          readonly guards: readonly Expression[];
+          readonly interceptors: readonly Expression[];
+          readonly pipes: readonly Expression[];
+          readonly filters: readonly Expression[];
+        },
+        scope: RouteExplainPipelineScope,
+      ) => {
+        const groups: ReadonlyArray<
+          readonly [RouteExplainPipelineStage, readonly Expression[]]
+        > = [
+          ["guard", ast.guards],
+          ["interceptor", ast.interceptors],
+          ["pipe", ast.pipes],
+          ["filter", ast.filters],
+        ];
+        for (const [stage, exprs] of groups) {
+          for (const expr of exprs) {
+            target.push({
+              stage,
+              name: enhancerNameFromExpr(expr),
+              scope,
+              source: "static",
+              location: nodeToLocation(expr),
             });
           }
-          if (parsed.values.length > 0) prefixes = parsed.values;
         }
-      }
+      };
 
       const classPipeline = extractEnhancerDecorators(classDecs, "controller");
+      pushInlineEnhancers(classPipeline, ctrlAst, "controller");
 
       for (const method of cls.getMethods()) {
         const methodDecs = method.getDecorators();
-        const methodRoutes: Array<{ httpMethod: string; path: string }> = [];
+        const methodRoutes: Array<{
+          readonly httpMethod: string;
+          readonly path: string;
+          readonly version?: readonly string[];
+          readonly isPublic?: boolean;
+          readonly inlinePipeline: readonly RouteExplainPipelineEntry[];
+        }> = [];
 
         for (const dec of methodDecs) {
           const short = getDecoratorShortName(dec);
           const mappedMethod = HTTP_METHOD_DECORATORS[short];
-          if (mappedMethod) {
-            const arg0 = dec.getArguments()[0] as Expression | undefined;
-            if (!arg0) {
-              methodRoutes.push({ httpMethod: mappedMethod, path: "" });
-            } else {
-              const parsed = extractStringOrArrayLiterals(arg0);
-              if (parsed.computed) {
-                unknowns.push({
-                  kind: "computed-route",
-                  reason: `Handler "${controllerName}.${method.getName()}" uses computed route path "${arg0.getText()}".`,
-                  location: nodeToLocation(arg0),
-                });
-              }
-              if (parsed.values.length === 0) {
-                methodRoutes.push({ httpMethod: mappedMethod, path: "" });
-              } else {
-                for (const p of parsed.values) {
-                  methodRoutes.push({ httpMethod: mappedMethod, path: p });
-                }
-              }
-            }
-          } else if (short === "RequestMapping") {
-            const arg0 = dec.getArguments()[0] as Expression | undefined;
-            const pathExpr = getObjectProp(arg0, "path");
-            const methodExpr = getObjectProp(arg0, "method");
-            let httpMethod = "GET";
-            if (methodExpr) {
-              const txt = methodExpr
-                .getText()
-                .replace(/^.*\./, "")
-                .replace(/['"]/g, "")
-                .toUpperCase();
-              httpMethod = REQUEST_METHOD_ENUM_MAP[txt] ?? "GET";
-            }
-            const parsed = extractStringOrArrayLiterals(pathExpr);
-            if (parsed.computed) {
+          if (mappedMethod || short === "RequestMapping") {
+            const routeAst = extractRouteDecoratorAst(dec);
+            const httpMethod =
+              mappedMethod ??
+              extractRequestMethodFromExpr(routeAst.methodExpr);
+            if (routeAst.computedPath) {
               unknowns.push({
                 kind: "computed-route",
-                reason: `Handler "${controllerName}.${method.getName()}" uses computed @RequestMapping path.`,
-                location: nodeToLocation(pathExpr ?? dec),
+                reason: `Handler "${controllerName}.${method.getName()}" uses computed route path "${routeAst.computedPath.getText()}".`,
+                location: nodeToLocation(routeAst.computedPath),
               });
             }
-            if (parsed.values.length === 0) {
-              methodRoutes.push({ httpMethod, path: "" });
-            } else {
-              for (const p of parsed.values) {
-                methodRoutes.push({ httpMethod, path: p });
-              }
+            const inlinePipeline: RouteExplainPipelineEntry[] = [];
+            pushInlineEnhancers(inlinePipeline, routeAst, "handler");
+            for (const p of routeAst.paths) {
+              methodRoutes.push({
+                httpMethod,
+                path: p,
+                version: routeAst.version,
+                isPublic: routeAst.isPublic,
+                inlinePipeline,
+              });
             }
           }
         }
@@ -669,11 +660,10 @@ function extractStaticRoutes(
 
         const handlerName = method.getName();
         const handlerLocation = nodeToLocation(method.getNameNode());
-        const methodPublic =
-          classPublic ||
-          methodDecs.some((d) => getDecoratorShortName(d) === "Public");
-        const methodVersions =
-          extractVersionDecorator(methodDecs) ?? controllerVersions;
+        const methodDecPublic = methodDecs.some(
+          (d) => getDecoratorShortName(d) === "Public",
+        );
+        const methodDecVersions = extractVersionDecorator(methodDecs);
         const handlerPipeline = extractEnhancerDecorators(
           methodDecs,
           "handler",
@@ -702,21 +692,24 @@ function extractStaticRoutes(
           }
         }
 
-        const combinedPipeline: RouteExplainPipelineEntry[] = [
-          ...globalEnhancers,
-          ...classPipeline,
-          ...handlerPipeline,
-          ...paramPipeline,
-        ];
-
-        const versionList: readonly (string | undefined)[] =
-          methodVersions && methodVersions.length > 0
-            ? methodVersions
-            : [undefined];
-
         for (const prefix of prefixes) {
           for (const mr of methodRoutes) {
             const fullPath = joinRoutePath(prefix, mr.path);
+            const effectiveVersions =
+              methodDecVersions ?? mr.version ?? controllerVersions;
+            const versionList: readonly (string | undefined)[] =
+              effectiveVersions && effectiveVersions.length > 0
+                ? effectiveVersions
+                : [undefined];
+            const combinedPipeline: RouteExplainPipelineEntry[] = [
+              ...globalEnhancers,
+              ...classPipeline,
+              ...handlerPipeline,
+              ...mr.inlinePipeline,
+              ...paramPipeline,
+            ];
+            const methodPublic =
+              classPublic || methodDecPublic || mr.isPublic === true;
             for (const ver of versionList) {
               candidates.push({
                 method: mr.httpMethod,

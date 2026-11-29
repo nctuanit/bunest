@@ -43,12 +43,13 @@ export class AppModule {}
 
 Apply `@Authenticate()` at the controller or handler level, and inject the resolved session or user with `@CurrentSession()` / `@CurrentUser()`:
 
+This controller assumes a registered provider that returns a user with `id` and `email` and a session with `expiresAt`. `AuthenticationModule.forRoot({})` initializes the module and its guard. Register a credential provider for the guard to use. See the [runnable sign-in example](https://github.com/nctuanit/bunest/tree/main/examples/modern-auth-integrations).
+
 @@filename(account.controller.ts)
 
 ```ts
-import { Controller, Get, Post } from "@bunest/core";
-import { CurrentUser, Public } from "@bunest/security";
-import { Authenticate, CurrentSession } from "@bunest/security/auth";
+import { Controller, Get } from "@bunest/core";
+import { Authenticate, CurrentSession, CurrentUser, Public } from "@bunest/security/auth";
 
 @Authenticate()
 @Controller("account")
@@ -58,35 +59,33 @@ export class AccountController {
     @CurrentUser() user: { id: string; email: string },
     @CurrentSession() session: { id: string; expiresAt: Date },
   ) {
-    return { user, sessionId: session.id, expiresAt: session.expiresAt };
+    return { id: user.id, email: user.email, expiresAt: session.expiresAt };
   }
 
   @Public()
-  @Post("login")
-  login() {
-    // Public sign-in route bypasses @Authenticate()
+  @Get("status")
+  status() {
     return { ok: true };
   }
 }
 ```
 
-## Password Hashing with `PasswordService`
+## Password Hashing with `PasswordHasher`
 
-Never roll custom password hashing. Use `PasswordService` (powered by `Bun.password` Argon2id with safe memory/time defaults):
+Never roll custom password hashing. Use `PasswordHasher` (powered by `Bun.password` Argon2id with safe memory/time defaults):
 
 @@filename(auth.service.ts)
 
 ```ts
 import { Injectable, UnauthorizedException } from "@bunest/core";
-import { PasswordService } from "@bunest/security";
+import { PasswordHasher } from "@bunest/security/auth";
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly passwords: PasswordService) {}
+  constructor(private readonly passwords: PasswordHasher) {}
 
-  async register(email: string, plainPassword: string) {
-    const passwordHash = await this.passwords.hash(plainPassword);
-    return { email, passwordHash };
+  hashForStorage(plainPassword: string) {
+    return this.passwords.hash(plainPassword);
   }
 
   async verifyLogin(plainPassword: string, storedHash: string) {
@@ -100,10 +99,17 @@ export class AuthService {
 
 ## Refresh-Token Rotation & Reuse Detection
 
-When refresh tokens are rotated on every use, Bunest tracks each token's **family ID**. If a previously rotated (already spent) refresh token is presented again—indicating token theft—the entire token family is immediately revoked and an audit event is emitted via `AuthenticationEvents`.
+Bunest tracks rotated refresh tokens by family. Presenting a previously spent token triggers family revocation and an authentication event when reuse detection identifies the replay. Treat this as a signal to investigate. Access tokens already issued follow the verification and expiry rules of their provider, so revoking a refresh family alone does not invalidate a JWT at every verifier.
+
+## Protocol references and deployment settings
+
+- **Browser sessions.** Use HTTPS and secure, HTTP-only cookies in production. Choose `SameSite` for the actual deployment and configure CSRF protection separately for cookie-authenticated writes. Use a shared store when replicas need to see the same sessions or revocations. [Cookies and CORS](/techniques/cookies-cors)
+- **JWT and JWKS.** Configure the expected issuer, audience, permitted signing algorithm, and a trusted verification key or JWKS URL. Use access tokens intended for this API. An OIDC ID token identifies the user to its client and belongs to a separate validation flow. [JWT Best Current Practices (RFC 8725)](https://www.rfc-editor.org/rfc/rfc8725.html) · [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
+- **OAuth 2.0 and OIDC.** Use authorization code flow with PKCE `S256`, an exact registered redirect URI, and state bound to the requesting browser. For OIDC, validate the issuer, audience, signature, expiration, and nonce when one was sent. A provider's OAuth 2.0 profile endpoint is a separate integration from OIDC ID-token validation. [OAuth 2.0 Security Best Current Practice (RFC 9700)](https://www.rfc-editor.org/rfc/rfc9700.html) · [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
+- **Passkeys.** Configure the relying-party ID and trusted origin for the deployment. Keep short-lived challenges single-use and persist credential records across restarts. Choose user-verification requirements appropriate to the action. [Web Authentication (W3C)](https://www.w3.org/TR/webauthn-3/)
 
 ## Testing Custom Stores (`@bunest/security/testing`)
 
-If you implement a custom `SessionStore` or `RefreshTokenStore` (for PostgreSQL, Redis, or DynamoDB), verify it against the official store contract test suite exported from `@bunest/security/testing` so edge cases like expiration, atomic rotation, and family revocation are guaranteed to behave identically.
+If you implement a custom `SessionStore` or `RefreshTokenStore` (for PostgreSQL, Redis, or DynamoDB), verify it against the `authenticationStoreContract()` suite exported from `@bunest/security/testing` to exercise expiration, concurrent rotation, and family revocation.
 
 > info **Next Steps** Integrate external modern providers in [Modern Auth Integrations (Better Auth, Clerk, Supabase, Auth0, Auth.js, Lucia)](/security/modern-auth-integrations), add policy-based access control in [Authorization](/security/authorization), or configure hardening headers & rate limits in [Security Module](/security/security-module).

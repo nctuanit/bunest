@@ -21,7 +21,6 @@ bun add @bunest/validation
 ## Quick Start
 
 ```ts
-import "reflect-metadata";
 import { Body, BunestFactory, Controller, Module, Post } from "@bunest/core";
 import { ValidationPipe } from "@bunest/validation";
 import { IsEmail, IsString, MinLength } from "@bunest/validation/validator";
@@ -73,3 +72,7 @@ await app.listen(3000);
 - [Bunest Documentation](../../README.md)
 - [ADR-015: Bun-Native DTO Validation & Transformation Engine](../../docs/adr/ADR-015.md)
 - [ADR-016: 37 → 19 Package Consolidation & Bun 1.4.5 Native API Alignment](../../docs/adr/ADR-016.md)
+
+## Async constraints
+
+Mark a custom constraint with `@ValidatorConstraint({ async: true })` and attach it with `@Validate(ConstraintClass)`. Use `validate()` or `ValidationPipe` to await async rules. `validateSync()` skips marked constraints. See the [validation guide](../../apps/docs/content/techniques/validation.md) for execution order and conditional validation.

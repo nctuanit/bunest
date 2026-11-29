@@ -6,6 +6,8 @@ Bunest compiles routes, DI graphs, validation schemas, and declarative repositor
 
 Use the official `oven/bun` image with a minimal runtime stage so your production container stays small and fast to cold-start:
 
+This Dockerfile assumes the app has a `build` script that emits `dist/main.js` and a `/health/live` endpoint. Copy any additional build configuration into the builder stage.
+
 @@filename(Dockerfile)
 
 ```dockerfile
@@ -37,16 +39,20 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
 CMD ["bun", "run", "dist/main.js"]
 ```
 
-## 2. Single-File Executable (`bun build --compile`)
+## 2. Build a standalone executable
 
-Because Bunest has **zero external runtime dependencies**, you can ship your entire API as a single self-contained native binary with `bun build --compile`:
+From the application directory, use the Bunest CLI to package the app with the Bun runtime. The CLI emits constructor DI metadata by default and expands `@AutoModule()` globs into a build-time manifest.
 
 ```bash
-bun build src/main.ts --compile --minify --outfile dist/my-api
-./dist/my-api
+bunest build --compile --minify
+./dist/main
 ```
 
-> tip **Metadata Plugin** If your build bundles legacy decorator metadata across packages, wire `bunestMetadataPlugin()` from `@bunest/cli` into your `Bun.build()` script so reflection metadata is preserved cleanly.
+On Windows, run `.\dist\main.exe` in PowerShell. These paths assume a `src/main.ts` entry point and the default `dist` output directory. Use `--outdir` to change the directory. The CLI currently builds for the build host's operating system and architecture. Build on a runner that matches the deployment target.
+
+Run the executable directly on the deployment host. Supply secrets, database URLs, and identity provider settings at runtime. Deploy files read from the filesystem, such as SQL migrations or templates, alongside the executable or configure them for embedding. Compile mode bypasses the ESM build's `compilerOptions.assets` copy step.
+
+Smoke-test the executable from a clean directory with deployment settings. Check a health endpoint, a protected endpoint, and paths to runtime files. If the app uses a database, Redis, or an external identity provider, check connectivity from the target environment. [Bun executable documentation](https://bun.com/docs/compiler/executables) · [Bunest CLI](/observability/cli)
 
 ## 3. Graceful Shutdown
 
@@ -78,17 +84,26 @@ await app.listen(port, "0.0.0.0");
 
 Expose separate `/health/live` (process is responsive) and `/health/ready` (DB/Redis dependencies are reachable) endpoints using [`@bunest/observability`](/observability/observability):
 
+This example assumes an application-provided `DatabaseService` whose `ping()` runs a bounded database check.
+
+Import `TerminusModule` in the module that declares this controller.
+
 @@filename(health.controller.ts)
 
 ```ts
 import { Controller, Get } from "@bunest/core";
-import { HealthCheck, HealthCheckService } from "@bunest/observability";
-import { Public } from "@bunest/security";
+import { HealthCheck, HealthCheckService, HealthIndicatorService } from "@bunest/observability";
+import { Public } from "@bunest/security/auth";
+import { DatabaseService } from "./database.service";
 
 @Public()
 @Controller("health")
 export class HealthController {
-  constructor(private readonly health: HealthCheckService) {}
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly indicators: HealthIndicatorService,
+    private readonly database: DatabaseService,
+  ) {}
 
   @Get("live")
   @HealthCheck()
@@ -100,7 +115,15 @@ export class HealthController {
   @HealthCheck()
   ready() {
     return this.health.check([
-      async () => ({ database: { status: "up" } }),
+      async () => {
+        const database = this.indicators.check("database");
+        try {
+          await this.database.ping();
+          return database.up();
+        } catch {
+          return database.down("Database unavailable");
+        }
+      },
     ]);
   }
 }

@@ -34,7 +34,7 @@ export class AppModule {}
 
 ## Repository khai báo nhận biết Dialect
 
-`@Repository` + `CrudRepository` tự động sinh placeholder và trích dẫn định danh đúng theo dialect (`$1` / `"id"` / `RETURNING *` trên PostgreSQL; `?` / `` `id` `` trên MySQL/MariaDB; `?` / `"id"` trên SQLite/LibSQL/D1):
+`@Repository` + `CrudRepository` tự động sinh placeholder và trích dẫn định danh đúng theo dialect (`$1` / `"id"` / `RETURNING *` trên PostgreSQL; `?` / `` `id` `` trên MySQL/MariaDB; `?` / `"id"` trên SQLite/LibSQL/D1). Dùng **`@Query(sql, options?)`** trên các property có định kiểu (không dùng `!:` và không cần thân hàm giả) cho truy vấn SQL tham số hóa tùy chỉnh:
 
 @@filename(order.repository.ts)
 
@@ -43,8 +43,9 @@ import {
   Column,
   CrudRepository,
   Entity,
-  Repository,
   PrimaryGeneratedColumn,
+  Query,
+  Repository,
 } from "@bunest/orm";
 
 @Entity("orders")
@@ -67,12 +68,23 @@ export abstract class OrderRepository extends CrudRepository<Order, number> {
   abstract findAllByCustomerIdOrderByIdDesc(customerId: string): Promise<Order[]>;
   abstract countByStatus(status: string): Promise<number>;
 
-  async updateStatus(id: number, status: string): Promise<number> {
-    const result = await this.execute("UPDATE orders SET status = :status WHERE id = :id", { id, status });
-    return result.affectedRows;
-  }
+  @Query("SELECT * FROM orders WHERE status = $1")
+  public findByStatusSql: (status: string) => Promise<Order[]>;
+
+  @Query("SELECT * FROM orders WHERE id = :id", { mode: "one" })
+  public findOneByIdSql: (params: { id: number }) => Promise<Order | null>;
+
+  @Query("UPDATE orders SET status = :status WHERE id = :id", {
+    mode: "execute",
+  })
+  public updateStatus: (params: {
+    id: number;
+    status: string;
+  }) => Promise<number>;
 }
 ```
+
+> info **Các chế độ trả về của `@Query`** `@Query(sql, options?)` hỗ trợ cả tham số vị trí (`$1`, `?`) lẫn tham số theo tên (`:param`) trên mọi dialect (tự bỏ qua chuỗi literal, comment và ép kiểu PostgreSQL `::cast`) với các mode `"auto" | "many" | "one" | "scalar" | "count" | "exists" | "execute" | "changes" | "runResult" | "void"` cùng tùy chọn `mapRows: false`. Xem bảng chế độ đầy đủ tại [Bunest ORM](/data/orm-adapters).
 
 ## Giao dịch khai báo `@Transactional()`
 
@@ -91,7 +103,7 @@ export class CheckoutService {
 
   @Transactional()
   async markPaid(orderId: number) {
-    return this.orders.updateStatus(orderId, "paid");
+    return this.orders.updateStatus({ id: orderId, status: "paid" });
   }
 }
 ```

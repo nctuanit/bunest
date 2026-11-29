@@ -523,7 +523,7 @@ export const VI_PAGE_META: Record<
   "recipes/vscode-extension": {
     title: "VS Code Extension",
     description:
-      "Live typegen không cần lưu file, xem trước SQL repository, Delombok, chẩn đoán tĩnh, đồ thị DI và HTTP runner.",
+      "Live typegen không cần lưu file, tô sáng cú pháp SQL & IntelliSense cho @Query, xem trước SQL repository, chẩn đoán tĩnh, đồ thị DI và HTTP runner.",
   },
   "faq/common-errors": {
     title: "Danh mục lỗi (BUNEST_E*)",

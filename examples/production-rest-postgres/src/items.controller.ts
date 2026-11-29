@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Post,
@@ -14,8 +13,7 @@ import { ItemsService, type ItemResponse } from "./items.service";
 export class ItemsController {
   constructor(private readonly itemsService: ItemsService) {}
 
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
+  @Post({ status: HttpStatus.CREATED })
   create(@Body() dto: CreateItemDto): Promise<ItemResponse> {
     return this.itemsService.create(dto);
   }

@@ -36,6 +36,8 @@ bunx @bunest/cli --help
 | --- | --- | --- |
 | **ESM Bundle (mặc định)** | `bunest build --target bun\|node\|browser --sourcemap none\|linked\|inline\|external --minify` | Xuất `dist/*.js` qua `Bun.build({ format: "esm" })`, tự copy `assets` và tùy chọn sinh `.d.ts` |
 | **Standalone Native Binary** | `bunest build --compile --minify --bytecode` | Biên dịch thành 1 file thực thi độc lập (`dist/main` hoặc `dist/main.exe`) qua `bun build --compile` kèm tùy chọn `--bytecode` để giảm thời gian khởi động |
+
+`--compile` đặt tên file theo entry point và thêm `.exe` trên Windows. Dùng `--outdir` để đổi thư mục. Tùy chọn `--target bun|node|browser` áp dụng cho bundle ESM. CLI hiện không chuyển target hệ điều hành hoặc CPU cho bước compile. Xem [Triển khai](/recipes/deployment).
 | **Gói lưu trữ phát hành (`.tar.gz`)** | `bunest build --archive` (hoặc `bunest deploy --archive`) | Nén thư mục build đầu ra thành `.tar.gz` không phụ thuộc ngoài qua `Bun.Archive` |
 | **Watch Mode** | `bunest build --watch` | Tự động rebuild khi file nguồn thay đổi |
 

@@ -1,30 +1,19 @@
-import { ApiProperty, ApiPropertyOptional } from "@bunest/swagger";
-import { Type } from "@bunest/validation/transformer";
-import {
-  IsEmail,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  MinLength,
-} from "@bunest/validation/validator";
+import { Prop } from "@bunest/validation";
 
 export class CreateUserDto {
-  @ApiProperty({ example: "Ada Lovelace", minLength: 2 })
-  @IsString()
-  @MinLength(2)
+  @Prop({ string: true, minLength: 2, example: "Ada Lovelace" })
   name: string;
 
-  @ApiProperty({ example: "ada@bunest.dev", format: "email" })
-  @IsEmail()
+  @Prop({ email: true, format: "email", example: "ada@bunest.dev" })
   email: string;
 
-  @ApiPropertyOptional({ example: 36, minimum: 13, maximum: 150 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(13)
-  @Max(150)
+  @Prop({
+    optional: true,
+    type: () => Number,
+    int: true,
+    min: 13,
+    max: 150,
+    example: 36,
+  })
   age?: number;
 }

@@ -115,3 +115,5 @@ Attach `@UseGuards(WsAuthGuard)`, `@UsePipes(new ValidationPipe())`, and `@UseFi
 ## Custom Adapters & Multi-Instance Scaling
 
 By default, Bunest uses `BunWebSocketAdapter` backed by `Bun.serve({ websocket })`. For multi-node deployments, call `app.useWebSocketAdapter(customAdapter)` with an `AbstractWsAdapter` subclass backed by Redis Pub/Sub (`Bun.RedisClient`) to fan out `server.to(room).emit(...)` across instances.
+
+For the opening handshake and framing, see [The WebSocket Protocol (RFC 6455)](https://www.rfc-editor.org/rfc/rfc6455.html). The gateway message names, acknowledgments, and rooms documented here are application-level conventions.

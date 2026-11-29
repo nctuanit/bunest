@@ -52,9 +52,9 @@ Or in a single file:
 ```ts
 import { BunestFactory, Controller, Get, Module, Param } from "@bunest/core";
 
-@Controller("/hello")
+@Controller("/hello", { tag: "hello" })
 class AppController {
-  @Get(":name")
+  @Get(":name", { summary: "Greet a caller by name" })
   greet(@Param("name") name: string) {
     return { message: `Hello, ${name}!` };
   }
@@ -107,7 +107,7 @@ Bunest is engineered to work seamlessly with AI coding agents (Cursor, Claude Co
 
 ## VS Code Extension
 
-First-class IDE support for VS Code, Cursor, and Antigravity IDE ([`apps/vscode-bunest`](./apps/vscode-bunest)) with live zero-save typegen, declarative repository autocomplete & SQL preview, Route Explain & quick fixes, HTTP Studio (with Save as Test), Live Inspector, static diagnostics, and an interactive DI graph.
+First-class IDE support for VS Code, Cursor, and Antigravity IDE ([`apps/vscode-bunest`](./apps/vscode-bunest)) with live zero-save typegen, standard SQL syntax highlighting & IntelliSense/Runner for `@Query(...)`, declarative repository autocomplete & SQL preview, Route Explain & quick fixes, HTTP Studio (with Save as Test), Live Inspector, static diagnostics, and an interactive DI graph.
 
 Download the latest `.vsix` from **[GitHub Releases](https://github.com/nctuanit/bunest/releases)**:
 
@@ -122,6 +122,7 @@ code --install-extension vscode-bunest-<version>.vsix
 Full bilingual (English / Vietnamese) guides, API references, and examples are available at **[nctuanit.github.io/bunest](https://nctuanit.github.io/bunest/)**:
 
 - [Quickstart Guide](./docs/quickstart.md) — Build, document, and test a REST CRUD API
+- [Deployment Guide](./apps/docs/content/recipes/deployment.md) — Run a bundle in a container or build a standalone executable
 - [Production Preview Runbook](./docs/production-preview.md) · [Support & Versioning Policy](./docs/support-policy.md)
 - [Architecture & ADRs](./docs/architecture.md) · [ADR Index](./docs/adr/README.md)
 - [NestJS Migration Guide](./docs/nestjs-migration.md) · [NestJS v12 Conformance Report](./tests/nestjs-conformance/CONFORMANCE_REPORT.md)

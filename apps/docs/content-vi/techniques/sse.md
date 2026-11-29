@@ -66,3 +66,5 @@ source.addEventListener("tick", (event) => {
   console.log("Tick:", payload.seq, payload.timestamp);
 });
 ```
+
+Trình duyệt đọc `text/event-stream` qua `EventSource`. Event ID cho phép client gửi `Last-Event-ID` khi kết nối lại. Để gửi tiếp sự kiện từ ID đó, ứng dụng cần nguồn dữ liệu có thể phát lại. [HTML Standard, Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)

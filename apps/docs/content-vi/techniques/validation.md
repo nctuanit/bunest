@@ -20,11 +20,47 @@ await app.listen(3000);
 
 > info **Thực thi theo lựa chọn (Opt-In Execution — ADR-005 / ADR-015)** Các validation decorator (`@IsEmail()`, `@MinLength()`) chỉ đăng ký metadata — chúng **không** kiểm tra request đầu vào trừ khi có `ValidationPipe` được gắn vào. Các endpoint không có DTO hoặc không dùng `ValidationPipe` sẽ không tốn bất kỳ chi phí validation nào.
 
+### Constraint bất đồng bộ
+
+Dùng `@ValidatorConstraint({ async: true })` cho constraint có `validate()` trả về promise, rồi gắn `@Validate(ConstraintClass)` lên trường DTO. `ValidationPipe` và `await validate(dto)` chờ kết quả. `validateSync(dto)` bỏ qua constraint được đánh dấu async.
+
+`@ValidateIf()` nhận predicate đồng bộ. Nếu chỉ được gọi hệ thống bên ngoài sau khi toàn bộ DTO hợp lệ về cấu trúc, hãy thực hiện kiểm tra đó ở một bước ứng dụng sau khi pipe thành công. Thứ tự decorator và `stopAtFirstError` không đảm bảo mọi kiểm tra cấu trúc hoàn tất trước khi constraint async bắt đầu.
+
 ## Viết các DTO có kiểm tra hợp lệ
 
-Dùng các ràng buộc từ `@bunest/validation/validator` và `@Type()` tường minh từ `@bunest/validation/transformer` cho DTO lồng nhau, mảng, và chuyển đổi kiểu số tường minh (các DTO `class-validator` / `class-transformer` có sẵn cũng tự động tiếp tục hoạt động bình thường):
+Dùng **`@Prop(...)`** từ `@bunest/validation` để gộp ràng buộc kiểm tra, ép kiểu/chuyển đổi chủ động (`coerce: true`, `type`, `expose`/`exclude`) và metadata OpenAPI/Swagger (`description`, `example`, `deprecated`, `format`, `nullable`, v.v.) trong một decorator duy nhất — hoặc dùng các decorator xếp chồng từ `@bunest/validation/validator` + `@bunest/validation/transformer` (các DTO `class-validator` / `class-transformer` có sẵn cũng tự động tiếp tục hoạt động bình thường):
 
 @@filename(create-order.dto.ts)
+@@tab(Tối giản `@Prop()`)
+
+```ts
+import { Prop } from "@bunest/validation";
+
+export class OrderItemDto {
+  @Prop({ example: "SKU-001" })
+  sku: string;
+
+  @Prop({ int: true, min: 1, coerce: true, example: 2 })
+  quantity: number;
+}
+
+export class CreateOrderDto {
+  @Prop({ email: true, example: "ada@bunest.dev" })
+  customerEmail: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  customerName: string;
+
+  @Prop({ nested: () => OrderItemDto, array: true, minItems: 1 })
+  items: OrderItemDto[];
+
+  @Prop({ optional: true, example: "WELCOME10" })
+  promoCode?: string;
+}
+```
+
+@@switch
+@@tab(Decorator xếp chồng)
 
 ```ts
 import { Type } from "@bunest/validation/transformer";
@@ -173,3 +209,5 @@ export class UsersController {
   }
 }
 ```
+
+Khả năng tương tác giữa các thư viện schema dựa trên [giao diện Standard Schema V1](https://standardschema.dev/). Xác thực dữ liệu và chuyển đổi sang JSON Schema là hai khả năng riêng. Kiểm tra khả năng thư viện cung cấp trước khi dùng cùng schema cho request và OpenAPI.

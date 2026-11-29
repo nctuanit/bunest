@@ -1,4 +1,5 @@
 import {
+  Query,
   Repository,
   SoftDelete,
   runWithIgnoredScopes,
@@ -15,14 +16,22 @@ export abstract class OrderRepository {
 
   abstract findAllByStatus(status: string): Promise<OrderEntity[]>;
 
-  async findSummaryByOrderCode(
+  @Query(
+    "SELECT id, order_code AS orderCode, status FROM orders WHERE order_code = $1 AND deleted_at IS NULL LIMIT 1",
+    { mode: "one", mapRows: false },
+  )
+  public findSummaryByOrderCode: (
     orderCode: string,
-  ): Promise<Pick<OrderEntity, "id" | "orderCode" | "status"> | null> {
-    return this.queryOne<Pick<OrderEntity, "id" | "orderCode" | "status">>(
-      'SELECT id, order_code AS orderCode, status FROM orders WHERE order_code = :orderCode AND deleted_at IS NULL LIMIT 1',
-      { orderCode },
-    );
-  }
+  ) => Promise<Pick<OrderEntity, "id" | "orderCode" | "status"> | null>;
+
+  @Query(
+    "UPDATE orders SET status = :status WHERE order_code = :orderCode AND deleted_at IS NULL",
+    { mode: "execute" },
+  )
+  public updateStatusByOrderCodeSql: (params: {
+    orderCode: string;
+    status: string;
+  }) => Promise<number>;
 
   abstract findPageByStatus(
     status: string,

@@ -8,6 +8,7 @@ import {
   relative,
   resolve,
 } from "@bunest/core";
+import { parseHttpStatusToken } from "../analyzer/http-decorator-ast";
 
 export interface BunestMetadataPluginOptions {
   /**
@@ -1022,7 +1023,7 @@ function analyzeTypeExpression(
     };
   }
 
-  // Generic class type parameter (e.g. `data!: T` inside `export class ApiResponse<T>`)
+  // Generic class type parameter (e.g. `data: T` inside `export class ApiResponse<T>`)
   if (classTypeParams?.has(cleaned)) {
     return {
       isArray: false,
@@ -2088,6 +2089,52 @@ const HTTP_METHOD_DECORATORS = new Map<
   ["All", { method: "ALL", defaultStatus: 200 }],
 ]);
 
+function extractInlineStatusFromRawArgs(rawArgs: string): number | undefined {
+  if (!rawArgs.includes("{")) return undefined;
+  const { masked } = maskCommentsAndStrings(rawArgs);
+  // Find a top-level object literal argument in decorator args
+  let depth = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]!;
+    if (ch === "(" || ch === "[") {
+      depth++;
+    } else if (ch === ")" || ch === "]") {
+      depth--;
+    } else if (ch === "{" && depth === 0) {
+      const closeBrace = findMatchingDelimiter(masked, i, "{", "}");
+      if (closeBrace === -1) break;
+      const innerRaw = rawArgs.slice(i + 1, closeBrace);
+      const innerMasked = masked.slice(i + 1, closeBrace);
+      // Split top-level comma-separated object properties
+      let propStart = 0;
+      let innerDepth = 0;
+      let foundStatus: number | undefined;
+      for (let j = 0; j <= innerMasked.length; j++) {
+        const c = innerMasked[j];
+        if (c === "{" || c === "[" || c === "(") innerDepth++;
+        else if (c === "}" || c === "]" || c === ")") innerDepth--;
+        if (innerDepth === 0 && (c === "," || j === innerMasked.length)) {
+          const entry = innerRaw.slice(propStart, j).trim();
+          propStart = j + 1;
+          const m = /^(?:['"])?(httpCode|status)(?:['"])?\s*:\s*([\s\S]+)$/.exec(
+            entry,
+          );
+          if (!m) continue;
+          const key = m[1]!;
+          const parsed = parseHttpStatusToken(m[2]!);
+          if (parsed !== undefined) {
+            if (key === "httpCode") return parsed;
+            foundStatus = parsed;
+          }
+        }
+      }
+      if (foundStatus !== undefined) return foundStatus;
+      i = closeBrace;
+    }
+  }
+  return undefined;
+}
+
 function parseControllerMethods(
   source: string,
   masked: string,
@@ -2225,9 +2272,15 @@ function parseControllerMethods(
 
     const httpInfo = HTTP_METHOD_DECORATORS.get(httpDec.shortName)!;
     const httpCodeDec = decorators.find((d) => d.shortName === "HttpCode");
+    const explicitHttpCode = httpCodeDec
+      ? parseHttpStatusToken(httpCodeDec.rawArgs)
+      : undefined;
+    const inlineStatus = extractInlineStatusFromRawArgs(httpDec.rawArgs);
     let status: number | undefined;
-    if (httpCodeDec && /^\d+$/.test(httpCodeDec.rawArgs)) {
-      status = Number(httpCodeDec.rawArgs);
+    if (explicitHttpCode !== undefined) {
+      status = explicitHttpCode;
+    } else if (inlineStatus !== undefined) {
+      status = inlineStatus;
     } else if (!skipAutoHttpCode) {
       status = httpInfo.defaultStatus;
     }

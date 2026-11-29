@@ -101,13 +101,14 @@ export class UsersModule {}
 
 ## Spring Data-Style Declarative Repositories (`@Repository` + `CrudRepository`)
 
-In addition to `OrmRepository<Entity>` (`@InjectRepository(Entity)`), `@bunest/orm` includes a compiled-once declarative repository engine working across all SQL dialects (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`):
+In addition to `OrmRepository<Entity>` (`@InjectRepository(Entity)`), `@bunest/orm` includes a compiled-once declarative repository engine working across all SQL dialects (`sqlite`, `postgres`, `mysql`, `mariadb`, `libsql`, `d1`). Declare derived finder methods with `abstract` and custom parameterized SQL queries with **`@Query(sql, options?)`** directly as typed class properties (no `!:` assertion and no dummy method body — `strictPropertyInitialization: false` is enabled by default):
 
 @@filename(user.repository.ts)
 
 ```ts
 import {
   CrudRepository,
+  Query,
   Repository,
 } from "@bunest/orm";
 import { User } from "./user.entity";
@@ -117,14 +118,43 @@ export abstract class UserRepository extends CrudRepository<User, number> {
   abstract findByEmail(email: string): Promise<User | null>;
   abstract existsByEmail(email: string): Promise<boolean>;
 
-  async updateEmail(id: number, email: string): Promise<number> {
-    const result = await this.execute("UPDATE users SET email = :email WHERE id = :id", { id, email });
-    return result.affectedRows;
-  }
+  @Query("SELECT * FROM users WHERE active = $1")
+  public findByActiveSql: (active: boolean) => Promise<User[]>;
+
+  @Query("SELECT * FROM users WHERE id = :id", { mode: "one" })
+  public findOneByIdSql: (params: { id: number }) => Promise<User | null>;
+
+  @Query("UPDATE users SET email = :email WHERE id = :id", {
+    mode: "execute",
+  })
+  public updateEmail: (params: {
+    id: number;
+    email: string;
+  }) => Promise<number>;
 }
 ```
 
 Pass `OrmModule.forFeature([UserRepository])` (or enable `autoRegisterRepositories: true` on `OrmModule.forRoot()`) and inject `UserRepository` directly by class type (`constructor(private readonly users: UserRepository)`).
+
+### Custom SQL Queries (`@Query`)
+
+`@Query(sql, options?)` compiles once at bootstrap, translates placeholders to the active database dialect (`?` on SQLite/MySQL/MariaDB/LibSQL/D1, `$1..$n` on PostgreSQL/CockroachDB, `@p1..@pn` on MSSQL), and binds compiled executors onto the repository instance.
+
+- **Positional & named parameters:** Use positional placeholders (`$1`, `$2`, or `?`) with positional arguments (`repo.findByActiveSql(true)`), or named placeholders (`:id`, `:email`) with a plain object or DTO (`repo.findOneByIdSql({ id: 1 })`). SQL string literals, SQL comments, PostgreSQL type casts (`::text`, `::uuid`), and dollar-quoted blocks (`$$...$$`) are safely skipped.
+- **Options (`OrmQueryOptions`):** `{ mode?: OrmQueryReturnMode; single?: boolean; mapRows?: boolean }` — rows are hydrated into `@Entity` instances by default (set `mapRows: false` to return raw row objects).
+- **AOP stacking:** Stack `@Transactional()` or `@Span()` directly on the repository class or `@Query` fields. For dynamic SQL built at runtime, `this.query()` and `this.execute()` remain available on `CrudRepository`.
+
+| `mode` (`OrmQueryReturnMode`) | Return Value |
+| --- | --- |
+| `"auto"` _(default)_ | Infers `"many"` for `SELECT` (including `findBy*`), `"one"` for `findOne*`/`findFirst*`/`getOne*`/`fetchOne*`/`selectOne*` or `{ single: true }`, `"count"` for `count*`, `"exists"` for `exists*`, and `"execute"` (`affectedRows`) for write SQL without `RETURNING`/`OUTPUT`/`THEN RETURN` |
+| `"many"` | `TEntity[]` (or raw row array when `mapRows: false`) |
+| `"one"` | `TEntity \| null` (first row or `null`) |
+| `"scalar"` | Single column value from the first row (or `null`) |
+| `"count"` | Numeric count coerced from the first row's scalar value (`number`) |
+| `"exists"` | `boolean` (`true` if a row/non-zero value is returned) |
+| `"execute"` / `"changes"` | Affected row count (`number`) |
+| `"runResult"` | Raw driver write result (`{ affectedRows, insertId?, rows? }`) |
+| `"void"` | `void` (executes statement and discards result) |
 
 ## Custom Derived Query Operators (`registerQueryOperator`)
 
@@ -215,7 +245,7 @@ export abstract class InvoiceRepository extends composeRepository(
 
 | Subpath | Purpose |
 | --- | --- |
-| `@bunest/orm` | Core ORM (`OrmModule`, `DataSource`, `EntityManager`, `Repository`, `MongoRepository`, `CrudRepository`, `@Repository`, `@Transactional`, `OrmMigrationRunner`, drivers, query builders) |
+| `@bunest/orm` | Core ORM (`OrmModule`, `DataSource`, `EntityManager`, `Repository`, `MongoRepository`, `CrudRepository`, `@Repository`, `@Query`, `@Transactional`, `OrmMigrationRunner`, drivers, query builders) |
 | `@bunest/orm/plugin` | Bun TDZ-safe circular-entity preload plugin |
 | `@bunest/orm/store` | Foundational SQL store kit (`runStoreCli`, `SqlExecutor`, `SqlTransaction`, value coercers) |
 | `@bunest/orm/postgres` | PostgreSQL store migration & dialect helpers over native `Bun.SQL` |

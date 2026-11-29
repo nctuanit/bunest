@@ -5,12 +5,21 @@ import {
   uncapitalize,
 } from "@bunest/core/common";
 import {
+  BunestArrowFunction,
+  BunestFunctionExpression,
+  BunestFunctionTypeNode,
+  BunestInterfaceDeclaration,
+  BunestPropertySignature,
+  BunestTypeAliasDeclaration,
+  BunestTypeLiteralNode,
+  BunestTypeOperatorNode,
+  BunestTypeReferenceNode,
   Node,
   SyntaxKind,
   type ClassDeclaration,
   type Decorator,
   type Expression,
-  type MethodDeclaration,
+  type ParameterDeclaration,
   type Project,
   type SourceFile,
   type Type as TsType,
@@ -132,9 +141,17 @@ export interface ParsedDerivedQuery {
   }[];
 }
 
+export interface AnalyzedQueryNamedParam {
+  readonly name: string;
+  readonly tsType: string;
+  readonly optional?: boolean;
+  readonly location: SourceLocation;
+}
+
 export interface AnalyzedQueryMethod {
   readonly name: string;
   readonly kind: "derived" | "customQuery" | "crud" | "concrete";
+  readonly declarationKind?: "method" | "property";
   readonly isAbstract: boolean;
   readonly location: SourceLocation;
   readonly methodStart: number;
@@ -152,11 +169,16 @@ export interface AnalyzedQueryMethod {
   readonly derived?: ParsedDerivedQuery;
   readonly customQuery?: {
     readonly sql: string;
+    readonly mode?: string;
+    readonly single?: boolean;
+    readonly mapRows?: boolean;
     readonly isModifying: boolean;
     readonly namedPlaceholders: readonly string[];
     readonly positionalCount: number;
     readonly isWriteSql: boolean;
+    readonly hasReturning?: boolean;
     readonly decoratorLocation: SourceLocation;
+    readonly namedParams?: readonly AnalyzedQueryNamedParam[];
   };
 }
 
@@ -1833,6 +1855,498 @@ export function scanSqlPlaceholders(rawSql: string): {
   };
 }
 
+const WRITE_QUERY_MODES = new Set([
+  "execute",
+  "changes",
+  "runResult",
+  "void",
+]);
+
+const READ_ONLY_QUERY_MODES = new Set([
+  "many",
+  "one",
+  "scalar",
+  "count",
+  "exists",
+]);
+
+function hasSqlReturningClause(rawSql: string): boolean {
+  const withoutStringsAndComments = rawSql
+    .replace(/'(?:''|[^'])*'/g, " ")
+    .replace(/"(?:""|[^"])*"/g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ");
+  return /\b(?:RETURNING|OUTPUT|THEN\s+RETURN)\b/i.test(
+    withoutStringsAndComments,
+  );
+}
+
+function unwrapTypeNode(node: Node | undefined): Node | undefined {
+  let current = node;
+  while (current) {
+    if (
+      current.getKind() === SyntaxKind.ParenthesizedType ||
+      current instanceof BunestTypeOperatorNode
+    ) {
+      current = current.getChildAt(0);
+      continue;
+    }
+    if (Node.isUnionTypeNode(current)) {
+      const nonNull = current
+        .getTypeNodes()
+        .filter(
+          (n) =>
+            n.getKind() !== SyntaxKind.NullKeyword &&
+            n.getKind() !== SyntaxKind.UndefinedKeyword,
+        );
+      if (nonNull.length === 1) {
+        current = nonNull[0];
+        continue;
+      }
+    }
+    break;
+  }
+  return current;
+}
+
+interface ExtractedObjectParamResult {
+  readonly kind: "closed" | "open" | "not-object";
+  readonly properties: readonly AnalyzedQueryNamedParam[];
+}
+
+function extractObjectParamProperties(
+  typeNode: Node | undefined,
+  visited: Set<string> = new Set(),
+): ExtractedObjectParamResult {
+  const unwrapped = unwrapTypeNode(typeNode);
+  if (!unwrapped) {
+    return { kind: "open", properties: [] };
+  }
+
+  if (unwrapped instanceof BunestTypeLiteralNode) {
+    const properties: AnalyzedQueryNamedParam[] = [];
+    let isOpen = false;
+    for (const member of unwrapped.getMembers()) {
+      if (member instanceof BunestPropertySignature) {
+        properties.push({
+          name: member.getName(),
+          tsType: member.getTypeNode()?.getText().trim() ?? "unknown",
+          ...(member.hasQuestionToken() ? { optional: true } : {}),
+          location: nodeToLocation(member),
+        });
+      } else if (member.getText().trim().startsWith("[")) {
+        isOpen = true;
+      }
+    }
+    return { kind: isOpen ? "open" : "closed", properties };
+  }
+
+  if (unwrapped instanceof BunestTypeReferenceNode) {
+    const refName = unwrapped.getTypeName().getText().trim();
+    if (
+      refName === "Readonly" ||
+      refName === "Partial" ||
+      refName === "Required"
+    ) {
+      return extractObjectParamProperties(
+        unwrapped.getTypeArguments()[0],
+        visited,
+      );
+    }
+    if (
+      refName === "Record" ||
+      refName === "OrmSqlParams" ||
+      refName === "Object"
+    ) {
+      return { kind: "open", properties: [] };
+    }
+    if (
+      refName === "Array" ||
+      refName === "ReadonlyArray" ||
+      refName === "Date" ||
+      refName === "Map" ||
+      refName === "Set" ||
+      refName === "Promise" ||
+      refName === "RegExp"
+    ) {
+      return { kind: "not-object", properties: [] };
+    }
+    if (visited.has(refName)) {
+      return { kind: "open", properties: [] };
+    }
+    visited.add(refName);
+
+    const sym = unwrapped.getTypeName().getSymbol();
+    const decl =
+      sym?.getAliasedSymbol()?.getDeclarations()[0] ??
+      sym?.getDeclarations()[0];
+    if (decl instanceof BunestInterfaceDeclaration) {
+      const properties: AnalyzedQueryNamedParam[] = [];
+      const seen = new Set<string>();
+      let isOpen = false;
+      for (const member of decl.getMembers()) {
+        if (member instanceof BunestPropertySignature) {
+          const name = member.getName();
+          if (!seen.has(name)) {
+            seen.add(name);
+            properties.push({
+              name,
+              tsType: member.getTypeNode()?.getText().trim() ?? "unknown",
+              ...(member.hasQuestionToken() ? { optional: true } : {}),
+              location: nodeToLocation(member),
+            });
+          }
+        } else if (member.getText().trim().startsWith("[")) {
+          isOpen = true;
+        }
+      }
+      for (const ext of decl.getExtends()) {
+        const extSym = ext.getExpression().getSymbol();
+        const extDecl =
+          extSym?.getAliasedSymbol()?.getDeclarations()[0] ??
+          extSym?.getDeclarations()[0];
+        if (extDecl instanceof BunestInterfaceDeclaration) {
+          for (const member of extDecl.getMembers()) {
+            if (member instanceof BunestPropertySignature) {
+              const name = member.getName();
+              if (!seen.has(name)) {
+                seen.add(name);
+                properties.push({
+                  name,
+                  tsType: member.getTypeNode()?.getText().trim() ?? "unknown",
+                  ...(member.hasQuestionToken() ? { optional: true } : {}),
+                  location: nodeToLocation(member),
+                });
+              }
+            }
+          }
+        } else {
+          isOpen = true;
+        }
+      }
+      return { kind: isOpen ? "open" : "closed", properties };
+    }
+    if (decl instanceof BunestTypeAliasDeclaration) {
+      return extractObjectParamProperties(decl.getTypeNode(), visited);
+    }
+    return { kind: "open", properties: [] };
+  }
+
+  const kind = unwrapped.getKind();
+  if (
+    kind === SyntaxKind.AnyKeyword ||
+    kind === SyntaxKind.UnknownKeyword ||
+    kind === SyntaxKind.ObjectKeyword
+  ) {
+    return { kind: "open", properties: [] };
+  }
+
+  if (kind === SyntaxKind.IntersectionType) {
+    const members = unwrapped.getChildren();
+    const merged: AnalyzedQueryNamedParam[] = [];
+    const seen = new Set<string>();
+    let anyOpen = false;
+    let anyClosed = false;
+    for (const branch of members) {
+      const res = extractObjectParamProperties(branch, new Set(visited));
+      if (res.kind === "open") anyOpen = true;
+      if (res.kind === "closed") anyClosed = true;
+      for (const prop of res.properties) {
+        if (!seen.has(prop.name)) {
+          seen.add(prop.name);
+          merged.push(prop);
+        }
+      }
+    }
+    if (anyOpen) return { kind: "open", properties: merged };
+    if (anyClosed) return { kind: "closed", properties: merged };
+  }
+
+  return { kind: "not-object", properties: [] };
+}
+
+function isArrayOrSqlParamsType(
+  typeNode: Node | undefined,
+  tsTypeText: string,
+): boolean {
+  const unwrapped = unwrapTypeNode(typeNode);
+  if (unwrapped) {
+    const k = unwrapped.getKind();
+    if (
+      k === SyntaxKind.ArrayType ||
+      k === SyntaxKind.TupleType ||
+      k === SyntaxKind.AnyKeyword ||
+      k === SyntaxKind.UnknownKeyword
+    ) {
+      return true;
+    }
+    if (unwrapped instanceof BunestTypeReferenceNode) {
+      const refName = unwrapped.getTypeName().getText().trim();
+      if (
+        refName === "Array" ||
+        refName === "ReadonlyArray" ||
+        refName === "OrmSqlParams"
+      ) {
+        return true;
+      }
+    }
+  }
+  const compact = tsTypeText.replace(/\s+/g, "");
+  return (
+    compact === "any" ||
+    compact === "unknown" ||
+    compact.endsWith("[]") ||
+    compact.startsWith("Array<") ||
+    compact.startsWith("ReadonlyArray<") ||
+    compact === "OrmSqlParams"
+  );
+}
+
+interface RawAnalyzedParam {
+  readonly name: string;
+  readonly tsType: string;
+  readonly sqlParamName?: string;
+  readonly location: SourceLocation;
+  readonly typeNode?: Node;
+  readonly isOptional: boolean;
+  readonly isRest: boolean;
+}
+
+function mapAstParameters(
+  astParams: readonly ParameterDeclaration[],
+): RawAnalyzedParam[] {
+  return astParams.map((p) => {
+    const sqlParamDec = p.getDecorators().find((d) => {
+      const s = getDecoratorShortName(d);
+      return s === "SqlParam" || s === "Param";
+    });
+    const sqlParamName = sqlParamDec
+      ? extractStringLiteral(
+          sqlParamDec.getArguments()[0] as Expression | undefined,
+        )
+      : undefined;
+    const typeNode = p.getTypeNode();
+    return {
+      name: p.getName(),
+      tsType: typeNode?.getText().trim() ?? p.getType().getText(p),
+      sqlParamName,
+      location: nodeToLocation(p.getNameNode()),
+      typeNode,
+      isOptional: p.hasQuestionToken() || p.hasInitializer(),
+      isRest: p.isRestParameter(),
+    };
+  });
+}
+
+function analyzeCustomQueryMember(input: {
+  readonly className: string;
+  readonly memberName: string;
+  readonly declarationKind: "method" | "property";
+  readonly isAbstract: boolean;
+  readonly memberLocation: SourceLocation;
+  readonly memberStart: number;
+  readonly memberEnd: number;
+  readonly decorators: readonly Decorator[];
+  readonly queryDec: Decorator;
+  readonly rawParams: readonly RawAnalyzedParam[];
+  readonly returnTypeText: string;
+  readonly diagnostics: RepositoryDiagnostic[];
+}): AnalyzedQueryMethod {
+  const {
+    className,
+    memberName,
+    declarationKind,
+    isAbstract,
+    memberLocation,
+    memberStart,
+    memberEnd,
+    decorators,
+    queryDec,
+    rawParams,
+    returnTypeText,
+    diagnostics,
+  } = input;
+
+  const args = queryDec.getArguments();
+  const sql = extractStringLiteral(args[0] as Expression | undefined) ?? "";
+  const optsArg = args[1] as Expression | undefined;
+  const queryMode = extractStringLiteral(getObjectProp(optsArg, "mode"));
+  const singleExpr = getObjectProp(optsArg, "single");
+  const single =
+    singleExpr?.getKind() === SyntaxKind.TrueKeyword
+      ? true
+      : singleExpr?.getKind() === SyntaxKind.FalseKeyword
+        ? false
+        : undefined;
+  const mapRowsExpr = getObjectProp(optsArg, "mapRows");
+  const mapRows =
+    mapRowsExpr?.getKind() === SyntaxKind.TrueKeyword
+      ? true
+      : mapRowsExpr?.getKind() === SyntaxKind.FalseKeyword
+        ? false
+        : undefined;
+
+  const hasModifyingDec = decorators.some(
+    (d) => getDecoratorShortName(d) === "Modifying",
+  );
+  const isModifying =
+    hasModifyingDec ||
+    (queryMode !== undefined && WRITE_QUERY_MODES.has(queryMode));
+  const scanned = scanSqlPlaceholders(sql);
+  const hasReturning = scanned.isWriteSql && hasSqlReturningClause(sql);
+  const decoratorLocation = nodeToLocation(queryDec);
+
+  // BUNEST_REPO006: Validate write SQL mode / @Modifying
+  // Property-field @Query("UPDATE ...") with omitted mode (or mode: "auto") auto-infers "execute" in @bunest/orm,
+  // whereas an explicit read-only mode (many/one/scalar/count/exists) on non-RETURNING write SQL is invalid.
+  if (scanned.isWriteSql && !hasReturning && !isModifying) {
+    if (declarationKind === "property") {
+      if (queryMode !== undefined && READ_ONLY_QUERY_MODES.has(queryMode)) {
+        diagnostics.push({
+          code: "BUNEST_REPO006",
+          severity: "error",
+          message: `@Query() "${className}.${memberName}" executes a write SQL statement (INSERT/UPDATE/DELETE) without RETURNING, but specifies read mode "${queryMode}". Use \`{ mode: "execute" }\` (or "changes" / "runResult" / "void").`,
+          location: decoratorLocation,
+        });
+      }
+    } else {
+      diagnostics.push({
+        code: "BUNEST_REPO006",
+        severity: "error",
+        message: `@Query() method "${className}.${memberName}" executes a write SQL statement (INSERT/UPDATE/DELETE) without \`{ mode: "execute" }\` or @Modifying().`,
+        location: decoratorLocation,
+        fixData: { kind: "addModifyingDecorator" },
+      });
+    }
+  }
+
+  let namedParams: readonly AnalyzedQueryNamedParam[] | undefined;
+
+  if (scanned.namedPlaceholders.length > 0) {
+    const explicitSqlParams = rawParams.filter((p) => Boolean(p.sqlParamName));
+    if (explicitSqlParams.length > 0) {
+      const declaredNames = new Set(
+        explicitSqlParams.map((p) => p.sqlParamName!),
+      );
+      namedParams = explicitSqlParams.map((p) => ({
+        name: p.sqlParamName!,
+        tsType: p.tsType,
+        ...(p.isOptional ? { optional: true } : {}),
+        location: p.location,
+      }));
+      for (const ph of scanned.namedPlaceholders) {
+        if (!declaredNames.has(ph)) {
+          diagnostics.push({
+            code: "BUNEST_REPO006",
+            severity: "error",
+            message: `@Query() placeholder ":${ph}" in "${className}.${memberName}" has no matching @SqlParam("${ph}") / @Param("${ph}") parameter.`,
+            location: decoratorLocation,
+          });
+        }
+      }
+      for (const p of explicitSqlParams) {
+        if (!scanned.namedPlaceholders.includes(p.sqlParamName!)) {
+          diagnostics.push({
+            code: "BUNEST_REPO006",
+            severity: "warning",
+            message: `@SqlParam("${p.sqlParamName}") on "${className}.${memberName}" is never referenced in the SQL query.`,
+            location: p.location,
+          });
+        }
+      }
+    } else if (rawParams.length === 1) {
+      const singleParam = rawParams[0]!;
+      const extracted = extractObjectParamProperties(singleParam.typeNode);
+      if (extracted.properties.length > 0) {
+        namedParams = extracted.properties;
+      }
+      if (extracted.kind === "closed") {
+        const objKeys = new Set(extracted.properties.map((p) => p.name));
+        for (const ph of scanned.namedPlaceholders) {
+          if (!objKeys.has(ph)) {
+            diagnostics.push({
+              code: "BUNEST_REPO006",
+              severity: "error",
+              message: `@Query() placeholder ":${ph}" in "${className}.${memberName}" is missing from parameter object "${singleParam.name}".`,
+              location: decoratorLocation,
+            });
+          }
+        }
+      } else if (extracted.kind === "not-object") {
+        diagnostics.push({
+          code: "BUNEST_REPO006",
+          severity: "error",
+          message: `@Query() in "${className}.${memberName}" uses named placeholder(s) (${scanned.namedPlaceholders.map((p) => `:${p}`).join(", ")}), expected an object parameter like \`params: { ${scanned.namedPlaceholders.map((p) => `${p}: unknown`).join("; ")} }\` instead of "${singleParam.tsType}".`,
+          location: singleParam.location,
+        });
+      }
+    } else if (rawParams.length === 0) {
+      diagnostics.push({
+        code: "BUNEST_REPO006",
+        severity: "error",
+        message: `@Query() in "${className}.${memberName}" uses named placeholder(s) (${scanned.namedPlaceholders.map((p) => `:${p}`).join(", ")}), but declares no parameters.`,
+        location: memberLocation,
+      });
+    } else {
+      diagnostics.push({
+        code: "BUNEST_REPO006",
+        severity: "error",
+        message: `@Query() in "${className}.${memberName}" uses named placeholder(s) (${scanned.namedPlaceholders.map((p) => `:${p}`).join(", ")}); pass a single object parameter \`(params: { ... })\` or annotate parameters with @SqlParam(...).`,
+        location: memberLocation,
+      });
+    }
+  } else if (scanned.positionalCount > 0) {
+    const hasRest = rawParams.some((p) => p.isRest);
+    const hasSingleArrayArg =
+      rawParams.length === 1 &&
+      isArrayOrSqlParamsType(rawParams[0]!.typeNode, rawParams[0]!.tsType);
+    const requiredCount = rawParams.filter((p) => !p.isOptional).length;
+    const countMatches =
+      hasRest ||
+      hasSingleArrayArg ||
+      (scanned.positionalCount >= requiredCount &&
+        scanned.positionalCount <= rawParams.length);
+    if (!countMatches) {
+      diagnostics.push({
+        code: "BUNEST_REPO006",
+        severity: "error",
+        message: `@Query() in "${className}.${memberName}" has ${scanned.positionalCount} positional placeholder(s), but declares ${rawParams.length} parameter(s).`,
+        location: memberLocation,
+      });
+    }
+  }
+
+  return {
+    name: memberName,
+    kind: "customQuery",
+    declarationKind,
+    isAbstract,
+    location: memberLocation,
+    methodStart: memberStart,
+    methodEnd: memberEnd,
+    params: rawParams.map(({ name, tsType, sqlParamName, location }) => ({
+      name,
+      tsType,
+      ...(sqlParamName !== undefined ? { sqlParamName } : {}),
+      location,
+    })),
+    returnTypeText,
+    customQuery: {
+      sql,
+      ...(queryMode !== undefined ? { mode: queryMode } : {}),
+      ...(single !== undefined ? { single } : {}),
+      ...(mapRows !== undefined ? { mapRows } : {}),
+      isModifying,
+      namedPlaceholders: scanned.namedPlaceholders,
+      positionalCount: scanned.positionalCount,
+      isWriteSql: scanned.isWriteSql,
+      ...(hasReturning ? { hasReturning: true } : {}),
+      decoratorLocation,
+      ...(namedParams && namedParams.length > 0 ? { namedParams } : {}),
+    },
+  };
+}
+
 // ============================================================================
 // Workspace Repository & Entity Scanner + 7 Repository Diagnostics
 // ============================================================================
@@ -2154,24 +2668,13 @@ export function scanEntitiesAndRepositories(
           }
         }
 
-        const params = method.getParameters().map((p) => {
-          const sqlParamDec = p.getDecorators().find((d) => {
-            const s = getDecoratorShortName(d);
-            return s === "SqlParam" || s === "Param";
-          });
-          const sqlParamName = sqlParamDec
-            ? extractStringLiteral(
-                sqlParamDec.getArguments()[0] as Expression | undefined,
-              )
-            : undefined;
-          return {
-            name: p.getName(),
-            tsType:
-              p.getTypeNode()?.getText().trim() ?? p.getType().getText(p),
-            sqlParamName,
-            location: nodeToLocation(p.getNameNode()),
-          };
-        });
+        const rawParams = mapAstParameters(method.getParameters());
+        const params = rawParams.map(({ name, tsType, sqlParamName, location }) => ({
+          name,
+          tsType,
+          sqlParamName,
+          location,
+        }));
 
         const queryDec = method.getDecorators().find((d) => {
           const s = getDecoratorShortName(d);
@@ -2179,85 +2682,22 @@ export function scanEntitiesAndRepositories(
         });
 
         if (queryDec) {
-          const sql =
-            extractStringLiteral(
-              queryDec.getArguments()[0] as Expression | undefined,
-            ) ?? "";
-          const isModifying = method
-            .getDecorators()
-            .some((d) => getDecoratorShortName(d) === "Modifying");
-          const scanned = scanSqlPlaceholders(sql);
-
-          // BUNEST_REPO006: Validate @Query placeholders & @Modifying
-          if (scanned.isWriteSql && !isModifying) {
-            diagnostics.push({
-              code: "BUNEST_REPO006",
-              severity: "error",
-              message: `@Query() method "${className}.${mName}" executes a write SQL statement (INSERT/UPDATE/DELETE) without @Modifying().`,
-              location: nodeToLocation(queryDec),
-              fixData: { kind: "addModifyingDecorator" },
-            });
-          }
-
-          if (scanned.namedPlaceholders.length > 0) {
-            const declaredNames = new Set(
-              params
-                .map((p) => p.sqlParamName)
-                .filter((n): n is string => Boolean(n)),
-            );
-            for (const ph of scanned.namedPlaceholders) {
-              if (!declaredNames.has(ph)) {
-                diagnostics.push({
-                  code: "BUNEST_REPO006",
-                  severity: "error",
-                  message: `@Query() placeholder ":${ph}" in "${className}.${mName}" has no matching @SqlParam("${ph}") / @Param("${ph}") parameter.`,
-                  location: nodeToLocation(queryDec),
-                });
-              }
-            }
-            for (const p of params) {
-              if (
-                p.sqlParamName &&
-                !scanned.namedPlaceholders.includes(p.sqlParamName)
-              ) {
-                diagnostics.push({
-                  code: "BUNEST_REPO006",
-                  severity: "warning",
-                  message: `@SqlParam("${p.sqlParamName}") on "${className}.${mName}" is never referenced in the SQL query.`,
-                  location: p.location,
-                });
-              }
-            }
-          } else if (
-            scanned.positionalCount > 0 &&
-            params.length !== scanned.positionalCount
-          ) {
-            diagnostics.push({
-              code: "BUNEST_REPO006",
-              severity: "error",
-              message: `@Query() in "${className}.${mName}" has ${scanned.positionalCount} positional placeholder(s), but method declares ${params.length} parameter(s).`,
-              location: mLoc,
-            });
-          }
-
-          methods.push({
-            name: mName,
-            kind: "customQuery",
-            isAbstract,
-            location: mLoc,
-            methodStart: method.getStart(),
-            methodEnd: method.getEnd(),
-            params,
-            returnTypeText: retTypeNodeText,
-            customQuery: {
-              sql,
-              isModifying,
-              namedPlaceholders: scanned.namedPlaceholders,
-              positionalCount: scanned.positionalCount,
-              isWriteSql: scanned.isWriteSql,
-              decoratorLocation: nodeToLocation(queryDec),
-            },
-          });
+          methods.push(
+            analyzeCustomQueryMember({
+              className,
+              memberName: mName,
+              declarationKind: "method",
+              isAbstract,
+              memberLocation: mLoc,
+              memberStart: method.getStart(),
+              memberEnd: method.getEnd(),
+              decorators: methodDecs,
+              queryDec,
+              rawParams,
+              returnTypeText: retTypeNodeText,
+              diagnostics,
+            }),
+          );
           continue;
         }
 
@@ -2402,6 +2842,7 @@ export function scanEntitiesAndRepositories(
         methods.push({
           name: mName,
           kind: "concrete",
+          declarationKind: "method",
           isAbstract,
           location: mLoc,
           methodStart: method.getStart(),
@@ -2417,6 +2858,58 @@ export function scanEntitiesAndRepositories(
           ...(ignoreAllScopes ? { ignoreAllScopes: true } : {}),
         });
       }
+
+      // Scan canonical property-field `@Query("...", options?)` declarations (NO `!:`)
+      for (const prop of cls.getProperties()) {
+        if (prop.isStatic()) continue;
+        const propDecs = prop.getDecorators();
+        const queryDec = propDecs.find(
+          (d) => getDecoratorShortName(d) === "Query",
+        );
+        if (!queryDec) continue;
+
+        const propName = prop.getName();
+        const propLoc = nodeToLocation(prop.getNameNode());
+        const typeNode = unwrapTypeNode(prop.getTypeNode());
+        const initNode = prop.getInitializer();
+
+        let rawParams: RawAnalyzedParam[] = [];
+        let retTypeNodeText = "unknown";
+
+        if (typeNode instanceof BunestFunctionTypeNode) {
+          rawParams = mapAstParameters(typeNode.getParameters());
+          retTypeNodeText = typeNode.getReturnTypeNode().getText().trim();
+        } else if (
+          initNode instanceof BunestArrowFunction ||
+          initNode instanceof BunestFunctionExpression
+        ) {
+          rawParams = mapAstParameters(initNode.getParameters());
+          retTypeNodeText =
+            initNode.getReturnTypeNode()?.getText().trim() ?? "unknown";
+        } else if (typeNode) {
+          retTypeNodeText = typeNode.getText().trim();
+        }
+
+        methods.push(
+          analyzeCustomQueryMember({
+            className,
+            memberName: propName,
+            declarationKind: "property",
+            isAbstract: false,
+            memberLocation: propLoc,
+            memberStart: prop.getStart(),
+            memberEnd: prop.getEnd(),
+            decorators: propDecs,
+            queryDec,
+            rawParams,
+            returnTypeText: retTypeNodeText,
+            diagnostics,
+          }),
+        );
+      }
+
+      // Preserve source order across methods and property-field @Query declarations
+      methods.sort((a, b) => a.methodStart - b.methodStart);
 
       repositories.push({
         className,

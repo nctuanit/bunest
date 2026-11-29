@@ -3,64 +3,59 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
 } from "@bunest/core";
-import {
-  ApiBadRequestResponse,
-  ApiCreatedResponse,
-  ApiNoContentResponse,
-  ApiNotFoundResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-} from "@bunest/swagger";
 import { CreateUserDto } from "./create-user.dto";
 import { UpdateUserDto } from "./update-user.dto";
 import { UsersService, type UserRecord } from "./users.service";
 
-@ApiTags("users")
-@Controller("/users")
+@Controller("/users", { tag: "users" })
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @ApiOperation({ summary: "Create a new user" })
-  @ApiCreatedResponse({ description: "User created successfully" })
-  @ApiBadRequestResponse({ description: "DTO validation failed" })
-  @Post()
+  @Post({
+    summary: "Create a new user",
+    responses: {
+      201: "User created successfully",
+      400: "DTO validation failed",
+    },
+  })
   create(@Body() dto: CreateUserDto): UserRecord {
     return this.usersService.create(dto);
   }
 
-  @ApiOperation({ summary: "List all users" })
-  @ApiOkResponse({ description: "Array of users" })
-  @Get()
+  @Get({
+    summary: "List all users",
+    responses: { 200: "Array of users" },
+  })
   findAll(): UserRecord[] {
     return this.usersService.findAll();
   }
 
-  @ApiOperation({ summary: "Get a user by ID" })
-  @ApiOkResponse({ description: "Found user" })
-  @ApiNotFoundResponse({ description: "User not found" })
-  @Get(":id")
+  @Get(":id", {
+    summary: "Get a user by ID",
+    responses: { 200: "Found user", 404: "User not found" },
+  })
   findOne(@Param("id") id: string): UserRecord {
     return this.usersService.findOne(id);
   }
 
-  @ApiOperation({ summary: "Update a user by ID" })
-  @ApiOkResponse({ description: "Updated user" })
-  @Patch(":id")
+  @Patch(":id", {
+    summary: "Update a user by ID",
+    responses: { 200: "Updated user" },
+  })
   update(@Param("id") id: string, @Body() dto: UpdateUserDto): UserRecord {
     return this.usersService.update(id, dto);
   }
 
-  @ApiOperation({ summary: "Delete a user by ID" })
-  @ApiNoContentResponse({ description: "User deleted" })
-  @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(":id", {
+    summary: "Delete a user by ID",
+    status: HttpStatus.NO_CONTENT,
+    responses: { 204: "User deleted" },
+  })
   remove(@Param("id") id: string): void {
     this.usersService.remove(id);
   }

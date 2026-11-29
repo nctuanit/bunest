@@ -18,7 +18,7 @@ bun add @bunest/graphql graphql
 ## Quick Start
 
 ```ts
-import { Module } from "@bunest/common";
+import { Module } from "@bunest/core";
 import {
   Args,
   Field,

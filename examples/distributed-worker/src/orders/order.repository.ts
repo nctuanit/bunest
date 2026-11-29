@@ -1,13 +1,16 @@
-import { Repository } from "@bunest/orm";
-import type { OrderEntity } from "./order.entity";
+import { CrudRepository, Query, Repository } from "@bunest/orm";
+import { OrderEntity } from "./order.entity";
 
-@Repository<OrderEntity, number>()
-export abstract class OrderRepository {
-  async updateStatus(id: number, status: string): Promise<number> {
-    const res = await this.execute(
-      "UPDATE orders SET status = :status WHERE id = :id",
-      { id, status },
-    );
-    return res.affectedRows;
-  }
+@Repository(OrderEntity)
+export abstract class OrderRepository extends CrudRepository<
+  OrderEntity,
+  number
+> {
+  @Query("UPDATE orders SET status = :status WHERE id = :id", {
+    mode: "execute",
+  })
+  public updateStatus: (params: {
+    id: number;
+    status: string;
+  }) => Promise<number>;
 }

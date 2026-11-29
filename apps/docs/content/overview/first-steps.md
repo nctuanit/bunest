@@ -209,9 +209,28 @@ bootstrap();
 
 ## Add Validation (DTOs)
 
-Import validation decorators from `@bunest/validation/validator` (zero external dependencies) and value-import the DTO class in your controller:
+Use Bunest's unified **`@Prop(...)`** decorator from `@bunest/validation` (combining validation, opt-in coercion, and OpenAPI schema metadata in one decorator) or classic `@bunest/validation/validator` decorators—zero external dependencies, zero `!:` property assertions (`strictPropertyInitialization: false`), and value-import the DTO class in your controller:
 
 @@filename(src/users/dto/create-user.dto.ts)
+@@tab(Minimalist `@Prop()`)
+
+```ts
+import { Prop } from "@bunest/validation";
+
+export class CreateUserDto {
+  @Prop({ email: true, example: "ada@bunest.dev" })
+  email: string;
+
+  @Prop({ minLength: 2, example: "Ada Lovelace" })
+  name: string;
+
+  @Prop({ optional: true, int: true, min: 18, example: 28 })
+  age?: number;
+}
+```
+
+@@switch
+@@tab(NestJS-Style Validators)
 
 ```ts
 import {
@@ -225,11 +244,11 @@ import {
 
 export class CreateUserDto {
   @IsEmail()
-  email!: string;
+  email: string;
 
   @IsString()
   @MinLength(2)
-  name!: string;
+  name: string;
 
   @IsOptional()
   @IsInt()

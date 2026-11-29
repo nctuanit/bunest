@@ -211,6 +211,7 @@ describe("bunest generate (all schematics, flags, collision safety, and typechec
       ) {
         expect(firstContent).toContain('from "@bunest/validation/validator"');
         expect(firstContent).not.toContain("class-validator");
+        expect(firstContent).not.toContain("!:");
       }
     }
   });

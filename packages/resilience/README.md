@@ -18,7 +18,7 @@ bun add @bunest/resilience
 ## Quick Start
 
 ```ts
-import { Injectable, Module } from "@bunest/common";
+import { Injectable, Module } from "@bunest/core";
 import {
   CircuitBreaker,
   ResilienceModule,

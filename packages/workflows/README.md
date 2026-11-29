@@ -20,7 +20,7 @@ bun add @bunest/workflows
 ## Quick Start
 
 ```ts
-import { Module } from "@bunest/common";
+import { Module } from "@bunest/core";
 import {
   Workflow,
   WorkflowClient,

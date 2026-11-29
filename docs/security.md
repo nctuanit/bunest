@@ -158,7 +158,7 @@ When authenticating via lightweight signed cookies instead of `Authorization: Be
 
 ## 5. Full Authentication Suite (`@bunest/security/auth`)
 
-For full application authentication (server-side sessions, rotating refresh tokens, TOTP MFA, OIDC/OAuth2, magic links, API keys, and audit events), import from **`@bunest/security/auth`** and register `AuthenticationModule.forRoot(...)` (or `forRootAsync(...)`).
+For full application authentication (server-side sessions, rotating refresh tokens, TOTP MFA, OIDC/OAuth2, magic links, API keys, and audit events), import from **`@bunest/security/auth`** and register `AuthenticationModule.forRoot(...)` (or `forRootAsync(...)`). It installs the global guard by default. Register credential providers and production stores for the flows you enable. [Authentication guide](../apps/docs/content/security/authentication.md)
 
 `AuthenticationModule` provides `AuthenticationGuard`, `AuthenticationRegistry`, `AuthenticationStorage`, `AuthenticationContext`, `AuthenticationEvents`, `WsAuthenticator`, `PasswordHasher`, and the feature services below. Decorate routes with `@Authenticate({ optional, mfa, verifiedEmail, providers })`, `@Public()`, `@CurrentUser()`, and `@CurrentSession()`.
 
@@ -167,7 +167,7 @@ For full application authentication (server-side sessions, rotating refresh toke
 - **Opaque hashed tokens:** `SessionService` issues 256-bit random tokens placed in an `HttpOnly` cookie and persists only their **SHA-256** hash in the configured `SessionStore` (`InMemorySessionStore` is included for development/tests; use a persistent database/Redis store in production).
 - **Dual expiry & sliding idle timeout:** Enforces both `absoluteTtl` (default `7d`) and `idleTtl` (default `1d`), throttling store activity writes via `touchInterval` (default `1m`). Pending MFA sessions use a shorter `mfa.pendingTtl` (default `10m`, capped at `absoluteTtl`).
 - **Session fixation & CSRF defense:** `SignInService.signIn()` deletes any prior session token carried by the browser (`replacing`) before issuing the new session, and rejects cross-origin state-changing requests (`403`) unless the origin is explicitly listed in `session.trustedOrigins`.
-- **Rotation & revocation:** Call `SignInService.rotateSession()` on privilege changes, `SessionService.revoke()` / `revokeAll({ except })` to terminate specific or other devices, and `SignInService.signOutEverywhere(userId)` to revoke all sessions and refresh-token families at once.
+- **Rotation & revocation:** Call `SignInService.rotateSession()` on privilege changes, `SessionService.revoke()` / `revokeAll(userId, { except })` to terminate specific or other devices, and `SignInService.signOutEverywhere(userId)` to revoke all sessions and refresh-token families at once.
 
 ### Refresh-Token Families (`TokenService`, `JwtSigner`, `JwtVerifier`, `JwksClient`, `JwtBearerProvider`)
 
@@ -185,17 +185,15 @@ For full application authentication (server-side sessions, rotating refresh toke
 ### OpenID Connect & OAuth 2.0 (`OidcService`, `OidcAccountResolver`)
 
 - **Built-in presets & discovery:** Ships `google`, `github`, and `microsoft` presets alongside generic OIDC discovery (`/.well-known/openid-configuration` cached with issuer matching and HTTPS-only enforcement; loopback HTTP allowed for local dev). Outbound discovery/token requests enforce `redirect: "error"` and a 10s timeout.
-- **Flow hardening:** Every login uses Authorization Code flow with **PKCE (`S256`)**, a single-use `state` bound via SHA-256 to an `HttpOnly; SameSite=Lax` transaction cookie (`oidc_tx`), `nonce` verification, **RFC 9207 `iss` mix-up defense**, JWKS-backed ID token verification, and `Cache-Control: no-store` on redirect responses.
+- **Flow hardening:** Browser redirects use authorization code flow with PKCE `S256`, state bound to a transaction cookie, and no-store response caching. OIDC providers use nonce and ID-token verification. The GitHub preset uses an OAuth 2.0 profile endpoint. [OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html) · [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
 - **Safe account linking:** Passing `{ link: true }` to `OidcService.start()` refuses `Sec-Fetch-Site: cross-site` requests (`403`) and binds the transaction to the caller's active, MFA-verified session ID, verifying the same session still holds the browser in `OidcService.finish()`.
 
 ```ts
 import { Module } from "@bunest/core";
 import {
-  AuthenticationGuard,
   AuthenticationModule,
   google,
 } from "@bunest/security/auth";
-import { APP_GUARD } from "@bunest/core";
 
 @Module({
   imports: [
@@ -230,7 +228,6 @@ import { APP_GUARD } from "@bunest/core";
       },
     }),
   ],
-  providers: [{ provide: APP_GUARD, useExisting: AuthenticationGuard }],
 })
 export class AppAuthModule {}
 ```

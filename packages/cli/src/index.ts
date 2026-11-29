@@ -401,6 +401,7 @@ export {
   type AnalyzeProjectDiagnosticsOptions,
   type AnalyzedEntity,
   type AnalyzedQueryMethod,
+  type AnalyzedQueryNamedParam,
   type AnalyzedRepository,
   type BodyContractChangeKind,
   type BodyContractDiffFinding,

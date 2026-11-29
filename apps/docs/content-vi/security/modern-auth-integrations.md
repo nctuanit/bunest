@@ -172,6 +172,8 @@ BetterAuthModule.forRootAsync({
 > [!TIP]
 > Chạy thử ví dụ hoàn chỉnh kết hợp Better Auth + `ApiKeyProvider` + ABAC `@Policy()` tại [`examples/modern-auth-integrations`](https://github.com/nctuanit/bunest/tree/main/examples/modern-auth-integrations).
 
+Example dùng engine mô phỏng và store trong bộ nhớ để minh họa cách tích hợp. Trong ứng dụng thật, chuyển cấu hình identity provider và thông tin bí mật qua môi trường chạy, rồi chọn store bền vững phù hợp.
+
 ---
 
 ## 2. Clerk (`ExternalJwtAuthModule.forClerk`)

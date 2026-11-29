@@ -405,7 +405,7 @@ export class UsersModule {}
 export class CreateUsersDto {
   @IsString()
   @MinLength(1)
-  name!: string;
+  name: string;
 
   @IsOptional()
   @IsString()

@@ -258,6 +258,13 @@ export interface ExtractedRouteEntry {
   readonly handlerName: string;
   readonly sourceFile: string;
   readonly location?: SourceLocation;
+  readonly summary?: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
+  readonly statusCode?: number;
+  readonly deprecated?: boolean;
+  readonly version?: string | readonly string[];
+  readonly isGuarded?: boolean;
   readonly imports: readonly ExtractedImportRef[];
 }
 

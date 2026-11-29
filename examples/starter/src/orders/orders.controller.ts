@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -33,8 +32,7 @@ export class OrdersController {
     return this.ordersService.findOne(id);
   }
 
-  @Post()
-  @HttpCode(201)
+  @Post({ status: 201 })
   placeOrder(@Body() dto: CreateOrderDto) {
     return this.ordersService.placeOrder(dto);
   }

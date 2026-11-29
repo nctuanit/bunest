@@ -49,12 +49,12 @@ Import from `@bunest/core`.
 
 | Decorator | Target | Purpose |
 | --- | --- | --- |
-| `@Controller(prefix \| options)` | Class | Registers an HTTP controller with optional route prefix, `host`, and `version`. |
-| `@RequestMapping(metadata)` | Method | Low-level route decorator accepting `{ path, method }`. |
-| `@Get(path?)`, `@Post(path?)`, `@Put(path?)`, `@Patch(path?)`, `@Delete(path?)`, `@Options(path?)`, `@Head(path?)`, `@All(path?)` | Method | Standard HTTP verb route handlers (8 decorators). |
-| `@QueryMethod(path?)` | Method | HTTP `QUERY` verb route handler (safe, idempotent query with request body). |
-| `@Propfind(path?)`, `@Proppatch(path?)`, `@Mkcol(path?)`, `@Copy(path?)`, `@Move(path?)`, `@Lock(path?)`, `@Unlock(path?)`, `@Search(path?)` | Method | WebDAV HTTP verb route handlers (8 decorators). |
-| `@Sse(path?)` | Method | Declares a Server-Sent Events streaming endpoint. |
+| `@Controller(prefix? \| options, options?)` | Class | Registers an HTTP controller with optional route prefix(es), `host`, `scope`, `version`, `durable`, enhancers (`guards`/`pipes`/`interceptors`/`filters`), and OpenAPI options (`tag`/`tags`, `bearerAuth`, `security`, `apiExclude`). |
+| `@RequestMapping(path? \| metadata, metadata?)` | Method | Low-level route decorator accepting path and/or full `RequestMappingMetadata` (`method`, `status`, `headers`, `summary`, `responses`, enhancers, etc.). |
+| `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All` | Method | Standard HTTP verb route handlers (8 decorators). All accept `(path?)`, `(options)`, or `(path, options)` (`RouteDecoratorOptions`: `status`/`httpCode`, `headers`, `redirect`, `render`, `version`, enhancers, `summary`/`description`/`tags`/`bearerAuth`/`responses`). |
+| `@QueryMethod(path? \| options, options?)` | Method | HTTP `QUERY` verb route handler (safe, idempotent query with request body); accepts `RouteDecoratorOptions`. |
+| `@Propfind`, `@Proppatch`, `@Mkcol`, `@Copy`, `@Move`, `@Lock`, `@Unlock`, `@Search` | Method | WebDAV HTTP verb route handlers (8 decorators); all accept `RouteDecoratorOptions`. |
+| `@Sse(path? \| options, options?)` | Method | Declares a Server-Sent Events streaming endpoint; accepts `SseRouteOptions` (`path`, `headers`, `version`, enhancers, OpenAPI options, plus SSE options). |
 | `@Version(version)` | Method / Class | Pins a route or controller to one or more API versions (`"1"`, `VERSION_NEUTRAL`). |
 | `@HttpCode(status)` | Method | Overrides the default HTTP response status code. |
 | `@Header(name, value)` | Method | Sets a static response header on every response from the handler. |
@@ -92,9 +92,7 @@ import {
   Body,
   Controller,
   Get,
-  Header,
   Headers,
-  HttpCode,
   Ip,
   Param,
   ParseIntPipe,
@@ -102,14 +100,15 @@ import {
   Query,
   Sse,
   SseSignal,
-  Version,
 } from "@bunest/core";
 
-@Controller("articles")
+@Controller("articles", { tag: "articles" })
 export class ArticlesController {
-  @Get(":id")
-  @Version("1")
-  @Header("Cache-Control", "public, max-age=60")
+  @Get(":id", {
+    version: "1",
+    headers: { "Cache-Control": "public, max-age=60" },
+    summary: "Fetch an article by ID",
+  })
   findOne(
     @Param("id", ParseIntPipe) id: number,
     @Query("expand") expand?: string,
@@ -119,13 +118,12 @@ export class ArticlesController {
     return { id, expand, lang, ip };
   }
 
-  @Post()
-  @HttpCode(201)
+  @Post({ status: 201, summary: "Create an article" })
   create(@Body() dto: { title: string }) {
     return { created: dto.title };
   }
 
-  @Sse("stream")
+  @Sse("stream", { summary: "Stream article timestamps" })
   async *stream(@SseSignal() signal: AbortSignal) {
     while (!signal.aborted) {
       yield { data: { ts: Date.now() } };
@@ -199,7 +197,7 @@ export class ChatGateway {
 
 ## `@bunest/validation` (119 decorators)
 
-> info `@SerializeOptions` and `@UseStandardSchema` are also exported from `@bunest/validation` (counted under `@bunest/core` above).
+> info `@SerializeOptions` and `@UseStandardSchema` are also exported from `@bunest/validation` (counted under `@bunest/core` above). For minimalist single-decorator DTOs combining validation, opt-in coercion (`coerce: true`), and OpenAPI metadata, use **`@Prop(options?)`** from `@bunest/validation`.
 
 ### 1. Validators (`@bunest/validation/validator` — 112 decorators)
 
@@ -267,7 +265,7 @@ export class CreateUserDto {
 
 ## `@bunest/swagger` (79 decorators)
 
-Import from `@bunest/swagger`.
+Import from `@bunest/swagger`. Common OpenAPI metadata (`tag`/`tags`, `summary`, `description`, `bearerAuth`, `security`, `responses`, `apiExclude`) can also be declared inline on `@Controller(...)` and HTTP route decorators in `@bunest/core` without importing `@bunest/swagger`, while all `@Api*` decorators remain 100% supported for NestJS compatibility and advanced schemas.
 
 ### Core OpenAPI Decorators (29)
 
@@ -330,7 +328,7 @@ Import from `@bunest/orm`.
 | **Embeddables** | `@Embeddable`, `@Embedded` | Embed a value object. |
 | **Relations** | `@OneToOne`, `@OneToMany`, `@ManyToOne`, `@ManyToMany`, `@JoinColumn`, `@JoinTable` | Map entity relations. |
 | **Lifecycle Hooks** (7) | `@BeforeInsert`, `@AfterInsert`, `@BeforeUpdate`, `@AfterUpdate`, `@BeforeRemove`, `@AfterRemove`, `@AfterLoad` | Runs entity hooks around persistence events. |
-| **Declarative Repositories** | `@Repository`, `@RepositoryScope` | Declare repositories and query scopes. |
+| **Declarative Repositories** | `@Repository`, `@Query`, `@RepositoryScope` | Declare compiled-once repositories, custom parameterized SQL query fields, and query scopes. |
 | **Multi-Tenancy & Scopes** | `@TenantScoped` | Scope repository operations by tenant. |
 | **Transactions & DI** (5) | `@Transactional`, `@InjectRepository`, `@InjectDataSource`, `@InjectEntityManager`, `@InjectOrmMigrations` | Declarative ALS transaction/savepoint boundaries and ORM DI injection. |
 
@@ -344,10 +342,9 @@ import {
   CreateDateColumn,
   CrudRepository,
   Entity,
-  InjectRepository,
-  ManyToOne,
-  Repository,
   PrimaryGeneratedColumn,
+  Query,
+  Repository,
   Transactional,
 } from "@bunest/orm";
 
@@ -371,6 +368,9 @@ export class Order {
 @Repository(Order)
 export abstract class OrderRepository extends CrudRepository<Order, string> {
   abstract findByStatusOrderByCreatedAtDesc(status: string): Promise<Order[]>;
+
+  @Query("SELECT * FROM orders WHERE id = :id", { mode: "one" })
+  public findOneByIdSql: (params: { id: string }) => Promise<Order | null>;
 }
 
 @Injectable()

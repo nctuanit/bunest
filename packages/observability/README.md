@@ -19,7 +19,7 @@ bun add @bunest/observability
 ## Quick Start
 
 ```ts
-import { Controller, Get, Module } from "@bunest/common";
+import { Controller, Get, Module } from "@bunest/core";
 import {
   HealthCheck,
   HealthCheckService,

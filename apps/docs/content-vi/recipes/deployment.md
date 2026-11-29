@@ -6,6 +6,8 @@ Bunest biên dịch toàn bộ route, đồ thị DI, schema kiểm tra dữ li�
 
 Sử dụng image chính thức `oven/bun` với 2 stage để container production nhỏ gọn và khởi động nhanh:
 
+Dockerfile này giả định ứng dụng có script `build` xuất `dist/main.js` và endpoint `/health/live`. Nếu build cần các file cấu hình bổ sung, hãy đưa chúng vào build stage.
+
 @@filename(Dockerfile)
 
 ```dockerfile
@@ -37,16 +39,20 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
 CMD ["bun", "run", "dist/main.js"]
 ```
 
-## 2. Biên dịch thành Single Binary (`bun build --compile`)
+## 2. Đóng gói thành file thực thi
 
-Nhờ **0 external runtime dependencies**, bạn có thể đóng gói toàn bộ API thành một file thực thi duy nhất:
+Từ thư mục ứng dụng, chạy Bunest CLI để đóng gói mã ứng dụng cùng Bun runtime. CLI tạo metadata DI cho constructor theo mặc định và chuyển glob của `@AutoModule()` thành manifest tại thời điểm build.
 
 ```bash
-bun build src/main.ts --compile --minify --outfile dist/my-api
-./dist/my-api
+bunest build --compile --minify
+./dist/main
 ```
 
-> tip **Metadata Plugin** Khi bundle legacy decorator metadata qua nhiều package, hãy gắn `bunestMetadataPlugin()` từ `@bunest/cli` vào script `Bun.build()` để bảo toàn đầy đủ metadata.
+Trên Windows, chạy `.\dist\main.exe` trong PowerShell. Đường dẫn trên giả định entry point là `src/main.ts` và thư mục đầu ra là `dist`. Dùng `--outdir` để đổi thư mục. CLI hiện build cho hệ điều hành và kiến trúc của máy build. Hãy chạy build trên runner tương ứng với môi trường triển khai.
+
+Máy triển khai chạy file thực thi trực tiếp. Cấp secret, URL database và cấu hình identity provider qua môi trường chạy. Triển khai riêng những file cần đọc từ filesystem, chẳng hạn migration SQL hoặc template, hoặc cấu hình nhúng file khi build. Nhánh `--compile` hiện không chạy bước sao chép `compilerOptions.assets` của nhánh bundle ESM.
+
+Chạy thử file thực thi trong thư mục sạch với cấu hình triển khai. Kiểm tra endpoint health, một route yêu cầu xác thực và đường dẫn đến các file runtime. Nếu dùng database, Redis hoặc identity provider bên ngoài, kiểm tra kết nối từ môi trường đích. [File thực thi của Bun](https://bun.com/docs/compiler/executables) · [Bunest CLI](/observability/cli)
 
 ## 3. Graceful Shutdown
 
@@ -78,17 +84,26 @@ await app.listen(port, "0.0.0.0");
 
 Tách riêng `/health/live` (tiến trình còn sống) và `/health/ready` (database/Redis sẵn sàng nhận traffic) bằng [`@bunest/observability`](/observability/observability):
 
+Ví dụ này giả định ứng dụng có provider `DatabaseService` với phương thức `ping()` chạy truy vấn thử có timeout.
+
+Import `TerminusModule` trong module khai báo controller bên dưới.
+
 @@filename(health.controller.ts)
 
 ```ts
 import { Controller, Get } from "@bunest/core";
-import { HealthCheck, HealthCheckService } from "@bunest/observability";
-import { Public } from "@bunest/security";
+import { HealthCheck, HealthCheckService, HealthIndicatorService } from "@bunest/observability";
+import { Public } from "@bunest/security/auth";
+import { DatabaseService } from "./database.service";
 
 @Public()
 @Controller("health")
 export class HealthController {
-  constructor(private readonly health: HealthCheckService) {}
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly indicators: HealthIndicatorService,
+    private readonly database: DatabaseService,
+  ) {}
 
   @Get("live")
   @HealthCheck()
@@ -100,7 +115,15 @@ export class HealthController {
   @HealthCheck()
   ready() {
     return this.health.check([
-      async () => ({ database: { status: "up" } }),
+      async () => {
+        const database = this.indicators.check("database");
+        try {
+          await this.database.ping();
+          return database.up();
+        } catch {
+          return database.down("Database unavailable");
+        }
+      },
     ]);
   }
 }
