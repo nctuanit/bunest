@@ -1,4 +1,4 @@
-import { AssertionError, matchesShape } from "@bunest/core/common";
+import { AssertionError, matchesShape, type JsonValue } from "@bunest/core/common";
 
 /**
  * Returns `true` when `actual` recursively matches all fields specified in
@@ -30,15 +30,20 @@ export function assertDeepMatch(
   }
 }
 
-export interface WebViewHarnessOptions {
+export interface WebViewInitOptions {
   readonly url?: string;
   readonly width?: number;
   readonly height?: number;
   readonly headless?: boolean;
+}
+
+export type BunWebViewConstructor = new (
+  opts?: WebViewInitOptions,
+) => WebViewLike;
+
+export interface WebViewHarnessOptions extends WebViewInitOptions {
   /** Optional `Bun.WebView`-compatible constructor override (useful for unit tests/mocks). */
-  readonly webViewConstructor?:
-    | (new (opts?: Record<string, unknown>) => WebViewLike)
-    | null;
+  readonly webViewConstructor?: BunWebViewConstructor | null;
 }
 
 export interface WebViewLike {
@@ -50,9 +55,18 @@ export interface WebViewLike {
 export interface WebViewHarness {
   readonly view: WebViewLike;
   navigate(url: string): Promise<void>;
-  evaluate<T = unknown>(script: string): Promise<T>;
+  evaluate<T = JsonValue>(script: string): Promise<T>;
   close(): void;
   [Symbol.dispose](): void;
+}
+
+function getBunWebViewCtor(): BunWebViewConstructor | undefined {
+  if (typeof Bun === "undefined") {
+    return undefined;
+  }
+  const bunRuntime: typeof Bun & { readonly WebView?: BunWebViewConstructor } =
+    Bun;
+  return bunRuntime.WebView;
 }
 
 /**
@@ -60,10 +74,7 @@ export interface WebViewHarness {
  * the current runtime.
  */
 export function isWebViewAvailable(): boolean {
-  return (
-    typeof Bun !== "undefined" &&
-    typeof (Bun as unknown as { WebView?: unknown }).WebView === "function"
-  );
+  return typeof getBunWebViewCtor() === "function";
 }
 
 /**
@@ -77,11 +88,7 @@ export function createWebViewHarness(
   const WebViewCtor =
     options.webViewConstructor !== undefined
       ? options.webViewConstructor
-      : (
-          Bun as unknown as {
-            WebView?: new (opts?: Record<string, unknown>) => WebViewLike;
-          }
-        ).WebView;
+      : getBunWebViewCtor();
   if (typeof WebViewCtor !== "function") {
     throw new Error(
       "Bun.WebView is unavailable in the current runtime (requires Bun >= 1.4.5 with WebView backend).",
@@ -109,11 +116,13 @@ export function createWebViewHarness(
       }
       await view.navigate(url);
     },
-    async evaluate<T = unknown>(script: string): Promise<T> {
+    async evaluate<T = JsonValue>(script: string): Promise<T> {
       if (typeof view.evaluate !== "function") {
         throw new Error("Bun.WebView instance does not expose evaluate().");
       }
-      return (await view.evaluate(script)) as T;
+      const result = await view.evaluate(script);
+      const typed: typeof result | T = result;
+      return typed as T;
     },
     close,
     [Symbol.dispose](): void {

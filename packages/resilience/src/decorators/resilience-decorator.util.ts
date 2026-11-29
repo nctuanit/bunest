@@ -28,7 +28,7 @@ export function withResilienceAspect(
     target: object,
     propertyKey?: string | symbol,
     descriptor?: PropertyDescriptor,
-  ): any => {
+  ): unknown => {
     const result = (
       metaDecorator as (
         t: object,

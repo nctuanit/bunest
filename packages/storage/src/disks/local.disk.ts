@@ -81,7 +81,7 @@ function hasErrCode(err: unknown, ...codes: string[]): boolean {
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    codes.includes(String((err as { code?: unknown }).code))
+    codes.includes(String((err as { code?: string | number }).code))
   );
 }
 

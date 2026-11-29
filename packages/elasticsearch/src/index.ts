@@ -14,7 +14,11 @@ export {
   ElasticsearchConnectionPool,
   parseCloudId,
 } from "./transport/connection-pool";
-export { ElasticsearchDiagnostic } from "./transport/diagnostic";
+export {
+  ElasticsearchDiagnostic,
+  type DiagnosticEventArg,
+  type DiagnosticListener,
+} from "./transport/diagnostic";
 export { ElasticsearchSerializer } from "./transport/serializer";
 export { ElasticsearchTransport } from "./transport/elasticsearch-transport";
 export {
@@ -65,7 +69,13 @@ export type {
   DeleteRequest,
   DeleteResponse,
   ElasticsearchAuth,
+  EsAggregations,
+  EsDocument,
+  EsExtraField,
+  EsObject,
   EsParams,
+  EsQueryParams,
+  EsQueryParamValue,
   EsResponse,
   EsRestResponse,
   ExistsRequest,

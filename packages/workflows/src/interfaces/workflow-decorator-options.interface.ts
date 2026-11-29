@@ -42,7 +42,7 @@ export type WorkflowRateLimitMetadata = ResolvedRateLimit;
 export type WorkflowRateWindow = RateWindow;
 
 /** One limit of `@Workflow(name, { concurrency })`. */
-export interface WorkflowConcurrency extends ConcurrencyLimit {
+export interface WorkflowConcurrency<I = never> extends ConcurrencyLimit<I> {
   /** A positive integer: how many instances may run at once, of the workflow, or with `key`, per key. */
   limit: number;
   /**
@@ -50,11 +50,11 @@ export interface WorkflowConcurrency extends ConcurrencyLimit {
    * it starts, such as `(order) => order.customerId`. `null` or `undefined` leaves the instance
    * out of every key. `start()`'s `concurrencyKey` option overrides it.
    */
-  key?: (input: any) => string | null | undefined;
+  key?: (input: I) => string | null | undefined;
 }
 
 /** One limit of `@Workflow(name, { rateLimit })`. */
-export interface WorkflowRateLimit extends RateLimit {
+export interface WorkflowRateLimit<I = never> extends RateLimit<I> {
   /** A positive integer: how many executions may start per `duration`, of the workflow, or with `key`, per key. */
   max: number;
   /** The window, such as `'1m'`. */
@@ -64,7 +64,7 @@ export interface WorkflowRateLimit extends RateLimit {
    * as `(order) => order.customerId`. `null` or `undefined` leaves the instance out of every key. `start()`'s
    * `rateLimitKey` option overrides it.
    */
-  key?: (input: any) => string | null | undefined;
+  key?: (input: I) => string | null | undefined;
 }
 
 export interface WorkflowDecoratorOptions {

@@ -1,4 +1,6 @@
+import type { JsonValue } from "@bunest/core/common";
 import type {
+  CacheMsetTuple,
   CacheStore,
   CacheTtlOrOptions,
 } from "../interfaces/cache.interface";
@@ -15,7 +17,7 @@ export interface UpstashRedisCacheStoreOptions {
   readonly fetchImpl?: typeof fetch;
 }
 
-interface UpstashCommandResult<T = unknown> {
+interface UpstashCommandResult<T = JsonValue> {
   readonly result?: T;
   readonly error?: string;
 }
@@ -53,7 +55,7 @@ export class UpstashRedisCacheStore implements CacheStore {
     return `${this.keyPrefix}${key}`;
   }
 
-  private async execCommand<T = unknown>(
+  private async execCommand<T = JsonValue>(
     command: readonly (string | number)[],
   ): Promise<T> {
     const res = await this.fetchImpl(this.baseUrl, {
@@ -93,13 +95,13 @@ export class UpstashRedisCacheStore implements CacheStore {
     return (await res.json()) as UpstashCommandResult[];
   }
 
-  private decodeValue<T>(raw: unknown): T | undefined {
+  private decodeValue<T>(raw: string | null | undefined): T | undefined {
     if (raw === null || raw === undefined) return undefined;
-    if (typeof raw !== "string") return raw as T;
     try {
       return JSON.parse(raw) as T;
     } catch {
-      return raw as unknown as T;
+      const fallback: string | T = raw;
+      return fallback as T;
     }
   }
 
@@ -111,7 +113,7 @@ export class UpstashRedisCacheStore implements CacheStore {
     return this.decodeValue<T>(raw);
   }
 
-  async set<T = unknown>(
+  async set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -154,9 +156,7 @@ export class UpstashRedisCacheStore implements CacheStore {
     return (results ?? []).map((raw) => this.decodeValue<T>(raw));
   }
 
-  async mset(
-    entries: ReadonlyArray<readonly [string, unknown, CacheTtlOrOptions?]>,
-  ): Promise<void> {
+  async mset<T>(entries: ReadonlyArray<CacheMsetTuple<T>>): Promise<void> {
     if (entries.length === 0) return;
     const cmds = entries.map(([k, v, ttlOpt]) => {
       const ttlMs = extractTtlMs(ttlOpt, this.defaultTtlMs);

@@ -70,11 +70,31 @@ function headerValue(v: unknown): unknown {
   return Buffer.isBuffer(v) ? v.toString("utf8") : v;
 }
 
+interface RpcTransportContextLike {
+  getHeaders?: () => { get?: (name: string) => unknown } | undefined;
+  getMessage?: () =>
+    | {
+        headers?: Record<string, unknown>;
+        properties?: { headers?: Record<string, unknown> };
+      }
+    | undefined;
+  getPacket?: () =>
+    | {
+        properties?: { userProperties?: Record<string, unknown> };
+      }
+    | undefined;
+  getPattern?: () => unknown;
+}
+
+interface GrpcMetadataLike {
+  get?: (key: string) => unknown;
+}
+
 /**
  * Best-effort transport header lookup across NATS, Kafka, RabbitMQ, MQTT 5, and gRPC.
  */
 function transportHeader(context: ExecutionContext, name: string): unknown {
-  const rpcCtx = context.switchToRpc().getContext<any>();
+  const rpcCtx = context.switchToRpc().getContext<RpcTransportContextLike>();
   const lower = name.toLowerCase();
   const candidates: Array<() => unknown> = [
     // NATS: MsgHdrs, whose get() returns '' for a missing header
@@ -95,7 +115,7 @@ function transportHeader(context: ExecutionContext, name: string): unknown {
       rpcCtx?.getPacket?.()?.properties?.userProperties?.[lower],
     // gRPC: second handler argument is Metadata
     () => {
-      const metadata = context.getArgByIndex<any>(1);
+      const metadata = context.getArgByIndex<GrpcMetadataLike | undefined>(1);
       return typeof metadata?.get === "function"
         ? metadata.get(lower)
         : undefined;
@@ -173,7 +193,7 @@ export class RpcContextAdapter implements IdempotencyContextAdapter {
   }
 
   describe(context: ExecutionContext): CallDescription {
-    const rpcCtx = context.switchToRpc().getContext<any>();
+    const rpcCtx = context.switchToRpc().getContext<RpcTransportContextLike>();
     let pattern: unknown;
     try {
       pattern = rpcCtx?.getPattern?.();

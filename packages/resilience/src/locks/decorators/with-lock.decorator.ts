@@ -15,7 +15,7 @@ import { LOCKS_MODULE_OPTIONS } from "../locks.module-definition";
 import { Locks } from "../locks.service";
 import { LocksStorage } from "../storage/locks.storage";
 
-export type WithLockKey = string | ((...args: any[]) => string);
+export type WithLockKey = string | ((...args: never[]) => string);
 
 export interface WithLockOptions {
   /**
@@ -72,7 +72,10 @@ export class WithLockAspectHandler
     ctx: MethodAspectContext<WithLockAspectMetadataOptions>,
   ): Promise<unknown> {
     const { key, options } = ctx.options;
-    const rawKey = typeof key === "function" ? key(...ctx.args) : key;
+    const rawKey =
+      typeof key === "function"
+        ? (Reflect.apply(key, undefined, ctx.args) as string)
+        : key;
 
     if (typeof rawKey !== "string" || rawKey.length === 0) {
       throw new TypeError(

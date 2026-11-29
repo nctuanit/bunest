@@ -55,8 +55,8 @@ export interface BunSqlLockClientLike {
  */
 export interface BunSqliteLockDatabaseLike {
   prepare(sql: string): {
-    all(...params: any[]): unknown[];
-    run(...params: any[]): { changes: number };
+    all(...params: never[]): unknown[];
+    run(...params: never[]): { changes: number };
     finalize?(): void;
   };
   exec(sql: string): void;
@@ -166,8 +166,8 @@ export function createBunSqliteLockExecutor(
 ): SqlLockQueryExecutor {
   const queryDb = db as BunSqliteLockDatabaseLike & {
     query?(sql: string): {
-      all(...params: any[]): unknown[];
-      run(...params: any[]): { changes: number };
+      all(...params: never[]): unknown[];
+      run(...params: never[]): { changes: number };
     };
   };
 
@@ -179,19 +179,19 @@ export function createBunSqliteLockExecutor(
     if (typeof queryDb.query === "function") {
       const stmt = queryDb.query(sql);
       if (expectsRows) {
-        const rows = stmt.all(...params) as T[];
+        const rows = Reflect.apply(stmt.all, stmt, params) as T[];
         return { rows, affectedRows: rows.length };
       }
-      const res = stmt.run(...params);
+      const res = Reflect.apply(stmt.run, stmt, params) as { changes: number };
       return { rows: [], affectedRows: res.changes, changes: res.changes };
     }
     const stmt = db.prepare(sql);
     try {
       if (expectsRows) {
-        const rows = stmt.all(...params) as T[];
+        const rows = Reflect.apply(stmt.all, stmt, params) as T[];
         return { rows, affectedRows: rows.length };
       }
-      const res = stmt.run(...params);
+      const res = Reflect.apply(stmt.run, stmt, params) as { changes: number };
       return { rows: [], affectedRows: res.changes, changes: res.changes };
     } finally {
       stmt.finalize?.();

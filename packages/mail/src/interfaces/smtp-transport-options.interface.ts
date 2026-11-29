@@ -52,7 +52,10 @@ export interface DkimKeyObjectLike {
     readonly modulusLength?: number;
     readonly namedCurve?: string;
   };
-  export(options?: never): unknown;
+  export(options?: {
+    type?: "pkcs8" | "pkcs1" | "spki" | "sec1";
+    format?: "pem" | "der";
+  }): string | Uint8Array;
 }
 
 export type DkimPrivateKeyInput =

@@ -1,4 +1,5 @@
 import type {
+  CacheMsetTuple,
   CacheSetOptions,
   CacheStore,
   CacheTtlOrOptions,
@@ -116,7 +117,7 @@ export class MemoryCacheStore implements CacheStore {
     return Math.max(0, entry.expiresAt - this.now());
   }
 
-  set<T = unknown>(
+  set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -204,9 +205,7 @@ export class MemoryCacheStore implements CacheStore {
     return keys.map((key) => this.get<T>(key));
   }
 
-  mset(
-    entries: ReadonlyArray<readonly [string, unknown, CacheTtlOrOptions?]>,
-  ): void {
+  mset<T>(entries: ReadonlyArray<CacheMsetTuple<T>>): void {
     for (const [key, value, opts] of entries) {
       this.set(key, value, opts);
     }

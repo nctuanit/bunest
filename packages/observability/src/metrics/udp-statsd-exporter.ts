@@ -1,4 +1,10 @@
-import type { MetricLabels, MetricsRegistry } from "./metrics.registry";
+import {
+  Counter,
+  Gauge,
+  Histogram,
+  type MetricLabels,
+  type MetricsRegistry,
+} from "./metrics.registry";
 
 export type StatsdCounterMode = "delta" | "cumulative";
 
@@ -94,12 +100,12 @@ export class UdpStatsdExporter {
     }
     if (!this.socketPromise) {
       const bindHostname = this.host.includes(":") ? "::" : "0.0.0.0";
-      const udpSocketFn = (
-        Bun as unknown as {
-          udpSocket(opts?: Record<string, unknown>): Promise<BunUdpSocketLike>;
-        }
-      ).udpSocket;
-      this.socketPromise = udpSocketFn({ hostname: bindHostname }).then(
+      const bunRuntime: typeof Bun & {
+        udpSocket(opts?: {
+          hostname?: string;
+        }): Promise<BunUdpSocketLike>;
+      } = Bun;
+      this.socketPromise = bunRuntime.udpSocket({ hostname: bindHostname }).then(
         (sock) => {
           sock.unref?.();
           if (this.closed) {
@@ -146,14 +152,10 @@ export class UdpStatsdExporter {
     const lines: string[] = [];
     for (const metric of registry.getMetrics()) {
       const name = sanitizeMetricName(`${this.prefix}${metric.name}`);
-      if (metric.type === "counter" || metric.type === "gauge") {
-        const isCounter = metric.type === "counter";
+      if (metric instanceof Counter || metric instanceof Gauge) {
+        const isCounter = metric instanceof Counter;
         const typeTag = isCounter ? "c" : "g";
-        const samples = (
-          metric as unknown as {
-            collect(): ReadonlyArray<{ labels: MetricLabels; value: number }>;
-          }
-        ).collect();
+        const samples = metric.collect();
         for (const s of samples) {
           const tags = formatDogStatsdTags(this.globalTags, s.labels);
           const emitted = isCounter
@@ -167,16 +169,8 @@ export class UdpStatsdExporter {
             lines.push(`${name}:${emitted}|${typeTag}${tags}`);
           }
         }
-      } else if (metric.type === "histogram") {
-        const samples = (
-          metric as unknown as {
-            collect(): ReadonlyArray<{
-              labels: MetricLabels;
-              count: number;
-              sum: number;
-            }>;
-          }
-        ).collect();
+      } else if (metric instanceof Histogram) {
+        const samples = metric.collect();
         for (const s of samples) {
           const tags = formatDogStatsdTags(this.globalTags, s.labels);
           const emittedCount = this.resolveCounterEmission(

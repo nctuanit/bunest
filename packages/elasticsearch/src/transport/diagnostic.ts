@@ -1,4 +1,8 @@
-type DiagnosticListener = (...args: any[]) => void;
+import type { JsonValue } from "@bunest/core/common";
+
+export type DiagnosticEventArg = JsonValue | Error | object | null | undefined;
+
+export type DiagnosticListener = (...args: never[]) => void;
 
 /**
  * Lightweight Bun-native typed diagnostic emitter (zero `node:events` dependency)
@@ -25,9 +29,9 @@ export class ElasticsearchDiagnostic {
   }
 
   once(eventName: string | symbol, listener: DiagnosticListener): this {
-    const wrapper: DiagnosticListener = (...args) => {
+    const wrapper: DiagnosticListener = (...args: never[]) => {
       this.off(eventName, wrapper);
-      listener(...args);
+      Reflect.apply(listener, undefined, args);
     };
     return this.on(eventName, wrapper);
   }
@@ -54,11 +58,11 @@ export class ElasticsearchDiagnostic {
     return this.listenersMap.get(eventName)?.size ?? 0;
   }
 
-  emit(eventName: string | symbol, ...args: any[]): boolean {
+  emit(eventName: string | symbol, ...args: DiagnosticEventArg[]): boolean {
     const set = this.listenersMap.get(eventName);
     if (!set || set.size === 0) return false;
     for (const listener of [...set]) {
-      listener(...args);
+      Reflect.apply(listener, undefined, args);
     }
     return true;
   }

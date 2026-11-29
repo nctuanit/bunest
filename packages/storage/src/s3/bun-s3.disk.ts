@@ -19,10 +19,12 @@ import { DEFAULT_CONTENT_TYPE } from "../utils/content-type.util";
 import { assertValidPrefix } from "../utils/keys.util";
 
 export interface BunS3FileWriterLike {
-  write(chunk: Uint8Array | ArrayBuffer | string): unknown;
-  flush?(): Promise<unknown> | unknown;
-  end(error?: unknown): Promise<unknown> | unknown;
-  close?(): Promise<unknown> | unknown;
+  write(
+    chunk: Uint8Array | ArrayBuffer | string,
+  ): number | Promise<number> | void;
+  flush?(): number | void | Promise<number | void>;
+  end(error?: Error): number | void | Promise<number | void>;
+  close?(): number | void | Promise<number | void>;
 }
 
 export interface BunS3FileLike {
@@ -140,9 +142,9 @@ export class BunS3Disk extends StorageDisk {
         ...(options.virtualHostedStyle !== undefined
           ? { virtualHostedStyle: options.virtualHostedStyle }
           : {}),
-      }) as unknown as BunS3ClientLike;
+      });
     } else {
-      this.client = Bun.s3 as unknown as BunS3ClientLike;
+      this.client = Bun.s3;
     }
 
     const prefix = options.prefix ?? "";
@@ -186,7 +188,7 @@ export class BunS3Disk extends StorageDisk {
           if (typeof writer.close === "function") {
             await writer.close();
           } else {
-            await writer.end(err);
+            await writer.end(err instanceof Error ? err : new Error(String(err)));
           }
         } catch {
           // Ignore sink teardown error to preserve original stream/abort error
@@ -253,7 +255,7 @@ export class BunS3Disk extends StorageDisk {
           if (typeof writer.close === "function") {
             await writer.close();
           } else {
-            await writer.end(err);
+            await writer.end(err instanceof Error ? err : new Error(String(err)));
           }
         } catch {
           // Ignore sink teardown error to preserve original stream/abort error

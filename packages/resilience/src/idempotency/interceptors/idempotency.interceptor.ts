@@ -84,7 +84,7 @@ interface ResolvedOptions {
   readonly retryAfter: number;
   readonly storeIf: (status: number, error?: unknown) => boolean;
   readonly scope?: IdempotencyScopeFn | IdempotencyScopes | false;
-  readonly fingerprint?: (payload: any, context: ExecutionContext) => unknown;
+  readonly fingerprint?: (payload: never, context: ExecutionContext) => unknown;
   readonly keyFrom?: IdempotencyKeySource | IdempotencyKeySources;
 }
 
@@ -371,8 +371,18 @@ export class IdempotencyInterceptor
     }
 
     const [rawScope, selected] = await Promise.all([
-      scopeFn ? scopeFn(adapter.target(context), context) : undefined,
-      opts.fingerprint ? opts.fingerprint(payload, context) : payload,
+      scopeFn
+        ? (Reflect.apply(scopeFn, undefined, [
+            adapter.target(context),
+            context,
+          ]) as ReturnType<IdempotencyScopeFn>)
+        : undefined,
+      opts.fingerprint
+        ? (Reflect.apply(opts.fingerprint, undefined, [
+            payload,
+            context,
+          ]) as unknown)
+        : payload,
     ]);
     const scope = normalizeScope(rawScope, handler);
 

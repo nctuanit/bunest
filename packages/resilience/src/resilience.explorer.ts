@@ -113,13 +113,7 @@ export class ResilienceExplorer implements OnModuleInit {
         return;
       }
 
-      const isStatic =
-        typeof (wrapper as { isDependencyTreeStatic?: unknown })
-          .isDependencyTreeStatic === "function"
-          ? (
-              wrapper as unknown as { isDependencyTreeStatic(): boolean }
-            ).isDependencyTreeStatic()
-          : wrapper.isDependencyTreeStatic !== false;
+      const isStatic = wrapper.isDependencyTreeStatic !== false;
 
       if (!entryClass) {
         const classDecorated = hasResilienceMetadata(cls);

@@ -5,6 +5,8 @@ import {
 import { StorageDisk } from "../disks/storage.disk";
 import type { UploadToDiskOptions } from "../interfaces/module-options.interface";
 import type {
+  StorageHttpRequest,
+  StorageUploadFile,
   StoredUpload,
   UploadFileInfo,
   UploadStorageEngine,
@@ -21,19 +23,9 @@ import { storageForRequest } from "./app-registry.util";
 const DEFAULT_SAMPLE_BYTES = 4096;
 const MAX_SAMPLE_BYTES = 65536;
 
-interface UploadFileLike {
-  readonly stream?: AsyncIterable<Uint8Array>;
-  readonly file?: AsyncIterable<Uint8Array>;
-  readonly fieldname?: unknown;
-  readonly originalname?: unknown;
-  readonly mimetype?: unknown;
-  readonly truncated?: unknown;
-  readonly key?: unknown;
-}
-
 function resolveDiskFromOptions(
   diskOption: string | StorageDisk | undefined,
-  req: unknown,
+  req: StorageHttpRequest | undefined,
 ): { disk: StorageDisk; diskName?: string } {
   if (diskOption instanceof StorageDisk) {
     return { disk: diskOption };
@@ -55,9 +47,9 @@ function resolveDiskFromOptions(
  * A storage engine for `FileInterceptor()` / multipart upload handlers that streams each upload
  * straight into a disk with magic-byte content-type sniffing before any byte is written.
  */
-export function uploadToDisk(
-  options: UploadToDiskOptions = {},
-): UploadStorageEngine {
+export function uploadToDisk<
+  TRequest extends StorageHttpRequest = StorageHttpRequest,
+>(options: UploadToDiskOptions<TRequest> = {}): UploadStorageEngine<TRequest> {
   if (options.contentTypeSampleBytes !== undefined) {
     if (!options.detectContentType) {
       throw new TypeError(
@@ -87,9 +79,8 @@ export function uploadToDisk(
       void (async () => {
         try {
           const { disk, diskName } = resolveDiskFromOptions(options.disk, req);
-          const uploadFile = (
-            file && typeof file === "object" ? file : {}
-          ) as UploadFileLike;
+          const uploadFile: StorageUploadFile =
+            file && typeof file === "object" ? file : {};
           const stream: AsyncIterable<Uint8Array> | undefined =
             uploadFile.stream ?? uploadFile.file;
           if (!stream || typeof stream[Symbol.asyncIterator] !== "function") {
@@ -200,7 +191,7 @@ export function uploadToDisk(
           };
           callback(null, stored);
         } catch (err) {
-          callback(err);
+          callback(err instanceof Error ? err : new Error(String(err)));
         }
       })();
     },
@@ -208,9 +199,8 @@ export function uploadToDisk(
     _removeFile(req, file, callback) {
       void (async () => {
         try {
-          const uploadFile = (
-            file && typeof file === "object" ? file : undefined
-          ) as UploadFileLike | undefined;
+          const uploadFile: StorageUploadFile | undefined =
+            file && typeof file === "object" ? file : undefined;
           if (uploadFile?.key) {
             const { disk } = resolveDiskFromOptions(options.disk, req);
             await disk.delete(String(uploadFile.key));

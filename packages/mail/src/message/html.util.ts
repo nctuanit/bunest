@@ -29,7 +29,7 @@ export function isSafeHtml(value: unknown): value is SafeHtml {
   return (
     typeof value === "object" &&
     value !== null &&
-    (value as Record<symbol, unknown>)[SAFE_HTML] === true
+    (value as { [SAFE_HTML]?: boolean })[SAFE_HTML] === true
   );
 }
 

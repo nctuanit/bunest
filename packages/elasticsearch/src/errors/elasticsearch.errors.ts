@@ -1,12 +1,17 @@
-import { isObject, isString } from "@bunest/core/common";
+import {
+  isObject,
+  isString,
+  type JsonObject,
+  type JsonValue,
+} from "@bunest/core/common";
 
 export interface ElasticsearchErrorMeta {
-  body?: unknown;
+  body?: JsonValue;
   statusCode?: number | null;
   headers?: Record<string, string>;
   warnings?: string[];
   meta?: {
-    context?: Record<string, unknown> | null;
+    context?: JsonObject | null;
     name?: string | symbol;
     request?: {
       params: object;
@@ -34,10 +39,13 @@ export class ElasticsearchError extends Error {
 
 export class ElasticsearchResponseError extends ElasticsearchError {
   readonly statusCode: number;
-  readonly body: unknown;
+  readonly body: JsonValue | undefined;
 
   constructor(
-    meta: ElasticsearchErrorMeta & { statusCode: number; body: unknown },
+    meta: ElasticsearchErrorMeta & {
+      statusCode: number;
+      body: JsonValue | undefined;
+    },
   ) {
     const bodyObj = isObject(meta.body) ? meta.body : undefined;
     const errorField = bodyObj?.error;

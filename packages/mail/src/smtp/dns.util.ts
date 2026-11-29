@@ -20,7 +20,7 @@ export async function resolveMxRecords(
   if (!domain) {
     return [];
   }
-  const dns = (Bun as unknown as { dns?: BunDnsMxLike }).dns;
+  const dns: (typeof Bun.dns & BunDnsMxLike) | undefined = Bun.dns;
   if (!dns || typeof dns.resolveMx !== "function") {
     throw new Error(
       "Bun.dns.resolveMx is unavailable in the current runtime (requires Bun >= 1.4.5).",

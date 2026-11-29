@@ -23,6 +23,11 @@ For apps built *with* Bunest, `bunest new` scaffolds a separate app-level `AGENT
    repositories, GraphQL types, or any other class — always declare properties cleanly as `id: number;`,
    `title: string;`, `findByCompletedSql: (completed: boolean) => Promise<Todo[]>;`.
 6. **No RxJS**: interceptors return `Promise<T>`.
+7. **Strict type safety — minimize `any` and `unknown`** (enforced by `bun run type:gate`):
+   - Never introduce new `any`, `as any`, `Record<..., any>`, `as unknown as T` double-casts, or avoidable `unknown` in `packages/*/src`.
+   - Prefer concrete interfaces, discriminated unions, constrained generics, `JsonValue`/`JsonObject` (from `@bunest/core`), `object`, or `(...args: never[]) => ...` over `any` / `Record<string, unknown>`.
+   - Pragmatic technical exemptions excluded from the ratchet: `catch (err: unknown)`, type-guard/assertion input params `(value: unknown): value is T`, constructor contravariance (`new (...args: any[]) => T`), and conditional `extends ... infer` type checks.
+   - Whenever you reduce `any`/`unknown`/double-cast counts in a package, run `bun run type:gate --update` to lock in the lower budget.
 
 ## Conventions
 
@@ -96,6 +101,7 @@ For apps built *with* Bunest, `bunest new` scaffolds a separate app-level `AGENT
 
 ```bash
 bun run typecheck                                  # bun check, must be 0 errors
+bun run type:gate                                  # any / avoidable unknown / double-cast never increase
 bun test <path-or-filter>                          # targeted tests first, then the full suite
 bun run ai:docs --check                            # generated AI docs are fresh
 bun run conformance:gate                           # conformance skips never increase, 0 fail

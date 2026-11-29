@@ -252,24 +252,33 @@ export function createMockExecutionContext(
   return {
     getType: <TContext extends string = ContextType>() =>
       contextType as TContext,
-    getClass: <T = any>() => ctx.getClass<T>(),
+    getClass: <T = unknown>() => ctx.getClass<T>(),
     getHandler: () => ctx.getHandler(),
     getHandlerKey: () => ctx.getHandlerKey(),
-    getArgs: <T extends Array<any> = any[]>() => args as unknown as T,
-    getArgByIndex: <T = any>(index: number) => args[index] as T,
+    getArgs: <T extends unknown[] = unknown[]>() => args as T,
+    getArgByIndex: <T = unknown>(index: number) => args[index] as T,
     switchToHttp: () => ({
-      getRequest: <T = Request>() => request as unknown as T,
-      getResponse: <T = ResponseContext>() => customRes as unknown as T,
-      getNext: <T = NextFunction>() => next as unknown as T,
+      getRequest: <T = Request>() => {
+        const value: Request | T = request;
+        return value as T;
+      },
+      getResponse: <T = ResponseContext>() => {
+        const value: ResponseContext | T = customRes;
+        return value as T;
+      },
+      getNext: <T = NextFunction>() => {
+        const value: NextFunction | T = next;
+        return value as T;
+      },
     }),
     switchToWs: () => ({
-      getClient: <T = any>() => wsClient as T,
-      getData: <T = any>() => wsData as T,
+      getClient: <T = unknown>() => wsClient as T,
+      getData: <T = unknown>() => wsData as T,
       getPattern: () => wsPattern,
     }),
     switchToRpc: () => ({
-      getData: <T = any>() => rpcData as T,
-      getContext: <T = any>() => rpcContext as T,
+      getData: <T = unknown>() => rpcData as T,
+      getContext: <T = unknown>() => rpcContext as T,
     }),
   };
 }

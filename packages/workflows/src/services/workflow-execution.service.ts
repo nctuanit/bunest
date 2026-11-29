@@ -32,20 +32,21 @@ import type {
 import type { WorkflowEvents } from "../events/workflow-events.service";
 import type { SerializedWorkflowError } from "../interfaces/serialized-workflow-error.interface";
 import type { WorkflowClock } from "../interfaces/workflow-clock.interface";
-import type {
-  ChildWorkflowHandle,
-  Journaled,
-  SignalWaitOptions,
-  StartChildWorkflowOptions,
-  WaitForSignalOptions,
-  WorkflowAnyResult,
-  WorkflowCompensationContext,
-  WorkflowCondition,
-  WorkflowContext,
-  WorkflowInput,
-  WorkflowOutput,
-  WorkflowStepContext,
-  WorkflowStepOptions,
+import {
+  conditionValue,
+  type ChildWorkflowHandle,
+  type Journaled,
+  type SignalWaitOptions,
+  type StartChildWorkflowOptions,
+  type WaitForSignalOptions,
+  type WorkflowAnyResult,
+  type WorkflowCompensationContext,
+  type WorkflowCondition,
+  type WorkflowContext,
+  type WorkflowInput,
+  type WorkflowOutput,
+  type WorkflowStepContext,
+  type WorkflowStepOptions,
 } from "../interfaces/workflow-context.interface";
 import type { WorkflowMetadata } from "../interfaces/workflow-decorator-options.interface";
 import type {
@@ -127,15 +128,16 @@ type EventBody = WorkflowEvent extends infer E
 /**
  * What `ctx.signalWait()` and `ctx.timer()` make for `ctx.waitForAny()`.
  */
-export class Condition {
+export class Condition<T = unknown> implements WorkflowCondition<T> {
+  declare readonly [conditionValue]?: T;
   readonly wait: WorkflowWait | null;
-  readonly match: ((payload: any) => boolean) | undefined;
+  readonly match: ((payload: never) => boolean) | undefined;
   readonly timer: Duration | { until: Date | number } | undefined;
   readonly settle: (payload: unknown) => unknown;
 
   private constructor(
     wait: WorkflowWait | null,
-    match: ((payload: any) => boolean) | undefined,
+    match: ((payload: never) => boolean) | undefined,
     timer: Duration | { until: Date | number } | undefined,
     settle: (payload: unknown) => unknown,
   ) {
@@ -145,17 +147,17 @@ export class Condition {
     this.settle = settle;
   }
 
-  static signal(
+  static signal<T = unknown>(
     wait: WorkflowWait,
-    match?: (payload: any) => boolean,
+    match?: (payload: never) => boolean,
     settle: (payload: unknown) => unknown = (payload) => payload,
-  ): Condition {
-    return new Condition(wait, match, undefined, settle);
+  ): Condition<T> {
+    return new Condition<T>(wait, match, undefined, settle);
   }
 
-  static timer(when: Duration | { until: Date | number }): Condition {
+  static timer(when: Duration | { until: Date | number }): Condition<null> {
     wakeTime("timer", when, 0);
-    return new Condition(null, undefined, when, () => null);
+    return new Condition<null>(null, undefined, when, () => null);
   }
 }
 
@@ -225,7 +227,7 @@ interface RegisteredCompensation {
   step: string;
   completed: boolean;
   result?: unknown;
-  fn: (result: any, ctx: WorkflowCompensationContext) => unknown;
+  fn: (result: never, ctx: WorkflowCompensationContext) => unknown;
   retry?: number | false | WorkflowRetryOptions;
 }
 
@@ -395,13 +397,14 @@ export class WorkflowExecution {
       signalWait: <T>(
         signal: WorkflowSignal<T> | string,
         options: SignalWaitOptions<T> = {},
-      ) =>
-        Condition.signal(
+      ): WorkflowCondition<Journaled<T>> =>
+        Condition.signal<Journaled<T>>(
           { signal: signalName(signal), key: options.key ?? null },
           options.match,
-        ) as unknown as WorkflowCondition<Journaled<T>>,
-      timer: (when: Duration | { until: Date | number }) =>
-        Condition.timer(when) as unknown as WorkflowCondition<null>,
+        ),
+      timer: (
+        when: Duration | { until: Date | number },
+      ): WorkflowCondition<null> => Condition.timer(when),
       now: () => this.helper("now", () => this.deps.clock.now()),
       random: () => this.helper("random", () => Math.random()),
       uuid: () => this.helper("uuid", () => randomUUID()),
@@ -495,7 +498,10 @@ export class WorkflowExecution {
           name,
           "compensation",
           async (ctx) => {
-            await compensation.fn(compensation.result, { ...ctx, reason });
+            await Reflect.apply(compensation.fn, undefined, [
+              compensation.result,
+              { ...ctx, reason },
+            ]);
           },
           this.plan(name, { retry: compensation.retry }),
           entry,
@@ -642,7 +648,7 @@ export class WorkflowExecution {
     const candidate = this.take(
       candidates,
       deadline,
-      options.match as ((payload: unknown) => boolean) | undefined,
+      options.match,
     );
     if (candidate) {
       await this.write([
@@ -983,20 +989,20 @@ export class WorkflowExecution {
   private peek(
     candidates: WorkflowSignalRecord[],
     deadline: number | null,
-    match?: (payload: unknown) => boolean,
+    match?: (payload: never) => boolean,
   ): WorkflowSignalRecord | undefined {
     return candidates.find(
       (candidate) =>
         !this.consumed.has(candidate.id) &&
         (deadline === null || candidate.createdAt <= deadline) &&
-        (!match || match(candidate.payload)),
+        (!match || Boolean(Reflect.apply(match, undefined, [candidate.payload]))),
     );
   }
 
   private take(
     candidates: WorkflowSignalRecord[],
     deadline: number | null,
-    match?: (payload: unknown) => boolean,
+    match?: (payload: never) => boolean,
   ): WorkflowSignalRecord | undefined {
     const candidate = this.peek(candidates, deadline, match);
     if (candidate) {

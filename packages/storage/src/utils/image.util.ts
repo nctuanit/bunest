@@ -79,7 +79,8 @@ const FORMAT_MIME: Readonly<Record<string, string>> = {
 };
 
 function getBunImageCtor(): BunImageCtor {
-  const ctor = (Bun as unknown as { Image?: BunImageCtor }).Image;
+  const bunRuntime: typeof Bun & { readonly Image?: BunImageCtor } = Bun;
+  const ctor = bunRuntime.Image;
   if (typeof ctor !== "function") {
     throw new StorageError(
       "Bun.Image is unavailable in the current runtime (requires Bun >= 1.4.5).",

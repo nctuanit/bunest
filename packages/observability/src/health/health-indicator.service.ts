@@ -28,7 +28,7 @@ type Merge<A, B> = B extends object
 
 type SuccessData<TStatic, TSuccess> = TSuccess extends object
   ? Merge<TStatic, TSuccess>
-  : TStatic & Record<string, any>;
+  : TStatic & Record<string, unknown>;
 
 export type HealthCheckAttemptResult<
   TKey extends string,
@@ -249,7 +249,16 @@ export class HealthCheckAttempt<
       ...this.staticValues,
       ...sanitizeAttemptData(this.key, data, this.logger),
     };
-    return this as unknown as HealthCheckAttempt<
+    const next:
+      | this
+      | HealthCheckAttempt<
+          TKey,
+          TResult,
+          Merge<TStatic, TData>,
+          TSuccess,
+          TFailure
+        > = this;
+    return next as HealthCheckAttempt<
       TKey,
       TResult,
       Merge<TStatic, TData>,
@@ -279,10 +288,12 @@ export class HealthCheckAttempt<
     Merge<TSuccess, TData>,
     TFailure
   >;
-  withSuccessData(data: unknown): any {
+  withSuccessData(
+    data: object | ((result: TResult) => object),
+  ): PromiseLike<object> {
     const fn =
       typeof data === "function"
-        ? (data as (result: unknown) => unknown)
+        ? (result: unknown) => Reflect.apply(data, undefined, [result])
         : () => data;
     this.successFns = [...(this.successFns ?? []), fn];
     return this;
@@ -309,10 +320,12 @@ export class HealthCheckAttempt<
     TSuccess,
     Merge<TFailure, TData>
   >;
-  withFailureData(data: unknown): any {
+  withFailureData(
+    data: object | ((error: unknown) => object),
+  ): PromiseLike<object> {
     const fn =
       typeof data === "function"
-        ? (data as (error: unknown) => unknown)
+        ? (error: unknown) => data(error)
         : () => data;
     this.failureFns = [...this.failureFns, fn];
     return this;
@@ -510,10 +523,13 @@ export class HealthIndicatorSession<TKey extends Readonly<string> = string> {
     }
   }
 
-  private compose<TStatus extends HealthIndicatorStatus>(
+  private compose<
+    TStatus extends HealthIndicatorStatus,
+    TData extends AdditionalData = AdditionalData,
+  >(
     status: TStatus,
     data?: unknown,
-  ): HealthIndicatorResult<TKey, TStatus, any> {
+  ): HealthIndicatorResult<TKey, TStatus, TData> {
     let additionalData: Record<string, unknown> = {};
     if (typeof data === "string") {
       additionalData = { message: data };
@@ -523,7 +539,7 @@ export class HealthIndicatorSession<TKey extends Readonly<string> = string> {
     this.assertNotReserved(additionalData, ["status"]);
     return {
       [this.key]: { ...additionalData, status },
-    } as HealthIndicatorResult<TKey, TStatus, any>;
+    } as HealthIndicatorResult<TKey, TStatus, TData>;
   }
 
   /**
@@ -624,10 +640,8 @@ export class HealthIndicatorService {
  */
 export type HealthIndicatorFunction =
   | (() => PromiseLike<HealthIndicatorResult> | HealthIndicatorResult)
-  | (() =>
-      | PromiseLike<HealthCheckAttempt<any, any, any, any, any>>
-      | HealthCheckAttempt<any, any, any, any, any>)
-  | HealthCheckAttempt<any, any, any, any, any>;
+  | (() => PromiseLike<HealthCheckAttempt> | HealthCheckAttempt)
+  | HealthCheckAttempt;
 
 /**
  * Backward-compatible alias for `HealthIndicatorFunction`.
@@ -636,11 +650,11 @@ export type HealthCheckFunction = HealthIndicatorFunction;
 
 export type InferHealthIndicatorResult<
   TFn extends HealthIndicatorFunction = HealthIndicatorFunction,
-> = TFn extends (...args: any) => any ? Awaited<ReturnType<TFn>> : Awaited<TFn>;
+> = TFn extends () => infer TReturn ? Awaited<TReturn> : Awaited<TFn>;
 
 export type InferHealthIndicatorResults<
   TFns extends readonly HealthIndicatorFunction[] = HealthIndicatorFunction[],
-  TResults extends readonly any[] = [],
+  TResults extends readonly HealthIndicatorFunction[] = [],
 > = TFns extends readonly [
   infer TFn extends HealthIndicatorFunction,
   ...infer TRest extends readonly HealthIndicatorFunction[],

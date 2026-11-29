@@ -16,7 +16,7 @@ type Scope = string | number | bigint | null | undefined;
  * id. `target` is the HTTP request (`http`), the request from the GraphQL
  * context, `context.req` (`graphql`), or the message payload (`rpc`).
  */
-export type IdempotencyScopeFn<TTarget = any> = (
+export type IdempotencyScopeFn<TTarget = never> = (
   target: TTarget,
   context: ExecutionContext,
 ) => Scope | Promise<Scope>;
@@ -27,9 +27,9 @@ export type IdempotencyScopeFn<TTarget = any> = (
  */
 export interface IdempotencyScopes {
   /** Receives the HTTP request. */
-  http?: IdempotencyScopeFn<any> | false;
+  http?: IdempotencyScopeFn | false;
   /** Receives `context.req` from the GraphQL context. */
-  graphql?: IdempotencyScopeFn<any> | false;
+  graphql?: IdempotencyScopeFn | false;
   /** Receives the message payload: check its shape before reading it. */
   rpc?: IdempotencyScopeFn<unknown> | false;
 }
@@ -98,7 +98,7 @@ export interface IdempotentOptions {
   /**
    * Selects what a retry must repeat exactly.
    */
-  fingerprint?: (payload: any, context: ExecutionContext) => unknown;
+  fingerprint?: (payload: never, context: ExecutionContext) => unknown;
   /**
    * Whether an outcome is final: stored, and replayed to every retry.
    * Default `status < 500`.

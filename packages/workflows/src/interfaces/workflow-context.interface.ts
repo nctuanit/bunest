@@ -12,23 +12,23 @@ export interface WorkflowRunner<I = unknown, O = unknown> {
 }
 
 export type WorkflowInput<W> = W extends {
-  run(ctx: any, input: infer I): any;
+  run(ctx: WorkflowContext, input: infer I): unknown;
 }
   ? I
   : unknown;
 
 export type WorkflowOutput<W> = W extends {
-  run(ctx: any, input: any): infer R;
+  run(ctx: WorkflowContext, input: never): infer R;
 }
   ? Awaited<R>
   : unknown;
 
 type JsonPrimitive = string | number | boolean | null | undefined | void;
-type NonJsonValue = bigint | symbol | ((...args: any[]) => unknown);
+type NonJsonValue = bigint | symbol | ((...args: never[]) => unknown);
 
 type JournaledObject<T> = {
   [
-    K in keyof T as T[K] extends (...args: any[]) => unknown ? never : K
+    K in keyof T as T[K] extends (...args: never[]) => unknown ? never : K
   ]: Journaled<T[K]>;
 };
 
@@ -53,13 +53,13 @@ type JournaledNonToJson<T> = T extends JsonPrimitive
  */
 export type Journaled<T> = unknown extends T
   ? T
-  : T extends { toJSON(...args: any[]): infer R }
+  : T extends { toJSON(...args: never[]): infer R }
     ? Journaled<R>
     : JournaledNonToJson<T>;
 
 /** In arrays, `JSON.stringify` writes `undefined`, functions and symbols as `null`. */
 type JournaledElement<T> = T extends
-  undefined | void | symbol | ((...args: any[]) => unknown)
+  undefined | void | symbol | ((...args: never[]) => unknown)
   ? null
   : Journaled<T>;
 
@@ -128,7 +128,8 @@ export interface WaitForSignalOptions<T> {
   timeout?: Duration;
 }
 
-declare const conditionValue: unique symbol;
+/** Internal phantom brand key for `WorkflowCondition<T>` (never set at runtime). */
+export const conditionValue: unique symbol = Symbol("workflowConditionValue");
 
 /**
  * Something `ctx.waitForAny()` waits for, made by `ctx.signalWait()` or `ctx.timer()`, or a

@@ -1,16 +1,23 @@
-import { isString, parseJsonl, trimPrefix } from "@bunest/core/common";
+import {
+  isString,
+  parseJsonl,
+  trimPrefix,
+  type JsonObject,
+  type JsonValue,
+} from "@bunest/core/common";
+import type { EsQueryParams } from "../interfaces/elasticsearch-types.interface";
 
-function stripDangerousKeys(
-  value: unknown,
+function stripDangerousKeys<T>(
+  value: T,
   mode: boolean | "proto" | "constructor",
-): unknown {
+): T {
   if (mode === true || value === null || typeof value !== "object") {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => stripDangerousKeys(item, mode));
+    return value.map((item) => stripDangerousKeys(item, mode)) as T;
   }
-  const obj = value as Record<string, unknown>;
+  const obj = value as JsonObject;
   for (const key of Object.keys(obj)) {
     if (
       (key === "__proto__" && (mode === false || mode === "proto")) ||
@@ -21,7 +28,7 @@ function stripDangerousKeys(
     }
     obj[key] = stripDangerousKeys(obj[key], mode);
   }
-  return obj;
+  return obj as T;
 }
 
 export class ElasticsearchSerializer {
@@ -29,16 +36,18 @@ export class ElasticsearchSerializer {
 
   constructor(
     disablePrototypePoisoningProtection:
-      boolean | "proto" | "constructor" = false,
+      | boolean
+      | "proto"
+      | "constructor" = false,
   ) {
     this.disableProtection = disablePrototypePoisoningProtection;
   }
 
-  serialize(value: unknown): string {
+  serialize(value: JsonValue | object | undefined): string {
     return isString(value) ? value : JSON.stringify(value);
   }
 
-  ndserialize(items: readonly unknown[]): string {
+  ndserialize(items: ReadonlyArray<JsonValue | object>): string {
     if (items.length === 0) {
       return "";
     }
@@ -49,23 +58,25 @@ export class ElasticsearchSerializer {
     );
   }
 
-  deserialize<T = any>(text: string): T {
+  deserialize<T = JsonValue>(text: string): T {
     if (!text) {
-      return "" as unknown as T;
+      const empty: string | T = "";
+      return empty as T;
     }
-    const parsed = JSON.parse(text);
-    return stripDangerousKeys(parsed, this.disableProtection) as T;
+    const parsed = JSON.parse(text) as T;
+    return stripDangerousKeys(parsed, this.disableProtection);
   }
 
-  deserializeNdjson<T = unknown[]>(text: string): T {
+  deserializeNdjson<T = JsonValue[]>(text: string): T {
     if (!text) {
-      return [] as unknown as T;
+      const empty: JsonValue[] | T = [];
+      return empty as T;
     }
-    const parsed = parseJsonl(text);
-    return stripDangerousKeys(parsed, this.disableProtection) as T;
+    const parsed = parseJsonl(text) as T;
+    return stripDangerousKeys(parsed, this.disableProtection);
   }
 
-  qserialize(query?: Record<string, any> | string): string {
+  qserialize(query?: EsQueryParams | string): string {
     if (!query) return "";
     if (isString(query)) {
       return trimPrefix(query, "?");

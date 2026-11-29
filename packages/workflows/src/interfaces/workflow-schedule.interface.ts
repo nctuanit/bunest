@@ -46,7 +46,7 @@ export type WorkflowScheduleOccurrence = ScheduleOccurrence;
 
 /** One entry of `@Workflow(name, { schedules })`. */
 export interface WorkflowScheduleDeclaration<
-  I = any,
+  I = unknown,
 > extends WorkflowScheduleOptions {
   /** Unique across the application's schedules: letters, digits, `.`, `:`, `_` and `-`. */
   id: string;

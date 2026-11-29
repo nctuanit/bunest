@@ -10,7 +10,10 @@ export interface MockCallResult {
  * Lightweight zero-dependency callable spy function compatible with `bun:test`
  * and standalone auto-mocking (no `jest-mock` dependency required).
  */
-export interface MockFunction<TArgs extends unknown[] = any[], TReturn = any> {
+export interface MockFunction<
+  TArgs extends unknown[] = unknown[],
+  TReturn = unknown,
+> {
   (...args: TArgs): TReturn;
   readonly calls: TArgs[];
   readonly results: MockCallResult[];
@@ -34,8 +37,8 @@ export interface MockFunction<TArgs extends unknown[] = any[], TReturn = any> {
  * Concise alias for Bunest's callable `MockFunction` spy type.
  */
 export type MockFn<
-  TArgs extends unknown[] = any[],
-  TReturn = any,
+  TArgs extends unknown[] = unknown[],
+  TReturn = unknown,
 > = MockFunction<TArgs, TReturn>;
 
 /**
@@ -76,7 +79,10 @@ type OnceAction<TArgs extends unknown[], TReturn> =
 /**
  * Creates a standalone callable `MockFunction` spy.
  */
-export function createMockFn<TArgs extends unknown[] = any[], TReturn = any>(
+export function createMockFn<
+  TArgs extends unknown[] = unknown[],
+  TReturn = unknown,
+>(
   initialImpl?: (...args: TArgs) => TReturn,
   name = "bunest.fn()",
 ): MockFunction<TArgs, TReturn> {
@@ -145,7 +151,10 @@ export function createMockFn<TArgs extends unknown[] = any[], TReturn = any>(
   };
 
   mockFn.mockResolvedValue = <T = Awaited<TReturn>>(value: T) => {
-    defaultImpl = () => Promise.resolve(value) as unknown as TReturn;
+    defaultImpl = () => {
+      const resolved: Promise<T> | TReturn = Promise.resolve(value);
+      return resolved as TReturn;
+    };
     hasDefaultReturn = false;
     return mockFn;
   };
@@ -153,13 +162,19 @@ export function createMockFn<TArgs extends unknown[] = any[], TReturn = any>(
   mockFn.mockResolvedValueOnce = <T = Awaited<TReturn>>(value: T) => {
     onceQueue.push({
       kind: "impl",
-      fn: () => Promise.resolve(value) as unknown as TReturn,
+      fn: () => {
+        const resolved: Promise<T> | TReturn = Promise.resolve(value);
+        return resolved as TReturn;
+      },
     });
     return mockFn;
   };
 
   mockFn.mockRejectedValue = (error: unknown) => {
-    defaultImpl = () => Promise.reject(error) as unknown as TReturn;
+    defaultImpl = () => {
+      const rejected: Promise<never> | TReturn = Promise.reject(error);
+      return rejected as TReturn;
+    };
     hasDefaultReturn = false;
     return mockFn;
   };
@@ -167,7 +182,10 @@ export function createMockFn<TArgs extends unknown[] = any[], TReturn = any>(
   mockFn.mockRejectedValueOnce = (error: unknown) => {
     onceQueue.push({
       kind: "impl",
-      fn: () => Promise.reject(error) as unknown as TReturn,
+      fn: () => {
+        const rejected: Promise<never> | TReturn = Promise.reject(error);
+        return rejected as TReturn;
+      },
     });
     return mockFn;
   };
@@ -290,12 +308,11 @@ function invokeSpyFactory(
   displayName: string,
 ): (...args: unknown[]) => unknown {
   if (spyFactory) {
-    const spy = spyFactory();
-    const namedSpy = spy as unknown as {
+    const spy: ((...args: unknown[]) => unknown) & {
       setMockName?: (name: string) => void;
-    };
-    if (typeof namedSpy?.setMockName === "function") {
-      namedSpy.setMockName(displayName);
+    } = spyFactory();
+    if (typeof spy.setMockName === "function") {
+      spy.setMockName(displayName);
     }
     return spy;
   }
@@ -315,7 +332,7 @@ export class ModuleMocker {
   /**
    * Creates a callable `MockFunction` spy.
    */
-  fn<TArgs extends unknown[] = any[], TReturn = any>(
+  fn<TArgs extends unknown[] = unknown[], TReturn = unknown>(
     implementation?: (...args: TArgs) => TReturn,
   ): MockFunction<TArgs, TReturn> {
     return createMockFn(implementation);
@@ -365,8 +382,8 @@ export class ModuleMocker {
     const refID = refs.size + 1;
     refs.set(component, refID);
 
-    if (kind === "function") {
-      const fn = component as unknown as Function;
+    if (typeof component === "function") {
+      const fn: Function = component;
       const members: Record<string, MockMetadata<unknown>> = {};
 
       // Static properties on the class/function
@@ -496,11 +513,11 @@ export class ModuleMocker {
         const protoMembers = metadata.members?.prototype?.members;
         if (protoMembers) {
           const mockName = metadata.name || "Mock";
-          const MockCtor = function (this: Record<string, unknown>) {
-            if (this && typeof this === "object") {
-              for (const [methodName, memberMeta] of Object.entries(
-                protoMembers,
-              )) {
+          const protoEntries = Object.entries(protoMembers);
+          const MockCtor = class {
+            [key: string]: unknown;
+            constructor() {
+              for (const [methodName, memberMeta] of protoEntries) {
                 if (memberMeta.type === "function") {
                   this[methodName] = createMockFn(
                     undefined,
@@ -509,7 +526,7 @@ export class ModuleMocker {
                 }
               }
             }
-          } as unknown as new (...args: unknown[]) => Record<string, unknown>;
+          };
 
           Object.defineProperty(MockCtor, "name", {
             value: mockName,
@@ -535,8 +552,12 @@ export class ModuleMocker {
               if (key === "prototype") {
                 continue;
               }
-              (MockCtor as unknown as Record<string, unknown>)[key] =
-                this.buildFromMetadata(memberMeta, refs);
+              Object.defineProperty(MockCtor, key, {
+                value: this.buildFromMetadata(memberMeta, refs),
+                writable: true,
+                enumerable: true,
+                configurable: true,
+              });
             }
           }
 

@@ -1,4 +1,4 @@
-import { Inject, type InjectionToken } from "@bunest/core";
+import { Inject } from "@bunest/core";
 import { StorageDisk } from "../disks/storage.disk";
 import { getDiskToken, requestDiskName } from "../storage.module-definition";
 
@@ -10,7 +10,7 @@ export function InjectDisk(
   name?: string,
 ): PropertyDecorator & ParameterDecorator {
   if (name === undefined) {
-    return Inject(StorageDisk as unknown as InjectionToken<StorageDisk>);
+    return Inject(StorageDisk);
   }
   requestDiskName(name);
   return Inject(getDiskToken(name));

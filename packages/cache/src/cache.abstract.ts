@@ -1,5 +1,6 @@
 import type {
   CacheEventListener,
+  CacheEventMap,
   CacheEventName,
   CacheMsetInput,
   CacheStore,
@@ -22,13 +23,13 @@ export abstract class Cache {
 
   abstract ttl(key: string): Promise<number | null>;
 
-  abstract set<T = unknown>(
+  abstract set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
   ): Promise<T>;
 
-  abstract mset<T = unknown>(entries: CacheMsetInput<T>): Promise<void>;
+  abstract mset<T>(entries: CacheMsetInput<T>): Promise<void>;
 
   abstract del(key: string): Promise<boolean>;
 
@@ -44,11 +45,19 @@ export abstract class Cache {
     refreshThreshold?: number | ((value: T) => number),
   ): Promise<T>;
 
+  abstract on<E extends CacheEventName>(
+    event: E,
+    listener: (payload: CacheEventMap[E]) => void,
+  ): this;
   abstract on(
     event: CacheEventName | string,
     listener: CacheEventListener,
   ): this;
 
+  abstract off<E extends CacheEventName>(
+    event: E,
+    listener: (payload: CacheEventMap[E]) => void,
+  ): this;
   abstract off(
     event: CacheEventName | string,
     listener: CacheEventListener,

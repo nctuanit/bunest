@@ -197,7 +197,7 @@ export abstract class StorageDisk {
   private readonly publicBase?: URL;
   private readonly signer?: UrlSigner;
 
-  protected constructor(options?: StorageDiskOptions) {
+  constructor(options?: StorageDiskOptions) {
     this.publicBase = normalizePublicBase(options?.publicUrl);
     if (options?.signedUrls) {
       this.signer = new UrlSigner(options.signedUrls, new.target.name);

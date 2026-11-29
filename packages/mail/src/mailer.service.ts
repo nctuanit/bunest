@@ -60,10 +60,10 @@ import {
 export class Mailer {
   private readonly retry: ResolvedRetry;
   private readonly mails = new Map<
-    Type<Mailable<any>>,
-    Promise<Mailable<any>>
+    Type<Mailable<never>>,
+    Promise<Mailable<never>>
   >();
-  private readonly inFlight = new Set<Promise<unknown>>();
+  private readonly inFlight = new Set<Promise<MailSendResult>>();
 
   constructor(
     @Inject(MAIL_MODULE_OPTIONS) private readonly options: MailModuleOptions,
@@ -81,12 +81,12 @@ export class Mailer {
   /** Sends a message written inline, as HTML or from a template. */
   send(message: MailSendOptions): Promise<MailSendResult>;
   /** Renders `mail` with `options.data` and sends it. */
-  send<M extends Mailable<any>>(
+  send<M extends Mailable<never>>(
     mail: Type<M>,
     options: MailableSendOptions<Parameters<M["render"]>[0]>,
   ): Promise<MailSendResult>;
   send(
-    target: MailSendOptions | Type<Mailable<any>>,
+    target: MailSendOptions | Type<Mailable<never>>,
     options?: MailableSendOptions<unknown>,
   ): Promise<MailSendResult> {
     const run = this.compose(
@@ -108,14 +108,14 @@ export class Mailer {
    * Renders a mail class without sending it: for previews (return `message.html` from a
    * development route) and tests. Recipients are optional here.
    */
-  render<M extends Mailable<any>>(
+  render<M extends Mailable<never>>(
     mail: Type<M>,
     options: MailableRenderOptions<Parameters<M["render"]>[0]>,
   ): Promise<MailMessage>;
   /** Renders a message written inline, such as `{ subject, template, context }`, without sending it. */
   render(message: MailRenderOptions): Promise<MailMessage>;
   render(
-    target: MailRenderOptions | Type<Mailable<any>>,
+    target: MailRenderOptions | Type<Mailable<never>>,
     options?: MailableRenderOptions<unknown>,
   ): Promise<MailMessage> {
     if (typeof target === "function") {
@@ -135,7 +135,7 @@ export class Mailer {
   }
 
   private async compose(
-    target: MailSendOptions | Type<Mailable<any>>,
+    target: MailSendOptions | Type<Mailable<never>>,
     options: MailableSendOptions<unknown>,
   ): Promise<MailMessage> {
     const message =
@@ -157,15 +157,18 @@ export class Mailer {
   }
 
   private async renderMail(
-    type: Type<Mailable<any>>,
+    type: Type<Mailable<never>>,
     options: MailableSendOptions<unknown>,
   ): Promise<MailMessage> {
     const mail = await this.resolve(type);
     const to = parseAddressList(options.to, "to");
-    const rendered = await mail.render((options as { data?: unknown }).data, {
-      locale: options.locale,
-      to,
-    });
+    const rendered = await (Reflect.apply(mail.render, mail, [
+      options.data,
+      {
+        locale: options.locale,
+        to,
+      },
+    ]) as ReturnType<Mailable<never>["render"]>);
     if (!rendered || typeof rendered !== "object") {
       throw new TypeError(
         `${type.name}.render() must return { subject, html?, text? } or { subject, template, context? }`,
@@ -200,16 +203,19 @@ export class Mailer {
   private async fromTemplate<T extends MailContent | MailTemplateContent>(
     content: T,
     locale: string | undefined,
-  ): Promise<Record<string, unknown> & Partial<RawMailInput>> {
-    const { template, context, ...rest } = content as unknown as Record<
-      string,
-      unknown
-    >;
+  ): Promise<Partial<RawMailInput>> {
+    const candidate = content as Partial<Omit<RawMailInput, "html" | "text">> & {
+      template?: string;
+      context?: object;
+      html?: MailContent["html"];
+      text?: string;
+    };
+    const { template, context, ...rest } = candidate;
     if (template === undefined) {
       if (context !== undefined) {
         throw new MailMessageError("context", "is only used with `template`");
       }
-      return rest as Record<string, unknown> & Partial<RawMailInput>;
+      return rest;
     }
     if (typeof template !== "string" || !template) {
       throw new MailMessageError("template", "must be a non-empty string");
@@ -237,13 +243,13 @@ export class Mailer {
     }
     const output = await this.templates.render(
       template,
-      (context as object | undefined) ?? {},
+      context ?? {},
       { locale },
     );
     const { html, text } =
       typeof output === "string"
         ? { html: output, text: undefined }
-        : (output ?? ({} as { html?: unknown; text?: unknown }));
+        : (output ?? ({} as { html?: string; text?: string }));
     if (
       typeof html !== "string" ||
       (text !== undefined && typeof text !== "string")
@@ -257,7 +263,7 @@ export class Mailer {
       html,
       ...(text !== undefined && { text }),
       template,
-    } as Record<string, unknown> & Partial<RawMailInput>;
+    };
   }
 
   /**
@@ -265,7 +271,7 @@ export class Mailer {
    * that module's providers. Otherwise it is created once, in the mail module's scope,
    * where global modules (config, i18n) are visible.
    */
-  private resolve(type: Type<Mailable<any>>): Promise<Mailable<any>> {
+  private resolve(type: Type<Mailable<never>>): Promise<Mailable<never>> {
     if (typeof type?.prototype?.render !== "function") {
       throw new TypeError(
         `${type?.name ?? String(type)} is not a mail class: it has no render() method`,
@@ -281,7 +287,7 @@ export class Mailer {
     return mail;
   }
 
-  private async lookup(type: Type<Mailable<any>>): Promise<Mailable<any>> {
+  private async lookup(type: Type<Mailable<never>>): Promise<Mailable<never>> {
     try {
       return this.moduleRef.get(type, { strict: false });
     } catch {
@@ -383,8 +389,8 @@ function isTransient(error: unknown): boolean {
     return !error.permanent;
   }
   const { permanent, status } = (error ?? {}) as {
-    permanent?: unknown;
-    status?: unknown;
+    permanent?: boolean;
+    status?: number;
   };
   if (permanent === true) {
     return false;

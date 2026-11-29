@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from "@bunest/core";
+import type { JsonValue } from "@bunest/core/common";
 import { ELASTICSEARCH_MODULE_OPTIONS } from "./elasticsearch.constants";
 import type { ElasticsearchModuleOptions } from "./interfaces/elasticsearch-module-options.interface";
 import type {
@@ -17,6 +18,8 @@ import type {
   DeleteByQueryResponse,
   DeleteRequest,
   DeleteResponse,
+  EsAggregations,
+  EsDocument,
   EsParams,
   EsResponse,
   EsRestResponse,
@@ -333,15 +336,15 @@ export class ElasticsearchService {
     );
   }
 
-  search<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  search<TDocument = EsDocument, TAggregations = EsAggregations>(
     params?: SearchRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<SearchResponse<TDocument, TAggregations>>;
-  search<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  search<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: SearchRequest | undefined,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<SearchResponse<TDocument, TAggregations>>>;
-  search<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  search<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: SearchRequest = {},
     options?: TransportRequestOptions,
   ): Promise<
@@ -363,15 +366,15 @@ export class ElasticsearchService {
     );
   }
 
-  index<TDocument = unknown>(
+  index<TDocument extends object = EsDocument>(
     params: IndexRequest<TDocument>,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<IndexResponse>;
-  index<TDocument = unknown>(
+  index<TDocument extends object = EsDocument>(
     params: IndexRequest<TDocument>,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<IndexResponse>>;
-  index<TDocument = unknown>(
+  index<TDocument extends object = EsDocument>(
     params: IndexRequest<TDocument>,
     options?: TransportRequestOptions,
   ): Promise<IndexResponse | TransportResult<IndexResponse>> {
@@ -389,15 +392,15 @@ export class ElasticsearchService {
     );
   }
 
-  create<TDocument = unknown>(
+  create<TDocument extends object = EsDocument>(
     params: CreateRequest<TDocument>,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<CreateResponse>;
-  create<TDocument = unknown>(
+  create<TDocument extends object = EsDocument>(
     params: CreateRequest<TDocument>,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<CreateResponse>>;
-  create<TDocument = unknown>(
+  create<TDocument extends object = EsDocument>(
     params: CreateRequest<TDocument>,
     options?: TransportRequestOptions,
   ): Promise<CreateResponse | TransportResult<CreateResponse>> {
@@ -415,15 +418,15 @@ export class ElasticsearchService {
     );
   }
 
-  get<TDocument = unknown>(
+  get<TDocument = EsDocument>(
     params: GetRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<GetResponse<TDocument>>;
-  get<TDocument = unknown>(
+  get<TDocument = EsDocument>(
     params: GetRequest,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<GetResponse<TDocument>>>;
-  get<TDocument = unknown>(
+  get<TDocument = EsDocument>(
     params: GetRequest,
     options?: TransportRequestOptions,
   ): Promise<GetResponse<TDocument> | TransportResult<GetResponse<TDocument>>> {
@@ -439,15 +442,15 @@ export class ElasticsearchService {
     );
   }
 
-  getSource<TDocument = unknown>(
+  getSource<TDocument = EsDocument>(
     params: GetSourceRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<GetSourceResponse<TDocument>>;
-  getSource<TDocument = unknown>(
+  getSource<TDocument = EsDocument>(
     params: GetSourceRequest,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<GetSourceResponse<TDocument>>>;
-  getSource<TDocument = unknown>(
+  getSource<TDocument = EsDocument>(
     params: GetSourceRequest,
     options?: TransportRequestOptions,
   ): Promise<
@@ -466,24 +469,24 @@ export class ElasticsearchService {
   }
 
   update<
-    TDocument = unknown,
-    TPartialDocument = Partial<TDocument>,
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
     TDocumentR = TDocument,
   >(
     params: UpdateRequest<TDocument, TPartialDocument>,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<UpdateResponse<TDocumentR>>;
   update<
-    TDocument = unknown,
-    TPartialDocument = Partial<TDocument>,
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
     TDocumentR = TDocument,
   >(
     params: UpdateRequest<TDocument, TPartialDocument>,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<UpdateResponse<TDocumentR>>>;
   update<
-    TDocument = unknown,
-    TPartialDocument = Partial<TDocument>,
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
     TDocumentR = TDocument,
   >(
     params: UpdateRequest<TDocument, TPartialDocument>,
@@ -540,15 +543,24 @@ export class ElasticsearchService {
     );
   }
 
-  bulk<TDocument = unknown, TPartialDocument = Partial<TDocument>>(
+  bulk<
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
+  >(
     params: BulkRequest<TDocument, TPartialDocument>,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<BulkResponse>;
-  bulk<TDocument = unknown, TPartialDocument = Partial<TDocument>>(
+  bulk<
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
+  >(
     params: BulkRequest<TDocument, TPartialDocument>,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<BulkResponse>>;
-  bulk<TDocument = unknown, TPartialDocument = Partial<TDocument>>(
+  bulk<
+    TDocument extends object = EsDocument,
+    TPartialDocument extends object = Partial<TDocument>,
+  >(
     params: BulkRequest<TDocument, TPartialDocument>,
     options?: TransportRequestOptions,
   ): Promise<BulkResponse | TransportResult<BulkResponse>> {
@@ -637,15 +649,15 @@ export class ElasticsearchService {
     return options?.meta ? { ...res, body: found } : found;
   }
 
-  mget<TDocument = unknown>(
+  mget<TDocument = EsDocument>(
     params?: MgetRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<MgetResponse<TDocument>>;
-  mget<TDocument = unknown>(
+  mget<TDocument = EsDocument>(
     params: MgetRequest | undefined,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<MgetResponse<TDocument>>>;
-  mget<TDocument = unknown>(
+  mget<TDocument = EsDocument>(
     params: MgetRequest = {},
     options?: TransportRequestOptions,
   ): Promise<
@@ -666,15 +678,15 @@ export class ElasticsearchService {
     );
   }
 
-  msearch<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  msearch<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: MsearchRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<MsearchResponse<TDocument, TAggregations>>;
-  msearch<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  msearch<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: MsearchRequest,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<MsearchResponse<TDocument, TAggregations>>>;
-  msearch<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  msearch<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: MsearchRequest,
     options?: TransportRequestOptions,
   ): Promise<
@@ -694,8 +706,8 @@ export class ElasticsearchService {
   }
 
   msearchTemplate<
-    TDocument = unknown,
-    TAggregations = Record<string, unknown>,
+    TDocument = EsDocument,
+    TAggregations = EsAggregations,
     TOptions extends TransportRequestOptions | undefined = undefined,
   >(
     params: EsParams,
@@ -713,15 +725,15 @@ export class ElasticsearchService {
     );
   }
 
-  scroll<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  scroll<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: ScrollRequest,
     options?: TransportRequestOptionsWithOutMeta,
   ): Promise<ScrollResponse<TDocument, TAggregations>>;
-  scroll<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  scroll<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: ScrollRequest,
     options: TransportRequestOptionsWithMeta,
   ): Promise<TransportResult<ScrollResponse<TDocument, TAggregations>>>;
-  scroll<TDocument = unknown, TAggregations = Record<string, unknown>>(
+  scroll<TDocument = EsDocument, TAggregations = EsAggregations>(
     params: ScrollRequest,
     options?: TransportRequestOptions,
   ): Promise<
@@ -1041,7 +1053,7 @@ export class ElasticsearchService {
   }
 
   knnSearch<
-    TDocument = unknown,
+    TDocument = EsDocument,
     TOptions extends TransportRequestOptions | undefined = undefined,
   >(
     params: EsParams,
@@ -1209,7 +1221,7 @@ export class ElasticsearchService {
   }
 
   scriptsPainlessExecute<
-    TResult = unknown,
+    TResult = JsonValue,
     TOptions extends TransportRequestOptions | undefined = undefined,
   >(
     params: EsParams = {},
@@ -1233,7 +1245,7 @@ export class ElasticsearchService {
   }
 
   searchTemplate<
-    TDocument = unknown,
+    TDocument = EsDocument,
     TOptions extends TransportRequestOptions | undefined = undefined,
   >(
     params: EsParams,

@@ -67,9 +67,8 @@ function isNonCacheableStreamOrBinary(value: unknown): boolean {
     return true;
   }
   if (
-    typeof (value as { [Symbol.asyncIterator]?: unknown })[
-      Symbol.asyncIterator
-    ] === "function"
+    Symbol.asyncIterator in value &&
+    typeof (value as AsyncIterable<never>)[Symbol.asyncIterator] === "function"
   ) {
     return true;
   }

@@ -1,4 +1,4 @@
-import type { ModuleMetadata, Type } from "@bunest/core";
+import type { FactoryDependency, ModuleMetadata, Type } from "@bunest/core";
 import type { ClientOptions } from "./elasticsearch-types.interface";
 
 export type ElasticsearchModuleOptions = ClientOptions;
@@ -15,7 +15,7 @@ export interface ElasticsearchModuleAsyncOptions extends Pick<
   useExisting?: Type<ElasticsearchOptionsFactory>;
   useClass?: Type<ElasticsearchOptionsFactory>;
   useFactory?: (
-    ...args: any[]
+    ...args: never[]
   ) => Promise<ElasticsearchModuleOptions> | ElasticsearchModuleOptions;
-  inject?: any[];
+  inject?: FactoryDependency[];
 }

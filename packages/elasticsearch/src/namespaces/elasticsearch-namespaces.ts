@@ -1,10 +1,15 @@
-import { ensurePrefix } from "@bunest/core/common";
+import { ensurePrefix, type JsonValue } from "@bunest/core/common";
 import type {
   AcknowledgedResponse,
   BulkResponse,
   CatResponse,
   ClusterHealthResponse,
+  EsDocument,
+  EsExtraField,
+  EsObject,
   EsParams,
+  EsQueryParams,
+  EsQueryParamValue,
   EsResponse,
   EsRestResponse,
   IndicesGetMappingResponse,
@@ -18,7 +23,7 @@ import type {
 } from "../interfaces/elasticsearch-types.interface";
 import type { ElasticsearchTransport } from "../transport/elasticsearch-transport";
 
-export function encodeSegment(value: unknown): string {
+export function encodeSegment(value: EsExtraField): string {
   if (Array.isArray(value)) {
     return value.map((v) => encodeURIComponent(String(v))).join(",");
   }
@@ -26,21 +31,21 @@ export function encodeSegment(value: unknown): string {
 }
 
 export function splitParams(
-  params: Record<string, unknown> | undefined,
+  params: EsParams | undefined,
   pathKeys: readonly string[],
   bodyKeys?: readonly string[],
-): { querystring: Record<string, unknown>; body?: Record<string, unknown> } {
-  const querystring: Record<string, unknown> = {};
+): { querystring: EsQueryParams; body?: EsObject } {
+  const querystring: EsQueryParams = {};
   const pathSet = new Set(pathKeys);
   const bodySet = bodyKeys ? new Set(bodyKeys) : null;
-  let body: Record<string, unknown> | undefined;
+  let body: EsObject | undefined;
 
   if (!params) {
     return { querystring };
   }
 
   if (params.body !== undefined) {
-    body = params.body as Record<string, unknown>;
+    body = params.body as EsObject;
   }
 
   for (const [k, v] of Object.entries(params)) {
@@ -49,9 +54,9 @@ export function splitParams(
     }
     if (bodySet && bodySet.has(k)) {
       if (!body) body = {};
-      body[k] = v;
+      body[k] = v as JsonValue;
     } else {
-      querystring[k] = v;
+      querystring[k] = v as EsQueryParamValue;
     }
   }
 
@@ -1300,11 +1305,9 @@ export class RestNamespaceApi {
   }
 }
 
-export interface BulkHelperOptions<T = unknown> {
+export interface BulkHelperOptions<T extends object = EsDocument> {
   datasource: Iterable<T> | AsyncIterable<T>;
-  onDocument: (
-    doc: T,
-  ) => Record<string, unknown> | Array<Record<string, unknown>>;
+  onDocument: (doc: T) => EsObject | EsObject[];
   flushBytes?: number;
   refreshOnCompletion?: boolean | string;
   onDrop?: (doc: T) => void;
@@ -1323,7 +1326,7 @@ export interface BulkHelperResult {
 export class ElasticsearchHelpers {
   constructor(private readonly transport: ElasticsearchTransport) {}
 
-  async bulk<T = unknown>(
+  async bulk<T extends object = EsDocument>(
     options: BulkHelperOptions<T>,
   ): Promise<BulkHelperResult> {
     const started = performance.now();
@@ -1332,7 +1335,7 @@ export class ElasticsearchHelpers {
     let successful = 0;
     let failed = 0;
     let bytes = 0;
-    let batch: unknown[] = [];
+    let batch: Array<EsObject | T> = [];
     let batchBytes = 0;
 
     const flush = async () => {
@@ -1351,9 +1354,7 @@ export class ElasticsearchHelpers {
       });
       const items = res.body?.items ?? [];
       for (const item of items) {
-        const opResult = Object.values(item)[0] as
-          | Record<string, unknown>
-          | undefined;
+        const opResult = Object.values(item)[0] as EsObject | undefined;
         if (opResult?.error) {
           failed += 1;
         } else {
@@ -1402,9 +1403,9 @@ export class ElasticsearchHelpers {
     };
   }
 
-  async *scrollDocuments<TDocument = unknown>(
+  async *scrollDocuments<TDocument = EsDocument>(
     params: SearchRequest & { scroll?: string },
-  ): AsyncGenerator<TDocument, void, unknown> {
+  ): AsyncGenerator<TDocument, void, void> {
     const scrollTtl = params.scroll ?? "1m";
     const { querystring, body } = splitParams(
       { ...params, scroll: scrollTtl },
@@ -1460,12 +1461,12 @@ export class ElasticsearchHelpers {
     }
   }
 
-  async *scrollSearch<TDocument = unknown>(
+  async *scrollSearch<TDocument = EsDocument>(
     params: SearchRequest & { scroll?: string },
   ): AsyncGenerator<
     { documents: TDocument[]; total: number; scrollId?: string },
     void,
-    unknown
+    void
   > {
     const scrollTtl = params.scroll ?? "1m";
     const { querystring, body } = splitParams(
@@ -1526,7 +1527,7 @@ export class ElasticsearchHelpers {
     }
   }
 
-  async search<TDocument = unknown>(
+  async search<TDocument = EsDocument>(
     params: SearchRequest,
   ): Promise<TDocument[]> {
     const { querystring, body } = splitParams(

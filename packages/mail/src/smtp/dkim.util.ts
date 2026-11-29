@@ -238,7 +238,7 @@ function isKeyObjectLike(value: unknown): value is DkimKeyObjectLike {
     typeof value === "object" &&
     value !== null &&
     "export" in value &&
-    typeof (value as { export?: unknown }).export === "function"
+    typeof (value as { export?: Function }).export === "function"
   );
 }
 
@@ -294,12 +294,12 @@ function parsePrivateKey(
       throw new TypeError(`${owner} \`dkim.privateKey\` must be a private key`);
     }
     try {
-      const exported = (
-        input as unknown as {
-          export(opts: { type: "pkcs8"; format: "der" }): Uint8Array;
-        }
-      ).export({ type: "pkcs8", format: "der" });
-      pkcs8Der = toArrayBufferUint8Array(exported);
+      const exported = input.export({ type: "pkcs8", format: "der" });
+      pkcs8Der = toArrayBufferUint8Array(
+        typeof exported === "string"
+          ? new TextEncoder().encode(exported)
+          : exported,
+      );
     } catch {
       throw new TypeError(
         `${owner} \`dkim.privateKey\` is not a valid PEM private key`,

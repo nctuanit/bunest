@@ -194,9 +194,65 @@ export interface StorageObjectWrite {
   signal?: AbortSignal;
 }
 
+/** Structural reference to an HTTP server/app hierarchy used to resolve request-scoped `Storage`. */
+export interface StorageServerRef {
+  readonly parent?: StorageServerRef;
+}
+
+/** Structural HTTP request contract accepted by storage HTTP helpers (Express, Fastify, Bunest, or Web `Request`). */
+export interface StorageHttpRequestLike {
+  readonly headers?:
+    | Headers
+    | Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly url?: string;
+  readonly originalUrl?: string;
+  readonly signal?: AbortSignal;
+  readonly body?: StorageBody | null;
+  readonly raw?: AsyncIterable<Uint8Array> | object;
+  readonly app?: StorageServerRef;
+  readonly server?: StorageServerRef;
+  readonly socket?: { readonly server?: StorageServerRef };
+  readonly [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array>;
+}
+
+/** Any HTTP request accepted by storage HTTP helpers (`serveFile`, `receiveSignedUpload`, `uploadToDisk`). */
+export type StorageHttpRequest = Request | StorageHttpRequestLike;
+
+/** Structural HTTP response contract with header/status methods (Bunest `HttpResponseContext`, Express, Fastify). */
+export interface StorageHttpHeaderResponse {
+  status?: (code: number) => void | object;
+  code?: (code: number) => void | object;
+  header?: (name: string, value: string) => void | object;
+  setHeader?: (name: string, value: string) => void | object;
+  raw?: StorageHttpResponse;
+  once?: (event: string, listener: () => void) => void | object;
+  destroyed?: boolean;
+}
+
+/** Node/low-level HTTP response contract carrying a mutable `statusCode` property. */
+export interface StorageNodeHttpResponse extends StorageHttpHeaderResponse {
+  statusCode?: number;
+}
+
+/** Structural HTTP response contract accepted by storage HTTP helpers. */
+export type StorageHttpResponse =
+  | StorageHttpHeaderResponse
+  | StorageNodeHttpResponse;
+
+/** Incoming multipart file descriptor accepted by `UploadStorageEngine`. */
+export interface StorageUploadFile {
+  readonly stream?: AsyncIterable<Uint8Array>;
+  readonly file?: AsyncIterable<Uint8Array>;
+  readonly fieldname?: string;
+  readonly originalname?: string;
+  readonly mimetype?: string;
+  readonly truncated?: boolean;
+  readonly key?: string;
+}
+
 export interface ServeFileOptions {
-  req?: unknown;
-  res: unknown;
+  req?: StorageHttpRequest;
+  res: StorageHttpResponse;
   disposition?: "attachment" | "inline";
   filename?: string;
   cacheControl?: string;
@@ -206,12 +262,12 @@ export interface ServeSignedUrlOptions extends Omit<
   ServeFileOptions,
   "filename" | "disposition"
 > {
-  req: unknown;
+  req: StorageHttpRequest;
 }
 
 export interface ReceiveSignedUploadOptions {
-  req: unknown;
-  res?: unknown;
+  req: StorageHttpRequest;
+  res?: StorageHttpResponse;
   maxSize?: number;
 }
 
@@ -235,15 +291,17 @@ export interface StoredUpload {
   etag?: string;
 }
 
-export interface UploadStorageEngine {
+export interface UploadStorageEngine<
+  TRequest extends StorageHttpRequest = StorageHttpRequest,
+> {
   _handleFile(
-    req: unknown,
-    file: unknown,
-    callback: (error?: unknown, info?: Partial<StoredUpload>) => void,
+    req: TRequest,
+    file: StorageUploadFile,
+    callback: (error?: Error | null, info?: Partial<StoredUpload>) => void,
   ): void;
   _removeFile(
-    req: unknown,
-    file: unknown,
+    req: TRequest,
+    file: StorageUploadFile,
     callback: (error: Error | null) => void,
   ): void;
 }

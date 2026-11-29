@@ -141,12 +141,16 @@ export function getHeaderFromRequest(req: unknown, name: string): unknown {
   if (!isObject(headers)) {
     return undefined;
   }
-  if (isFunction((headers as unknown as Headers).get)) {
-    const val = (headers as unknown as Headers).get(name);
+  const headerMap = headers as {
+    get?: (key: string) => string | null;
+    [key: string]: unknown;
+  };
+  if (isFunction(headerMap.get)) {
+    const val = headerMap.get(name);
     return val === null ? undefined : val;
   }
   const lower = name.toLowerCase();
-  return headers[lower] ?? headers[name];
+  return headerMap[lower] ?? headerMap[name];
 }
 
 /**

@@ -1,3 +1,7 @@
+import type {
+  StorageHttpRequest,
+  StorageServerRef,
+} from "../interfaces/storage-types";
 import type { Storage } from "../storage.service";
 
 const serverRegistry = new WeakMap<object, Storage>();
@@ -17,26 +21,29 @@ export function unregisterServer(instance: object, storage: Storage): void {
   }
 }
 
-export function storageForRequest(req: unknown): Storage | undefined {
-  if (req && typeof req === "object") {
-    const r = req as {
-      app?: { parent?: unknown } & object;
-      server?: { parent?: unknown } & object;
-      socket?: { server?: unknown };
-    };
-    let app: unknown = r.app;
-    while (app && typeof app === "object") {
-      const found = serverRegistry.get(app);
-      if (found) return found;
-      app = (app as { parent?: unknown }).parent;
-    }
-    let server: unknown = r.server;
-    while (server && typeof server === "object") {
-      const found = serverRegistry.get(server);
-      if (found) return found;
-      server = (server as { parent?: unknown }).parent;
-    }
-    const socketServer = r.socket?.server;
+function lookupServerChain(
+  start: StorageServerRef | undefined,
+): Storage | undefined {
+  let current: StorageServerRef | undefined = start;
+  while (current && typeof current === "object") {
+    const found = serverRegistry.get(current);
+    if (found) return found;
+    current = current.parent;
+  }
+  return undefined;
+}
+
+export function storageForRequest(
+  req: StorageHttpRequest | undefined,
+): Storage | undefined {
+  if (req && typeof req === "object" && !(req instanceof Request)) {
+    const fromApp = lookupServerChain(req.app);
+    if (fromApp) return fromApp;
+
+    const fromServer = lookupServerChain(req.server);
+    if (fromServer) return fromServer;
+
+    const socketServer = req.socket?.server;
     if (socketServer && typeof socketServer === "object") {
       const found = serverRegistry.get(socketServer);
       if (found) return found;

@@ -89,8 +89,23 @@ export class GraphqlContextAdapter implements IdempotencyContextAdapter {
     this.graphql = await tryOptionalImport<GraphQLModuleLike>("graphql");
   }
 
-  private args(context: ExecutionContext): [any, any, any, any] {
-    return context.getArgs<[any, any, any, any]>();
+  private args(
+    context: ExecutionContext,
+  ): [
+    unknown,
+    unknown,
+    { readonly req?: { readonly user?: unknown } & object } | undefined,
+    (
+      | {
+          readonly schema?: { getMutationType?: () => { name?: string } | null };
+          readonly parentType?: { readonly name?: string };
+          readonly fieldName?: string;
+          readonly path?: PathNode;
+        }
+      | undefined
+    ),
+  ] {
+    return context.getArgs();
   }
 
   /** Root mutation fields only: not queries, not nested field resolvers. */
@@ -157,7 +172,11 @@ export class GraphqlContextAdapter implements IdempotencyContextAdapter {
     opts: CaptureOptions,
   ): IdempotencyStoredResponse | null {
     if (isGraphQLErrorLike(error, this.graphql)) {
-      const ext = (error.extensions ?? {}) as Record<string, any>;
+      const ext = (error.extensions ?? {}) as {
+        code?: string;
+        http?: { status?: number };
+        [key: string]: unknown;
+      };
       // A code other than INTERNAL_SERVER_ERROR marks a deliberate rejection.
       const deliberate =
         typeof ext.code === "string" && ext.code !== "INTERNAL_SERVER_ERROR";

@@ -131,9 +131,16 @@ export class FileTemplateEngine extends MailTemplateEngine {
       const escapedMd = renderTemplate(md, context, mdPartials, {
         escapeHtmlValues: true,
       });
-      const mdHtml = (
-        Bun as unknown as { markdown: { html(input: string): string } }
-      ).markdown.html(escapedMd);
+      const bunRuntime: typeof Bun & {
+        readonly markdown?: { html(input: string): string };
+      } = Bun;
+      if (!bunRuntime.markdown) {
+        throw new MailTemplateError(
+          "Bun.markdown is unavailable in the current runtime (requires Bun >= 1.4.5).",
+          { template: name },
+        );
+      }
+      const mdHtml = bunRuntime.markdown.html(escapedMd);
       const finalHtml = await this.wrapHtmlInLayout(mdHtml, context, locale);
       const plainText = text
         ? await this.renderFile(text, context, locale)

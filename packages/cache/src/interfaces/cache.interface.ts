@@ -30,10 +30,15 @@ export interface CacheMsetItem<T = unknown> {
   readonly ttl?: number;
 }
 
-export type CacheMsetTuple = readonly [string, unknown, CacheTtlOrOptions?];
+export type CacheMsetTuple<T = unknown> = readonly [
+  string,
+  T,
+  CacheTtlOrOptions?,
+];
 
 export type CacheMsetInput<T = unknown> =
-  ReadonlyArray<CacheMsetTuple> | ReadonlyArray<CacheMsetItem<T>>;
+  | ReadonlyArray<CacheMsetTuple<T>>
+  | ReadonlyArray<CacheMsetItem<T>>;
 
 export interface CacheWrapOptions<T = unknown> {
   ttl?: number | ((value: T) => number);
@@ -42,10 +47,23 @@ export interface CacheWrapOptions<T = unknown> {
   refreshThreshold?: number | ((value: T) => number);
 }
 
-export type CacheEventName =
-  "get" | "mget" | "set" | "mset" | "del" | "mdel" | "clear" | "refresh";
+export interface CacheEventMap {
+  get: { key: string; value?: unknown; error?: unknown };
+  mget: { keys: string[]; value: unknown[]; error?: unknown };
+  set: { key: string; value?: unknown; error?: unknown };
+  mset: {
+    list: Array<{ key: string; value: unknown; ttl?: number }>;
+    error?: unknown;
+  };
+  del: { key: string; error?: unknown };
+  mdel: { keys: string[]; error?: unknown };
+  clear: unknown;
+  refresh: { key: string; value: unknown; error?: unknown };
+}
 
-export type CacheEventListener = (...args: any[]) => void;
+export type CacheEventName = keyof CacheEventMap;
+
+export type CacheEventListener = (...args: never[]) => void;
 
 /**
  * Pluggable cache store contract implemented by `MemoryCacheStore`,
@@ -53,7 +71,7 @@ export type CacheEventListener = (...args: any[]) => void;
  */
 export interface CacheStore {
   get<T = unknown>(key: string): Promise<T | undefined> | T | undefined;
-  set<T = unknown>(
+  set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -70,8 +88,8 @@ export interface CacheStore {
   mget?<T = unknown>(
     keys: readonly string[],
   ): Promise<Array<T | undefined>> | Array<T | undefined>;
-  mset?(
-    entries: ReadonlyArray<readonly [string, unknown, CacheTtlOrOptions?]>,
+  mset?<T>(
+    entries: ReadonlyArray<CacheMsetTuple<T>>,
   ): Promise<void> | void;
   mdel?(keys: readonly string[]): Promise<number> | number;
   deleteByPrefix?(prefix: string): Promise<number> | number;
@@ -120,54 +138,50 @@ export interface CacheManagerOptions {
   cacheId?: string;
 }
 
-export type CacheOptions<
-  StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-> = CacheManagerOptions & StoreConfig;
+export type CacheOptions<StoreConfig extends object = object> =
+  CacheManagerOptions & StoreConfig;
 
-export type CacheModuleOptions<
-  StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-> = CacheOptions<StoreConfig> & {
-  /**
-   * Custom `CacheStore` instance. Defaults to `MemoryCacheStore`.
-   */
-  store?: CacheStore;
-  /**
-   * Default TTL in milliseconds for `MemoryCacheStore` (alias of `ttl`).
-   * @default 0 (no default expiration)
-   */
-  ttlMs?: number;
-  /**
-   * Maximum items held by default `MemoryCacheStore` before LRU eviction.
-   * @default 1000
-   */
-  maxItems?: number;
-  /**
-   * Optional periodic expired-entry sweep interval for `MemoryCacheStore` (ms; 0 disables).
-   */
-  cleanupIntervalMs?: number;
-  /**
-   * Registers `CacheModule` globally across all modules.
-   * @default false
-   */
-  isGlobal?: boolean;
-};
+export type CacheModuleOptions<StoreConfig extends object = object> =
+  CacheOptions<StoreConfig> & {
+    /**
+     * Custom `CacheStore` instance. Defaults to `MemoryCacheStore`.
+     */
+    store?: CacheStore;
+    /**
+     * Default TTL in milliseconds for `MemoryCacheStore` (alias of `ttl`).
+     * @default 0 (no default expiration)
+     */
+    ttlMs?: number;
+    /**
+     * Maximum items held by default `MemoryCacheStore` before LRU eviction.
+     * @default 1000
+     */
+    maxItems?: number;
+    /**
+     * Optional periodic expired-entry sweep interval for `MemoryCacheStore` (ms; 0 disables).
+     */
+    cleanupIntervalMs?: number;
+    /**
+     * Registers `CacheModule` globally across all modules.
+     * @default false
+     */
+    isGlobal?: boolean;
+  };
 
-export interface CacheOptionsFactory<
-  StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-> {
+export interface CacheOptionsFactory<StoreConfig extends object = object> {
   createCacheOptions():
-    CacheModuleOptions<StoreConfig> | Promise<CacheModuleOptions<StoreConfig>>;
+    | CacheModuleOptions<StoreConfig>
+    | Promise<CacheModuleOptions<StoreConfig>>;
 }
 
-export interface CacheModuleAsyncOptions<
-  StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-> {
+export interface CacheModuleAsyncOptions<StoreConfig extends object = object> {
   isGlobal?: boolean;
   imports?: ModuleImport[];
   useFactory?: (
-    ...args: any[]
+    ...args: never[]
   ) =>
-    CacheModuleOptions<StoreConfig> | Promise<CacheModuleOptions<StoreConfig>>;
+    | CacheModuleOptions<StoreConfig>
+    | Promise<CacheModuleOptions<StoreConfig>>;
   inject?: FactoryDependency[];
   useClass?: Type<CacheOptionsFactory<StoreConfig>>;
   useExisting?: InjectionToken<CacheOptionsFactory<StoreConfig>>;

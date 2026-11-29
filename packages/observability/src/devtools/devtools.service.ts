@@ -78,7 +78,7 @@ export interface DevtoolsModuleAsyncOptions {
     Type<DevtoolsOptionsFactory> | InjectionToken<DevtoolsOptionsFactory>;
   useClass?: Type<DevtoolsOptionsFactory>;
   useFactory?: (
-    ...args: any[]
+    ...args: never[]
   ) => Promise<DevtoolsModuleOptions> | DevtoolsModuleOptions;
   inject?: FactoryDependency[];
   extraProviders?: Provider[];

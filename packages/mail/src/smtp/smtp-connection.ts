@@ -86,7 +86,7 @@ export class SmtpConnection {
   /** Whether the server accepted MAIL FROM in the last transaction: from then on, a retry could duplicate. */
   transactionStarted = false;
 
-  private socket?: Bun.Socket<unknown>;
+  private socket?: Bun.Socket<undefined>;
   private decoder = new TextDecoder("utf-8");
   private buffer = "";
   private lines: string[] = [];
@@ -172,7 +172,7 @@ export class SmtpConnection {
       };
       this.connectReject = (error) => settle(() => reject(error));
 
-      const handlers: Bun.SocketHandler<unknown> = {
+      const handlers: Bun.SocketHandler<undefined> = {
         open: (socket) => {
           if (this.closed) {
             socket.terminate();
@@ -187,7 +187,7 @@ export class SmtpConnection {
         },
         ...(secure && {
           handshake: (
-            socket: Bun.Socket<unknown>,
+            socket: Bun.Socket<undefined>,
             authorized: boolean,
             authError: Error | null,
           ) => {
@@ -315,7 +315,7 @@ export class SmtpConnection {
   }
 
   private validateTlsHandshake(
-    socket: Bun.Socket<unknown>,
+    socket: Bun.Socket<undefined>,
     authorized: boolean,
     authError: Error | null,
   ): MailConnectionError | undefined {
@@ -597,7 +597,7 @@ export class SmtpConnection {
         };
         this.connectReject = (error) => settle(() => reject(error));
 
-        let tlsSocket: Bun.Socket<unknown>;
+        let tlsSocket: Bun.Socket<undefined>;
         try {
           [, tlsSocket] = plain.upgradeTLS({
             tls: this.bunTlsOptions(),

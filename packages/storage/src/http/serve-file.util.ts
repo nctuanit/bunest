@@ -24,6 +24,9 @@ import {
 import type {
   ServeFileOptions,
   ServeSignedUrlOptions,
+  StorageHttpRequest,
+  StorageHttpResponse,
+  StorageNodeHttpResponse,
   StorageRange,
   StorageSignedUrlClaims,
 } from "../interfaces/storage-types";
@@ -54,26 +57,17 @@ const INLINE_SAFE_TYPES = new Set([
   "video/ogg",
 ]);
 
-interface ResponseLike {
-  status?: (code: number) => unknown;
-  code?: (code: number) => unknown;
-  statusCode?: number;
-  header?: (n: string, v: string) => unknown;
-  setHeader?: (n: string, v: string) => unknown;
-  raw?: unknown;
-  once?: (event: string, listener: () => void) => unknown;
-  destroyed?: boolean;
-}
-
-export function assertResponse(res: unknown): asserts res is ResponseLike {
+export function assertResponse(
+  res: unknown,
+): asserts res is StorageHttpResponse {
   if (!res || typeof res !== "object") {
     throw new TypeError("serveFile() requires a response object (`res`)");
   }
-  const r = res as ResponseLike;
+  const r = res as StorageHttpResponse;
   if (
     typeof r.header !== "function" &&
     typeof r.setHeader !== "function" &&
-    (!r.raw || typeof (r.raw as ResponseLike).setHeader !== "function")
+    (!r.raw || typeof r.raw.setHeader !== "function")
   ) {
     throw new TypeError(
       "Response object must provide `header()` or `setHeader()`",
@@ -81,30 +75,32 @@ export function assertResponse(res: unknown): asserts res is ResponseLike {
   }
 }
 
-export function setHeader(res: unknown, name: string, value: string): void {
-  const r = res as ResponseLike;
-  if (typeof r.header === "function") {
-    r.header(name, value);
-  } else if (typeof r.setHeader === "function") {
-    r.setHeader(name, value);
-  } else if (r.raw && typeof (r.raw as ResponseLike).setHeader === "function") {
-    (r.raw as ResponseLike).setHeader!(name, value);
+export function setHeader(
+  res: StorageHttpResponse,
+  name: string,
+  value: string,
+): void {
+  if (typeof res.header === "function") {
+    res.header(name, value);
+  } else if (typeof res.setHeader === "function") {
+    res.setHeader(name, value);
+  } else if (res.raw && typeof res.raw.setHeader === "function") {
+    res.raw.setHeader(name, value);
   }
 }
 
-export function setStatus(res: unknown, status: number): void {
-  const r = res as ResponseLike;
-  if (typeof r.code === "function") {
-    r.code(status);
-  } else if (typeof r.status === "function") {
-    r.status(status);
-  } else if ("statusCode" in r || typeof r === "object") {
-    r.statusCode = status;
+export function setStatus(res: StorageHttpResponse, status: number): void {
+  if (typeof res.code === "function") {
+    res.code(status);
+  } else if (typeof res.status === "function") {
+    res.status(status);
+  } else if ("statusCode" in res || typeof res === "object") {
+    (res as StorageNodeHttpResponse).statusCode = status;
   }
 }
 
 export function requestHeaders(
-  req: unknown,
+  req: StorageHttpRequest | undefined,
 ): Record<string, string | undefined> {
   if (!req || typeof req !== "object") {
     return {};
@@ -116,7 +112,7 @@ export function requestHeaders(
     });
     return out;
   }
-  const rawHeaders = (req as { headers?: unknown }).headers;
+  const rawHeaders = req.headers;
   if (rawHeaders instanceof Headers) {
     const out: Record<string, string | undefined> = {};
     rawHeaders.forEach((v, k) => {
@@ -126,9 +122,7 @@ export function requestHeaders(
   }
   if (rawHeaders && typeof rawHeaders === "object") {
     const out: Record<string, string | undefined> = {};
-    for (const [k, v] of Object.entries(
-      rawHeaders as Record<string, unknown>,
-    )) {
+    for (const [k, v] of Object.entries(rawHeaders)) {
       if (typeof v === "string") {
         out[k.toLowerCase()] = v;
       } else if (Array.isArray(v) && typeof v[0] === "string") {
@@ -140,15 +134,14 @@ export function requestHeaders(
   return {};
 }
 
-export function requestUrl(req: unknown): string {
+export function requestUrl(req: StorageHttpRequest | undefined): string {
   if (!req || typeof req !== "object") {
     return "";
   }
   if (req instanceof Request) {
     return req.url;
   }
-  const r = req as { originalUrl?: unknown; url?: unknown };
-  return [r.originalUrl, r.url].find(isString) ?? "";
+  return [req.originalUrl, req.url].find(isString) ?? "";
 }
 
 function parseSingleRangeHeader(
@@ -192,7 +185,10 @@ function etagMatches(
 }
 
 /** The one place the HTTP helpers turn storage errors into responses. */
-export function toHttpError(error: unknown, res?: unknown): unknown {
+export function toHttpError<TError>(
+  error: TError,
+  res?: StorageHttpResponse,
+): HttpException | TError {
   if (error instanceof StorageFileNotFoundError) {
     return new NotFoundException(error.message);
   }
@@ -222,7 +218,7 @@ export function toHttpError(error: unknown, res?: unknown): unknown {
 
 export function verify(
   disk: StorageDisk,
-  req: unknown,
+  req: StorageHttpRequest,
   method: "GET" | "PUT",
 ): StorageSignedUrlClaims {
   if (!servesSignedUrls(disk)) {

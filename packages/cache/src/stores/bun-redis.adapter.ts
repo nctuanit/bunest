@@ -1,10 +1,17 @@
+/** Scalar argument accepted by Redis commands such as `SET` and `SCAN`. */
+export type RedisCommandArg = string | number | Uint8Array;
+
 /**
  * Pluggable Redis client interface compatible with Bun's native `RedisClient`,
  * `ioredis`, `node-redis` wrappers, and in-memory test doubles.
  */
 export interface RedisClientLike {
   get(key: string): Promise<string | null>;
-  set(key: string, value: string, ...args: any[]): Promise<unknown>;
+  set(
+    key: string,
+    value: string,
+    ...args: RedisCommandArg[]
+  ): Promise<string | null | void>;
   del(...keys: string[]): Promise<number>;
   exists?(key: string): Promise<number | boolean>;
   pttl?(key: string): Promise<number>;
@@ -12,13 +19,13 @@ export interface RedisClientLike {
   mget?(...keys: string[]): Promise<Array<string | null>>;
   scan?(
     cursor: string | number,
-    ...args: any[]
+    ...args: RedisCommandArg[]
   ): Promise<readonly [string | number, readonly string[]]>;
   keys?(pattern: string): Promise<string[]>;
   sadd?(key: string, ...members: string[]): Promise<number>;
   smembers?(key: string): Promise<string[]>;
-  flushdb?(): Promise<unknown>;
-  quit?(): Promise<unknown>;
+  flushdb?(): Promise<string | void>;
+  quit?(): Promise<string | void>;
   close?(): Promise<void> | void;
   disconnect?(): void;
 }

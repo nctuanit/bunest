@@ -203,30 +203,19 @@ export class WorkflowRegistry {
     }
     const definitions = new Map<string, WorkflowDefinition>();
     for (const wrapper of this.discovery.getProviders()) {
-      const rawWrapper = wrapper as unknown as {
-        metatype?: Type<unknown> | Function;
-        inject?: unknown;
-        instance?: Record<string, unknown>;
-        scope?: Scope;
-        isDependencyTreeStatic?: boolean | (() => boolean);
-        isTransient?: boolean;
-      };
       const type = (
-        !rawWrapper.metatype || rawWrapper.inject
-          ? rawWrapper.instance?.constructor
-          : rawWrapper.metatype
+        !wrapper.metatype || wrapper.inject
+          ? (wrapper.instance as object | undefined)?.constructor
+          : wrapper.metatype
       ) as Type<unknown> | undefined;
       const meta =
         type && MetadataRegistry.get<WorkflowMetadata>(WORKFLOW_METADATA, type);
       if (!meta || !type) {
         continue;
       }
-      const isStatic =
-        typeof rawWrapper.isDependencyTreeStatic === "function"
-          ? rawWrapper.isDependencyTreeStatic()
-          : (rawWrapper.isDependencyTreeStatic ?? true);
+      const isStatic = wrapper.isDependencyTreeStatic ?? true;
       const isTransient =
-        rawWrapper.scope === Scope.TRANSIENT || Boolean(rawWrapper.isTransient);
+        wrapper.scope === Scope.TRANSIENT || Boolean(wrapper.isTransient);
       if (!isStatic || isTransient) {
         throw new Error(
           `Workflow ${type.name} must be a singleton; request-scoped and transient workflows are not supported.`,
@@ -239,7 +228,7 @@ export class WorkflowRegistry {
           `Workflow "${key}" is defined twice (${existing.type.name} and ${type.name}). Bump the version of one of them.`,
         );
       }
-      const instance = rawWrapper.instance as WorkflowRunner | undefined;
+      const instance = wrapper.instance as WorkflowRunner | undefined;
       if (typeof instance?.run !== "function") {
         throw new Error(
           `Workflow ${type.name} must have a run(ctx, input) method.`,

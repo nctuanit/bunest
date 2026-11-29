@@ -512,7 +512,7 @@ export interface TracingModuleAsyncOptions {
   imports?: ModuleMetadata["imports"];
   inject?: FactoryDependency[];
   useFactory: (
-    ...args: any[]
+    ...args: never[]
   ) => TracingModuleOptions | Promise<TracingModuleOptions>;
   global?: boolean;
   registerGlobalInterceptor?: boolean;

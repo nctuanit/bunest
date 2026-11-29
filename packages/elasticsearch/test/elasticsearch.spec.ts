@@ -924,7 +924,10 @@ describe("@bunest/elasticsearch", () => {
       ).rejects.toThrow(ElasticsearchConnectionError);
 
       // Prototype poisoning protection
-      const poisoned = es.serializer.deserialize(
+      const poisoned = es.serializer.deserialize<{
+        ok: boolean;
+        nested: { safe: number };
+      }>(
         '{"ok":true,"__proto__":{"polluted":true},"nested":{"constructor":{"bad":1},"safe":42}}',
       );
       expect(poisoned.ok).toBe(true);

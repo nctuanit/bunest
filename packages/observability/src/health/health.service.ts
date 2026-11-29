@@ -42,12 +42,13 @@ export class HealthCheckException extends ServiceUnavailableException {
   }
 
   override toJSON(): HttpExceptionResponse {
-    return {
+    const payload: Record<string, unknown> = {
       status: this.result.status,
       info: this.result.info,
       error: this.result.error,
       details: this.result.details,
-    } as unknown as HttpExceptionResponse;
+    };
+    return payload as HttpExceptionResponse;
   }
 }
 

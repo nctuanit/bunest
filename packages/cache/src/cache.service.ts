@@ -14,6 +14,7 @@ import { Cache } from "./cache.abstract";
 import { CACHE_MODULE_OPTIONS, CACHE_STORE } from "./constants";
 import type {
   CacheEventListener,
+  CacheEventMap,
   CacheEventName,
   CacheModuleOptions,
   CacheMsetInput,
@@ -100,6 +101,14 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     return this.instanceId;
   }
 
+  override on<E extends CacheEventName>(
+    event: E,
+    listener: (payload: CacheEventMap[E]) => void,
+  ): this;
+  override on(
+    event: CacheEventName | string,
+    listener: CacheEventListener,
+  ): this;
   override on(
     event: CacheEventName | string,
     listener: CacheEventListener,
@@ -113,6 +122,14 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     return this;
   }
 
+  override off<E extends CacheEventName>(
+    event: E,
+    listener: (payload: CacheEventMap[E]) => void,
+  ): this;
+  override off(
+    event: CacheEventName | string,
+    listener: CacheEventListener,
+  ): this;
   override off(
     event: CacheEventName | string,
     listener: CacheEventListener,
@@ -175,7 +192,7 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     return null;
   }
 
-  override async set<T = unknown>(
+  override async set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -308,7 +325,7 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     return result;
   }
 
-  override async mset<T = unknown>(entries: CacheMsetInput<T>): Promise<void> {
+  override async mset<T>(entries: CacheMsetInput<T>): Promise<void> {
     const normalizedTuples: CacheMsetTuple[] = entries.map((entry) => {
       if (isMsetObjectItem(entry)) {
         return [
@@ -676,7 +693,10 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     return this.namespace ? trimPrefix(rawKey, `${this.namespace}:`) : rawKey;
   }
 
-  private emitEvent(event: string, payload?: unknown): void {
+  private emitEvent<E extends CacheEventName>(
+    event: E,
+    payload?: CacheEventMap[E],
+  ): void {
     const listeners = this.eventListeners.get(event);
     if (!listeners || listeners.size === 0) {
       return;
@@ -684,9 +704,9 @@ export class CacheService extends Cache implements OnApplicationShutdown {
     for (const listener of [...listeners]) {
       try {
         if (payload !== undefined) {
-          listener(payload);
+          Reflect.apply(listener, undefined, [payload]);
         } else {
-          listener();
+          Reflect.apply(listener, undefined, []);
         }
       } catch {
         // Cache lifecycle observers must not break cache operations

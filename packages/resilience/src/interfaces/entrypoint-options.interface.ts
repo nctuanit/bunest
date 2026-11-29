@@ -29,7 +29,7 @@ export interface FallbackDecoratorOptions {
   handleIf?: (error: unknown) => boolean;
 }
 
-type Method = (...args: any[]) => unknown;
+type Method = (...args: never[]) => unknown;
 
 /** Applies where the class has a method named `K`: on that class, or on one of its handlers. */
 export interface FallbackMethodDecorator<K extends string> {

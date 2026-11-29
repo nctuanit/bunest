@@ -27,7 +27,7 @@ export function knownLength(body: StorageBody): number | undefined {
   return undefined;
 }
 
-function toBuffer(chunk: unknown): Buffer {
+function toBuffer(chunk: Uint8Array | Buffer | string): Buffer {
   if (Buffer.isBuffer(chunk)) {
     return chunk;
   }
@@ -95,9 +95,9 @@ export function toChunks(body: StorageBody): AsyncIterable<Buffer> {
     body !== null &&
     typeof body === "object" &&
     Symbol.asyncIterator in body &&
-    typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function"
+    typeof body[Symbol.asyncIterator] === "function"
   ) {
-    const iterable = body as AsyncIterable<Uint8Array>;
+    const iterable = body;
     return {
       async *[Symbol.asyncIterator]() {
         for await (const chunk of iterable) {

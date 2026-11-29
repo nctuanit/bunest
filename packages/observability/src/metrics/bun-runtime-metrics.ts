@@ -33,16 +33,17 @@ interface BunJscModuleLike {
 }
 
 export function loadBunJsc(): BunJscModuleLike | undefined {
-  return bunJsc as unknown as BunJscModuleLike;
+  const jsc: typeof bunJsc | BunJscModuleLike = bunJsc;
+  return jsc as BunJscModuleLike;
 }
 
 export function readBunDnsCacheStats(): BunDnsCacheStatsSnapshot | undefined {
   try {
-    const dns = (
-      Bun as unknown as {
-        dns?: { getCacheStats?: () => BunDnsCacheStatsSnapshot };
-      }
-    ).dns;
+    const dns:
+      | (typeof Bun.dns & {
+          getCacheStats?: () => BunDnsCacheStatsSnapshot;
+        })
+      | undefined = Bun.dns;
     return dns?.getCacheStats?.();
   } catch {
     return undefined;

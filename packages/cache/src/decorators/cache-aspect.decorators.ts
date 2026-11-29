@@ -8,10 +8,10 @@ import { definedOnly, isFunction, isString } from "@bunest/core/common";
 import { CacheService } from "../cache.service";
 import type { CacheSetOptions } from "../interfaces/cache.interface";
 
-export type CacheAspectKeyResolver = string | ((...args: any[]) => string);
+export type CacheAspectKeyResolver = string | ((...args: never[]) => string);
 
 export type CacheAspectTagsResolver =
-  readonly string[] | ((...args: any[]) => readonly string[]);
+  readonly string[] | ((...args: never[]) => readonly string[]);
 
 export interface CacheableOptions {
   /**
@@ -30,11 +30,11 @@ export interface CacheableOptions {
   /**
    * Predicate evaluated before lookup/execution. Returning `false` bypasses caching completely.
    */
-  condition?: (...args: any[]) => boolean;
+  condition?: (...args: never[]) => boolean;
   /**
    * Predicate evaluated on the computed result. Returning `true` skips storing the result in cache.
    */
-  unless?: (result: any) => boolean;
+  unless?: (result: never) => boolean;
 }
 
 export interface CacheEvictOptions {
@@ -45,7 +45,7 @@ export interface CacheEvictOptions {
   /**
    * Key prefix (or dynamic prefix factory) to evict via `deleteByPrefix()`.
    */
-  prefix?: string | ((...args: any[]) => string);
+  prefix?: string | ((...args: never[]) => string);
   /**
    * Invalidation tags (or dynamic tag factory) to evict via `invalidateTag()`.
    */
@@ -101,21 +101,24 @@ function stableSerialize(value: unknown, seen = new WeakSet<object>()): string {
     if (Array.isArray(value)) {
       return `[${value.map((item) => stableSerialize(item, seen)).join(",")}]`;
     }
-    const entries = Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map(
-        (k) =>
-          `${JSON.stringify(k)}:${stableSerialize(
-            (value as Record<string, unknown>)[k],
-            seen,
-          )}`,
-      );
+    const entries = Object.entries(value)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stableSerialize(v, seen)}`);
     return `{${entries.join(",")}}`;
   }
   return String(value);
 }
 
-function buildDefaultCacheKey(ctx: MethodAspectContext<unknown>): string {
+function invokeAspectFn<TResult>(
+  fn: (...args: never[]) => TResult,
+  args: readonly unknown[],
+): TResult {
+  return Reflect.apply(fn, undefined, args) as TResult;
+}
+
+function buildDefaultCacheKey<TOptions>(
+  ctx: MethodAspectContext<TOptions>,
+): string {
   const clsName = ctx.targetClass.name || "Service";
   const method = String(ctx.methodName);
   if (ctx.args.length === 0) {
@@ -124,12 +127,12 @@ function buildDefaultCacheKey(ctx: MethodAspectContext<unknown>): string {
   return `${clsName}:${method}:${stableSerialize(ctx.args)}`;
 }
 
-function resolveKey(
-  ctx: MethodAspectContext<unknown>,
+function resolveKey<TOptions>(
+  ctx: MethodAspectContext<TOptions>,
   keyOption?: CacheAspectKeyResolver,
 ): string {
   if (isFunction(keyOption)) {
-    return keyOption(...ctx.args);
+    return invokeAspectFn(keyOption, ctx.args);
   }
   if (isString(keyOption) && keyOption.length > 0) {
     return keyOption;
@@ -148,7 +151,10 @@ function resolveTags(
   }
   let resolved: readonly string[] | undefined;
   if (isFunction(tagsOption)) {
-    resolved = hasResult ? tagsOption(...args, result) : tagsOption(...args);
+    resolved = invokeAspectFn(
+      tagsOption,
+      hasResult ? [...args, result] : args,
+    );
   } else {
     resolved = tagsOption;
   }
@@ -182,7 +188,7 @@ export class CacheableAspectHandler implements MethodAspectHandler<CacheableOpti
   ): Promise<unknown> {
     const options = ctx.options ?? {};
 
-    if (options.condition && !options.condition(...ctx.args)) {
+    if (options.condition && !invokeAspectFn(options.condition, ctx.args)) {
       return await ctx.proceed();
     }
 
@@ -199,7 +205,10 @@ export class CacheableAspectHandler implements MethodAspectHandler<CacheableOpti
 
     const flight = (async () => {
       const result = await ctx.proceed();
-      if (result !== undefined && !(options.unless && options.unless(result))) {
+      if (
+        result !== undefined &&
+        !(options.unless && invokeAspectFn(options.unless, [result]))
+      ) {
         const tags = resolveTags(options.tags, ctx.args, true, result);
         await this.cacheService.set(
           key,
@@ -266,7 +275,7 @@ export class CacheEvictAspectHandler implements MethodAspectHandler<CacheEvictOp
 
     if (options.prefix !== undefined) {
       const prefix = isFunction(options.prefix)
-        ? options.prefix(...ctx.args)
+        ? invokeAspectFn(options.prefix, ctx.args)
         : options.prefix;
       await this.cacheService.deleteByPrefix(prefix);
       didEvict = true;

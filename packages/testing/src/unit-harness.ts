@@ -274,10 +274,12 @@ export class UnitTestBuilder<T extends object>
 
     const unitRef: UnitReference = {
       get<D>(token: InjectionToken<D>): Mocked<D> {
-        return testingModule.get<D>(token) as unknown as Mocked<D>;
+        const resolved: D | Mocked<D> = testingModule.get<D>(token);
+        return resolved as Mocked<D>;
       },
       getDeep<D>(token: InjectionToken<D>): DeepMocked<D> {
-        return testingModule.get<D>(token) as unknown as DeepMocked<D>;
+        const resolved: D | DeepMocked<D> = testingModule.get<D>(token);
+        return resolved as DeepMocked<D>;
       },
       testingModule,
     };

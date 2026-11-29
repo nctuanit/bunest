@@ -1,5 +1,7 @@
 import { resolveServerlessBinding } from "@bunest/core";
+import type { JsonObject, JsonValue } from "@bunest/core/common";
 import type {
+  CacheMsetTuple,
   CacheStore,
   CacheTtlOrOptions,
 } from "../interfaces/cache.interface";
@@ -9,11 +11,11 @@ export interface CloudflareKvNamespaceLike {
   get(
     key: string,
     options?: { type?: "text" | "json" | "arrayBuffer" | "stream" } | "text" | "json",
-  ): Promise<unknown>;
+  ): Promise<string | ArrayBuffer | ReadableStream | JsonValue | null>;
   put(
     key: string,
     value: string,
-    options?: { expirationTtl?: number; metadata?: Record<string, unknown> },
+    options?: { expirationTtl?: number; metadata?: JsonObject },
   ): Promise<void>;
   delete(key: string): Promise<void>;
   list(options?: {
@@ -90,16 +92,18 @@ export class CloudflareKvCacheStore implements CacheStore {
       return undefined;
     }
     if (typeof raw !== "string") {
-      return raw as T;
+      const value: typeof raw | T = raw;
+      return value as T;
     }
     try {
       return JSON.parse(raw) as T;
     } catch {
-      return raw as unknown as T;
+      const fallback: string | T = raw;
+      return fallback as T;
     }
   }
 
-  async set<T = unknown>(
+  async set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -159,9 +163,7 @@ export class CloudflareKvCacheStore implements CacheStore {
     return Promise.all(keys.map((k) => this.get<T>(k)));
   }
 
-  async mset(
-    entries: ReadonlyArray<readonly [string, unknown, CacheTtlOrOptions?]>,
-  ): Promise<void> {
+  async mset<T>(entries: ReadonlyArray<CacheMsetTuple<T>>): Promise<void> {
     await Promise.all(entries.map(([k, v, ttl]) => this.set(k, v, ttl)));
   }
 

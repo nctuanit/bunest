@@ -75,11 +75,11 @@ function createAsyncOptionProviders(
   options: DevtoolsModuleAsyncOptions,
 ): Provider[] {
   if (options.useFactory) {
+    const factory = options.useFactory;
     return [
       {
         provide: DEVTOOLS_OPTIONS,
-        useFactory: async (...args: unknown[]) =>
-          (await options.useFactory!(...args)) ?? {},
+        useFactory: async (...args: never[]) => (await factory(...args)) ?? {},
         inject: options.inject ?? [],
       },
     ];

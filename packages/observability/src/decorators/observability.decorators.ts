@@ -32,7 +32,7 @@ export interface SpanDecoratorOptions {
   /** OpenTelemetry span kind (defaults to `"INTERNAL"`). */
   kind?: SpanKind;
   /** Static span attributes or dynamic factory computed from method arguments. */
-  attributes?: SpanAttributesMap | ((...args: any[]) => SpanAttributesMap);
+  attributes?: SpanAttributesMap | ((...args: never[]) => SpanAttributesMap);
   /** Whether to record thrown/rejected errors via `span.recordException(err)`. Defaults to `true`. */
   recordException?: boolean;
 }
@@ -91,7 +91,7 @@ function sanitizeMetricName(raw: string): string {
   return /^[a-zA-Z_:]/.test(cleaned) ? cleaned : `m_${cleaned}`;
 }
 
-function deriveDefaultMetricBase(ctx: MethodAspectContext<unknown>): string {
+function deriveDefaultMetricBase(ctx: MethodAspectContext<object>): string {
   const clsPart = toSnakeMetricSegment(ctx.targetClass.name || "service");
   const methodPart = toSnakeMetricSegment(String(ctx.methodName));
   return sanitizeMetricName(`${clsPart}_${methodPart}`);
@@ -142,7 +142,11 @@ export class SpanAspectHandler implements MethodAspectHandler<SpanDecoratorOptio
 
     const resolvedAttrs =
       typeof options.attributes === "function"
-        ? options.attributes(...ctx.args)
+        ? (Reflect.apply(
+            options.attributes,
+            undefined,
+            ctx.args,
+          ) as SpanAttributesMap)
         : options.attributes;
 
     const attributes: Record<string, SpanAttributeValue> = {
@@ -367,18 +371,23 @@ export function Trace(
  * AND callable decorator `@Span(name?, options?)` (alias of `@Trace`).
  */
 export type Span = TraceSpan;
-export const Span: SpanConstructorAndDecorator = new Proxy(TraceSpan, {
-  apply(
-    _target,
-    _thisArg,
-    argArray: [
-      string | SpanDecoratorOptions | undefined,
-      SpanDecoratorOptions?,
-    ],
-  ) {
-    return createSpanDecorator(argArray[0], argArray[1]);
+const spanProxy: typeof TraceSpan | SpanConstructorAndDecorator = new Proxy(
+  TraceSpan,
+  {
+    apply(
+      _target,
+      _thisArg,
+      argArray: [
+        string | SpanDecoratorOptions | undefined,
+        SpanDecoratorOptions?,
+      ],
+    ) {
+      return createSpanDecorator(argArray[0], argArray[1]);
+    },
   },
-}) as unknown as SpanConstructorAndDecorator;
+);
+export const Span: SpanConstructorAndDecorator =
+  spanProxy as SpanConstructorAndDecorator;
 
 export { TraceSpan };
 

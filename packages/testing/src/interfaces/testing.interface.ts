@@ -14,7 +14,7 @@ import type {
 import type { BunHttpAdapter } from "@bunest/core/http";
 
 export interface OverrideByFactoryOptions<T = unknown> {
-  factory: (...args: any[]) => T | Promise<T>;
+  factory: (...args: never[]) => T | Promise<T>;
   inject?: FactoryDependency[];
   scope?: Scope;
 }

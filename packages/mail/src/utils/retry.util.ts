@@ -142,7 +142,7 @@ export function retryDelay(
 
 /** `retryAfterMs` of a `MailProviderError`, or of any error a custom transport throws with one. */
 function retryAfterOf(error: unknown): number | undefined {
-  const value = (error as { retryAfterMs?: unknown } | null | undefined)
+  const value = (error as { retryAfterMs?: number } | null | undefined)
     ?.retryAfterMs;
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value

@@ -64,16 +64,11 @@ export function resolveRetry(
   if (!Number.isInteger(attempts) || attempts < 1) {
     throw new RangeError(`${owner} retry.attempts must be an integer >= 1`);
   }
+  const { backoff } = input;
   const delay =
-    typeof input.backoff === "function"
-      ? (attempt: number, error: unknown) =>
-          toMs(
-            (input.backoff as (a: number, e: unknown) => Duration)(
-              attempt,
-              error,
-            ),
-          )
-      : buildBackoffDelay(input.backoff);
+    typeof backoff === "function"
+      ? (attempt: number, error: unknown) => toMs(backoff(attempt, error))
+      : buildBackoffDelay(backoff);
   return {
     attempts,
     delay,

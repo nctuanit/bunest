@@ -9,7 +9,7 @@ import type { Duration } from "../time/duration";
  * const concurrency: ConcurrencyLimit<Order>[] = [{ limit: 20 }, { limit: 1, key: (order) => order.customerId }];
  * ```
  */
-export interface ConcurrencyLimit<I = any> {
+export interface ConcurrencyLimit<I = never> {
   /** A positive integer: how many may run at once, of the whole, or with `key`, per key. */
   limit: number;
   /**
@@ -29,7 +29,7 @@ export interface ConcurrencyLimit<I = any> {
  * const rateLimit: RateLimit<Order>[] = [{ max: 100, duration: '1m' }, { max: 5, duration: '1m', key: (order) => order.customerId }];
  * ```
  */
-export interface RateLimit<I = any> {
+export interface RateLimit<I = never> {
   /** A positive integer: how many may start per `duration`, of the whole, or with `key`, per key. */
   max: number;
   /** The window, such as `'1m'`. */
@@ -58,7 +58,7 @@ export interface RateWindow {
  * const { limit, perKey, key } = resolveConcurrency('queue "emails"', definition.concurrency);
  * ```
  */
-export interface ResolvedConcurrency<I = any> {
+export interface ResolvedConcurrency<I = never> {
   /** At most this many of the whole run at once, or `null`. */
   limit: number | null;
   /** At most this many per key, or `null`. */
@@ -75,7 +75,7 @@ export interface ResolvedConcurrency<I = any> {
  * const { limit, perKey, key } = resolveRateLimit('queue "emails"', definition.rateLimit);
  * ```
  */
-export interface ResolvedRateLimit<I = any> {
+export interface ResolvedRateLimit<I = never> {
   /** The window of the whole, or `null`. */
   limit: RateWindow | null;
   /** Each key's window, or `null`. */

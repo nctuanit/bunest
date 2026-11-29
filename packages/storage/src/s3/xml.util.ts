@@ -1,5 +1,16 @@
 import { escapeHtml, escapeRegExp, isObject } from "@bunest/core/common";
 
+/** Primitive value produced by `Bun.XML.parse()`. */
+export type XmlPrimitive = string | number | boolean | null;
+
+/** Recursive node value produced by `Bun.XML.parse()`. */
+export type XmlValue = XmlPrimitive | XmlNode | XmlValue[];
+
+/** Parsed XML element object map. */
+export interface XmlNode {
+  [key: string]: XmlValue | undefined;
+}
+
 export function decodeXml(text: string): string {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) =>
@@ -19,22 +30,29 @@ export function encodeXml(text: string): string {
   return escapeHtml(text).replaceAll("&#x27;", "&apos;");
 }
 
+function isXmlNode(value: XmlValue | undefined): value is XmlNode {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * Parses an S3 XML response document via Bun's native `Bun.XML.parse()`.
  * Returns `undefined` when the input is empty or not valid XML.
  */
-export function parseS3Xml(xml: string): Record<string, unknown> | undefined {
+export function parseS3Xml(xml: string): XmlNode | undefined {
   const trimmed = xml.trim();
   if (!trimmed) return undefined;
   try {
     const parsed = Bun.XML.parse(trimmed);
-    return isObject(parsed) ? parsed : undefined;
+    return isObject(parsed) ? (parsed as XmlNode) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function findFirstTagValue(node: unknown, tag: string): string | undefined {
+function findFirstTagValue(
+  node: XmlValue | undefined,
+  tag: string,
+): string | undefined {
   if (node === null || node === undefined) return undefined;
   if (Array.isArray(node)) {
     for (const item of node) {
@@ -43,22 +61,29 @@ function findFirstTagValue(node: unknown, tag: string): string | undefined {
     }
     return undefined;
   }
-  if (typeof node !== "object") return undefined;
-  const obj = node as Record<string, unknown>;
-  if (Object.hasOwn(obj, tag)) {
-    const val = obj[tag];
+  if (!isXmlNode(node)) return undefined;
+  if (Object.hasOwn(node, tag)) {
+    const val = node[tag];
     if (val === null || val === undefined) return "";
-    if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+    if (
+      typeof val === "string" ||
+      typeof val === "number" ||
+      typeof val === "boolean"
+    ) {
       return String(val);
     }
     if (Array.isArray(val) && val.length > 0) {
       const first = val[0];
-      if (typeof first === "string" || typeof first === "number" || typeof first === "boolean") {
+      if (
+        typeof first === "string" ||
+        typeof first === "number" ||
+        typeof first === "boolean"
+      ) {
         return String(first);
       }
     }
   }
-  for (const child of Object.values(obj)) {
+  for (const child of Object.values(node)) {
     const hit = findFirstTagValue(child, tag);
     if (hit !== undefined) return hit;
   }
@@ -66,30 +91,30 @@ function findFirstTagValue(node: unknown, tag: string): string | undefined {
 }
 
 /** Extracts all objects/records matching `<tag>` via native `Bun.XML.parse()`. */
-export function xmlNodes(xml: string, tag: string): Array<Record<string, unknown>> {
+export function xmlNodes(xml: string, tag: string): XmlNode[] {
   const parsed = parseS3Xml(xml);
   if (!parsed) return [];
-  const results: Array<Record<string, unknown>> = [];
-  const visit = (node: unknown): void => {
-    if (node === null || node === undefined || typeof node !== "object") return;
+  const results: XmlNode[] = [];
+  const visit = (node: XmlValue | undefined): void => {
+    if (node === null || node === undefined) return;
     if (Array.isArray(node)) {
       for (const item of node) visit(item);
       return;
     }
-    const obj = node as Record<string, unknown>;
-    if (Object.hasOwn(obj, tag)) {
-      const val = obj[tag];
+    if (!isXmlNode(node)) return;
+    if (Object.hasOwn(node, tag)) {
+      const val = node[tag];
       if (Array.isArray(val)) {
         for (const item of val) {
-          if (item && typeof item === "object") {
-            results.push(item as Record<string, unknown>);
+          if (isXmlNode(item)) {
+            results.push(item);
           }
         }
-      } else if (val && typeof val === "object") {
-        results.push(val as Record<string, unknown>);
+      } else if (isXmlNode(val)) {
+        results.push(val);
       }
     }
-    for (const child of Object.values(obj)) {
+    for (const child of Object.values(node)) {
       visit(child);
     }
   };

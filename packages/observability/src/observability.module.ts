@@ -97,7 +97,7 @@ export interface ObservabilityModuleAsyncOptions {
   imports?: ModuleMetadata["imports"];
   inject?: FactoryDependency[];
   useFactory?: (
-    ...args: any[]
+    ...args: never[]
   ) => Promise<ObservabilityModuleOptions> | ObservabilityModuleOptions;
   useClass?: Type<ObservabilityOptionsFactory>;
   useExisting?: InjectionToken<ObservabilityOptionsFactory>;
@@ -138,11 +138,11 @@ function createAsyncOptionsProviders(
   options: ObservabilityModuleAsyncOptions,
 ): Provider[] {
   if (options.useFactory) {
+    const factory = options.useFactory;
     return [
       {
         provide: OBSERVABILITY_MODULE_OPTIONS,
-        useFactory: async (...args: unknown[]) =>
-          (await options.useFactory!(...args)) ?? {},
+        useFactory: async (...args: never[]) => (await factory(...args)) ?? {},
         inject: options.inject ?? [],
       },
     ];

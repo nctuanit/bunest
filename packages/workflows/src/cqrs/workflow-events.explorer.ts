@@ -79,16 +79,10 @@ export class WorkflowEventsExplorer {
 
   private rejectRoutesOutsideWorkflows(): void {
     for (const wrapper of this.discovery.getProviders()) {
-      const rawWrapper = wrapper as unknown as {
-        metatype?: Type<unknown> | Function;
-        inject?: unknown;
-        instance?: Record<string, unknown>;
-      };
-      const type = (
-        !rawWrapper.metatype || rawWrapper.inject
-          ? rawWrapper.instance?.constructor
-          : rawWrapper.metatype
-      ) as Function | undefined;
+      const type =
+        !wrapper.metatype || wrapper.inject
+          ? (wrapper.instance as object | undefined)?.constructor
+          : wrapper.metatype;
       if (
         type &&
         eventRoutesOf(type).length > 0 &&

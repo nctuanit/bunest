@@ -4,7 +4,7 @@ import type {
   Type,
 } from "@bunest/core";
 import type { StorageDisk } from "../disks/storage.disk";
-import type { UploadFileInfo } from "./storage-types";
+import type { StorageHttpRequest, UploadFileInfo } from "./storage-types";
 
 /** What `forRoot()` sets besides the disks, and what a `forRootAsync()` factory returns. */
 export interface StorageModuleOptions {
@@ -42,11 +42,13 @@ export type StorageModuleAsyncOptions = ConfigurableModuleAsyncOptions<
 > &
   StorageModuleStructure;
 
-export interface UploadToDiskOptions {
+export interface UploadToDiskOptions<
+  TRequest extends StorageHttpRequest = StorageHttpRequest,
+> {
   /** The disk's name in `StorageModule`, or a disk instance. Default: the default disk. */
   disk?: string | StorageDisk;
   /** The key to store the file at. Default: a random UUID plus the detected extension. */
-  key?: (file: UploadFileInfo, req: any) => string | Promise<string>;
+  key?: (file: UploadFileInfo, req: TRequest) => string | Promise<string>;
   /** Accept only these types, detected from the file's bytes. */
   contentTypes?: string[];
   /** Optional fallback detector for file types without a built-in signature. */
@@ -57,5 +59,5 @@ export interface UploadToDiskOptions {
   /** Maximum prefix size passed to `detectContentType`. Default 4 KiB (1..65536). */
   contentTypeSampleBytes?: number;
   cacheControl?: string;
-  metadata?: (file: UploadFileInfo, req: any) => Record<string, string>;
+  metadata?: (file: UploadFileInfo, req: TRequest) => Record<string, string>;
 }

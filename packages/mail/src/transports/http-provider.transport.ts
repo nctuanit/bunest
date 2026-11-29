@@ -1,3 +1,4 @@
+import { isObject, type JsonValue } from "@bunest/core/common";
 import { MailConnectionError } from "../errors/mail-connection.error";
 import { MailProviderError } from "../errors/mail-provider.error";
 import { MailTimeoutError } from "../errors/mail-timeout.error";
@@ -10,7 +11,7 @@ import { MailTransport } from "./mail.transport";
 export interface ProviderResponse {
   status: number;
   headers: Headers;
-  body: unknown;
+  body: JsonValue | undefined;
   /** The response's `Retry-After`, in ms from when it arrived. */
   retryAfterMs?: number;
 }
@@ -152,12 +153,12 @@ async function readCapped(response: Response): Promise<string> {
   return Buffer.concat(chunks).subarray(0, MAX_ERROR_BODY).toString("utf8");
 }
 
-function parseJson(text: string): unknown {
+function parseJson(text: string): JsonValue | undefined {
   if (!text) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) as JsonValue;
   } catch {
     return text;
   }
@@ -174,14 +175,16 @@ export function formatAddress({ name, address }: MailAddress): string {
   return `${display} <${address}>`;
 }
 
-/** A string field of an unknown JSON body. */
-export function field(body: unknown, ...names: string[]): string | undefined {
-  if (!body || typeof body !== "object") {
+/** A string field of a parsed JSON response body. */
+export function field(
+  body: JsonValue | undefined,
+  ...names: string[]
+): string | undefined {
+  if (!isObject(body)) {
     return undefined;
   }
-  const record = body as Record<string, unknown>;
   for (const name of names) {
-    const value = record[name];
+    const value = body[name];
     if (typeof value === "string" || typeof value === "number") {
       return String(value);
     }

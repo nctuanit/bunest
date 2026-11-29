@@ -1,5 +1,6 @@
-import { trimPrefix } from "@bunest/core/common";
+import { trimPrefix, type JsonValue } from "@bunest/core/common";
 import type {
+  CacheMsetTuple,
   CacheSetOptions,
   CacheStore,
   CacheTtlOrOptions,
@@ -11,14 +12,14 @@ import {
 
 export type { RedisClientLike };
 
+interface ProbeableRedisClient extends RedisClientLike {
+  ping?: () => Promise<string | boolean>;
+  send?: (command: string, args: string[]) => Promise<JsonValue | undefined>;
+}
+
 export interface RedisCacheStoreOptions {
   /** Pluggable Redis client or native `Bun.RedisClient`. Optional when `url` is provided (or falls back to `Bun.redis`). */
-  client?:
-    | (RedisClientLike & {
-        ping?: () => Promise<unknown>;
-        send?: (command: string, args: string[]) => Promise<unknown>;
-      })
-    | Bun.RedisClient;
+  client?: ProbeableRedisClient | Bun.RedisClient;
   /** Redis connection URL for Bun's native `Bun.RedisClient` (e.g. `"redis://localhost:6379"`). */
   url?: string;
   /**
@@ -115,7 +116,7 @@ export class RedisCacheStore implements CacheStore {
     return null;
   }
 
-  async set<T = unknown>(
+  async set<T>(
     key: string,
     value: T,
     ttlMsOrOptions?: CacheTtlOrOptions,
@@ -180,9 +181,7 @@ export class RedisCacheStore implements CacheStore {
     return await Promise.all(keys.map((k) => this.get<T>(k)));
   }
 
-  async mset(
-    entries: ReadonlyArray<readonly [string, unknown, CacheTtlOrOptions?]>,
-  ): Promise<void> {
+  async mset<T>(entries: ReadonlyArray<CacheMsetTuple<T>>): Promise<void> {
     for (const [key, value, opts] of entries) {
       await this.set(key, value, opts);
     }
@@ -259,10 +258,7 @@ export class RedisCacheStore implements CacheStore {
    */
   async ping(timeoutMs = 2_000): Promise<boolean> {
     const probe = (async (): Promise<boolean> => {
-      const probeClient = this.client as RedisClientLike & {
-        ping?: () => Promise<unknown>;
-        send?: (command: string, args: string[]) => Promise<unknown>;
-      };
+      const probeClient = this.client as ProbeableRedisClient;
       if (typeof probeClient.ping === "function") {
         const res = await probeClient.ping();
         return typeof res === "string"

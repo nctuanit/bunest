@@ -25,18 +25,21 @@ export function createContractTestClient<TRoutes extends ContractTree>(
 ): ContractClient<TRoutes> {
   const { baseUrl = "http://localhost", ...rest } = options;
 
-  const inMemoryFetch = (async (
-    input: string | URL | Request,
-    init?: RequestInit,
-  ): Promise<Response> => {
-    const req =
-      input instanceof Request
-        ? init === undefined
-          ? input
-          : new Request(input, init)
-        : new Request(String(input), init);
-    return target.fetch(req);
-  }) as unknown as typeof globalThis.fetch;
+  const inMemoryFetch: typeof globalThis.fetch = Object.assign(
+    async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const req =
+        input instanceof Request
+          ? init === undefined
+            ? input
+            : new Request(input, init)
+          : new Request(String(input), init);
+      return target.fetch(req);
+    },
+    { preconnect: globalThis.fetch.preconnect },
+  );
 
   return createContractClient(contract, {
     ...rest,

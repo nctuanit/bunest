@@ -1,3 +1,29 @@
+import type { JsonObject, JsonValue } from "@bunest/core/common";
+
+/** Arbitrary Elasticsearch JSON object payload (query DSL, mappings, settings, documents). */
+export type EsObject = JsonObject;
+
+/** Default Elasticsearch document shape when no domain document interface is specified. */
+export type EsDocument = JsonObject;
+
+/** Default Elasticsearch aggregation bucket map when no aggregation schema is specified. */
+export type EsAggregations = JsonObject;
+
+/** Valid scalar/list parameter value serialized onto an Elasticsearch REST query string. */
+export type EsQueryParamValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly (string | number | boolean)[];
+
+/** Query-string parameter dictionary accepted by Elasticsearch REST operations. */
+export type EsQueryParams = Record<string, EsQueryParamValue>;
+
+/** Any field value permitted on extensible Elasticsearch REST response envelopes. */
+export type EsExtraField = JsonValue | object | undefined;
+
 export type FetchLike = (
   input: string | URL | Request,
   init?: RequestInit,
@@ -18,7 +44,7 @@ export interface BearerAuth {
 
 export type ElasticsearchAuth = BasicAuth | ApiKeyAuth | BearerAuth;
 
-export type Context = Record<string, unknown>;
+export type Context = JsonObject;
 
 export interface HttpAgentOptions {
   keepAlive?: boolean;
@@ -26,7 +52,7 @@ export interface HttpAgentOptions {
   maxSockets?: number;
   maxFreeSockets?: number;
   timeout?: number;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface UndiciAgentOptions {
@@ -34,7 +60,7 @@ export interface UndiciAgentOptions {
   pipelining?: number;
   keepAliveTimeout?: number;
   keepAliveMaxTimeout?: number;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface TlsConnectionOptions {
@@ -45,7 +71,7 @@ export interface TlsConnectionOptions {
   pfx?: string | Uint8Array;
   rejectUnauthorized?: boolean;
   servername?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface NodeRoles {
@@ -71,10 +97,10 @@ export interface RedactionOptions {
   headers?: {
     sensitive?: string[];
   };
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
-export type AgentFn = (opts: NodeOptions) => unknown;
+export type AgentFn = (opts: NodeOptions) => object | undefined;
 export type NodeFilterFn = (node: NodeConnectionState) => boolean;
 export type NodeSelectorFn = (
   connections: NodeConnectionState[],
@@ -137,8 +163,8 @@ export interface ClientOptions {
 export interface TransportRequestParams {
   method: string;
   path: string;
-  querystring?: Record<string, unknown> | string;
-  body?: unknown;
+  querystring?: EsQueryParams | string;
+  body?: JsonValue | object | ReadonlyArray<JsonValue | object>;
   ndjson?: boolean;
   /** Force parsing the response payload as NDJSON / JSONL via `Bun.JSONL.parse()`. */
   ndjsonResponse?: boolean;
@@ -150,7 +176,7 @@ export interface TransportRequestOptions {
   requestTimeout?: number;
   maxRetries?: number;
   headers?: Record<string, string | string[] | number | undefined>;
-  querystring?: Record<string, unknown>;
+  querystring?: EsQueryParams;
   context?: Context;
   opaqueId?: string;
   meta?: boolean;
@@ -168,7 +194,7 @@ export interface TransportRequestOptionsWithMeta extends TransportRequestOptions
   meta: true;
 }
 
-export interface TransportResult<TBody = unknown> {
+export interface TransportResult<TBody = EsRestResponse> {
   body: TBody;
   statusCode: number;
   headers: Record<string, string>;
@@ -191,16 +217,16 @@ export interface TransportResult<TBody = unknown> {
 }
 
 // Common Elasticsearch REST Request & Response Types
-export type EsParams = Record<string, unknown>;
+export type EsParams = Record<string, EsExtraField>;
 
 export interface AcknowledgedResponse {
   acknowledged: boolean;
   shards_acknowledged?: boolean;
   index?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
-export type EsRestResponse = Record<string, unknown>;
+export type EsRestResponse = JsonObject;
 
 export type EsResponse<
   T,
@@ -224,19 +250,19 @@ export interface ClusterHealthResponse {
   relocating_shards: number;
   initializing_shards: number;
   unassigned_shards: number;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
-export type CatResponse = Array<Record<string, unknown>>;
+export type CatResponse = EsObject[];
 
 export type IndicesGetMappingResponse = Record<
   string,
   {
     mappings: {
-      properties?: Record<string, Record<string, unknown>>;
-      [key: string]: unknown;
+      properties?: Record<string, EsObject>;
+      [key: string]: EsExtraField;
     };
-    [key: string]: unknown;
+    [key: string]: EsExtraField;
   }
 >;
 
@@ -244,17 +270,17 @@ export type IngestGetPipelineResponse = Record<
   string,
   {
     description?: string;
-    processors?: Array<Record<string, unknown>>;
+    processors?: EsObject[];
     version?: number;
-    [key: string]: unknown;
+    [key: string]: EsExtraField;
   }
 >;
 
 export interface SqlQueryResponse {
   columns: Array<{ name: string; type: string }>;
-  rows: unknown[][];
+  rows: JsonValue[][];
   cursor?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface PingRequest extends EsParams {
@@ -285,7 +311,7 @@ export interface InfoResponse {
     minimum_index_compatibility_version?: string;
   };
   tagline: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface ShardsResponse {
@@ -293,10 +319,10 @@ export interface ShardsResponse {
   successful: number;
   skipped?: number;
   failed: number;
-  failures?: Array<Record<string, unknown>>;
+  failures?: EsObject[];
 }
 
-export interface SearchHit<TDocument = unknown> {
+export interface SearchHit<TDocument = EsDocument> {
   _index: string;
   _id?: string;
   _score?: number | null;
@@ -304,10 +330,10 @@ export interface SearchHit<TDocument = unknown> {
   _version?: number;
   _seq_no?: number;
   _primary_term?: number;
-  fields?: Record<string, unknown>;
+  fields?: EsObject;
   highlight?: Record<string, string[]>;
   sort?: Array<string | number | boolean | null>;
-  [key: string]: unknown;
+  [key: string]: EsExtraField | TDocument;
 }
 
 export interface SearchTotalHits {
@@ -317,18 +343,15 @@ export interface SearchTotalHits {
 
 export interface SearchRequest extends EsParams {
   index?: string | string[];
-  query?: Record<string, unknown>;
-  aggs?: Record<string, unknown>;
-  aggregations?: Record<string, unknown>;
+  query?: EsObject;
+  aggs?: EsObject;
+  aggregations?: EsObject;
   from?: number;
   size?: number;
-  sort?:
-    | string
-    | Record<string, unknown>
-    | Array<string | Record<string, unknown>>;
+  sort?: string | EsObject | Array<string | EsObject>;
   _source?:
     boolean | string | string[] | { includes?: string[]; excludes?: string[] };
-  highlight?: Record<string, unknown>;
+  highlight?: EsObject;
   scroll?: string;
   pit?: { id: string; keep_alive?: string };
   search_after?: Array<string | number | boolean | null>;
@@ -336,12 +359,12 @@ export interface SearchRequest extends EsParams {
   routing?: string;
   preference?: string;
   q?: string;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
 export interface SearchResponse<
-  TDocument = unknown,
-  TAggregations = Record<string, unknown>,
+  TDocument = EsDocument,
+  TAggregations = EsAggregations,
 > {
   took: number;
   timed_out: boolean;
@@ -354,10 +377,11 @@ export interface SearchResponse<
   aggregations?: TAggregations;
   _scroll_id?: string;
   pit_id?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField | TAggregations;
 }
 
-export interface IndexRequest<TDocument = unknown> extends EsParams {
+export interface IndexRequest<TDocument extends object = EsDocument>
+  extends EsParams {
   index: string;
   id?: string;
   document?: TDocument;
@@ -381,10 +405,11 @@ export interface IndexResponse {
   _shards: ShardsResponse;
   _seq_no: number;
   _primary_term: number;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
-export interface CreateRequest<TDocument = unknown> extends EsParams {
+export interface CreateRequest<TDocument extends object = EsDocument>
+  extends EsParams {
   index: string;
   id: string;
   document?: TDocument;
@@ -410,7 +435,7 @@ export interface GetRequest extends EsParams {
   version?: number;
 }
 
-export interface GetResponse<TDocument = unknown> {
+export interface GetResponse<TDocument = EsDocument> {
   _index: string;
   _id: string;
   _version?: number;
@@ -418,31 +443,31 @@ export interface GetResponse<TDocument = unknown> {
   _primary_term?: number;
   found: boolean;
   _source?: TDocument;
-  fields?: Record<string, unknown>;
-  [key: string]: unknown;
+  fields?: EsObject;
+  [key: string]: EsExtraField | TDocument;
 }
 
 export interface GetSourceRequest extends GetRequest {}
-export type GetSourceResponse<TDocument = unknown> = TDocument;
+export type GetSourceResponse<TDocument = EsDocument> = TDocument;
 
 export interface UpdateRequest<
-  TDocument = unknown,
-  TPartialDocument = Partial<TDocument>,
+  TDocument extends object = EsDocument,
+  TPartialDocument extends object = Partial<TDocument>,
 > extends EsParams {
   index: string;
   id: string;
   doc?: TPartialDocument;
-  script?: string | Record<string, unknown>;
+  script?: string | EsObject;
   upsert?: TDocument;
   doc_as_upsert?: boolean;
   _source?: boolean | string | string[];
   refresh?: boolean | "wait_for";
   routing?: string;
   retry_on_conflict?: number;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
-export interface UpdateResponse<TDocument = unknown> {
+export interface UpdateResponse<TDocument = EsDocument> {
   _index: string;
   _id: string;
   _version: number;
@@ -454,7 +479,7 @@ export interface UpdateResponse<TDocument = unknown> {
     found: boolean;
     _source?: TDocument;
   };
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface DeleteRequest extends EsParams {
@@ -476,16 +501,16 @@ export interface DeleteResponse {
   _shards: ShardsResponse;
   _seq_no: number;
   _primary_term: number;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface BulkRequest<
-  TDocument = unknown,
-  TPartialDocument = Partial<TDocument>,
+  TDocument extends object = EsDocument,
+  TPartialDocument extends object = Partial<TDocument>,
 > extends EsParams {
   index?: string;
-  operations?: Array<Record<string, unknown> | TDocument | TPartialDocument>;
-  body?: Array<Record<string, unknown> | TDocument | TPartialDocument>;
+  operations?: Array<EsObject | TDocument | TPartialDocument>;
+  body?: Array<EsObject | TDocument | TPartialDocument>;
   refresh?: boolean | "wait_for";
   routing?: string;
   pipeline?: string;
@@ -495,16 +520,16 @@ export interface BulkRequest<
 export interface BulkResponse {
   took: number;
   errors: boolean;
-  items: Array<Record<string, unknown>>;
-  [key: string]: unknown;
+  items: EsObject[];
+  [key: string]: EsExtraField;
 }
 
 export interface CountRequest extends EsParams {
   index?: string | string[];
-  query?: Record<string, unknown>;
+  query?: EsObject;
   q?: string;
   routing?: string;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
 export interface CountResponse {
@@ -536,27 +561,30 @@ export interface MgetRequest extends EsParams {
       | { includes?: string[]; excludes?: string[] };
     routing?: string;
   }>;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
-export interface MgetResponse<TDocument = unknown> {
-  docs: Array<GetResponse<TDocument> & { error?: unknown }>;
+export interface MgetResponse<TDocument = EsDocument> {
+  docs: Array<GetResponse<TDocument> & { error?: JsonValue }>;
 }
 
 export interface MsearchRequest extends EsParams {
   index?: string | string[];
-  searches?: Array<Record<string, unknown>>;
-  body?: Array<Record<string, unknown>>;
+  searches?: EsObject[];
+  body?: EsObject[];
   max_concurrent_searches?: number;
 }
 
 export interface MsearchResponse<
-  TDocument = unknown,
-  TAggregations = Record<string, unknown>,
+  TDocument = EsDocument,
+  TAggregations = EsAggregations,
 > {
   took: number;
   responses: Array<
-    SearchResponse<TDocument, TAggregations> & { status?: number; error?: unknown }
+    SearchResponse<TDocument, TAggregations> & {
+      status?: number;
+      error?: JsonValue;
+    }
   >;
 }
 
@@ -566,8 +594,8 @@ export interface ScrollRequest extends EsParams {
 }
 
 export type ScrollResponse<
-  TDocument = unknown,
-  TAggregations = Record<string, unknown>,
+  TDocument = EsDocument,
+  TAggregations = EsAggregations,
 > = SearchResponse<TDocument, TAggregations>;
 
 export interface ClearScrollRequest extends EsParams {
@@ -599,13 +627,13 @@ export interface ClosePointInTimeResponse {
 
 export interface DeleteByQueryRequest extends EsParams {
   index: string | string[];
-  query?: Record<string, unknown>;
+  query?: EsObject;
   conflicts?: "abort" | "proceed";
   refresh?: boolean;
   max_docs?: number;
   scroll_size?: number;
   wait_for_completion?: boolean;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
 export interface DeleteByQueryResponse {
@@ -616,20 +644,20 @@ export interface DeleteByQueryResponse {
   batches?: number;
   version_conflicts?: number;
   noops?: number;
-  failures?: unknown[];
+  failures?: EsObject[];
   task?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface UpdateByQueryRequest extends EsParams {
   index: string | string[];
-  query?: Record<string, unknown>;
-  script?: string | Record<string, unknown>;
+  query?: EsObject;
+  script?: string | EsObject;
   conflicts?: "abort" | "proceed";
   refresh?: boolean;
   max_docs?: number;
   wait_for_completion?: boolean;
-  body?: Record<string, unknown>;
+  body?: EsObject;
 }
 
 export interface UpdateByQueryResponse {
@@ -641,15 +669,15 @@ export interface UpdateByQueryResponse {
   batches?: number;
   version_conflicts?: number;
   noops?: number;
-  failures?: unknown[];
+  failures?: EsObject[];
   task?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }
 
 export interface ReindexRequest extends EsParams {
-  source: Record<string, unknown>;
-  dest: Record<string, unknown>;
-  script?: string | Record<string, unknown>;
+  source: EsObject;
+  dest: EsObject;
+  script?: string | EsObject;
   conflicts?: "abort" | "proceed";
   refresh?: boolean;
   max_docs?: number;
@@ -664,7 +692,7 @@ export interface ReindexResponse {
   updated?: number;
   deleted?: number;
   batches?: number;
-  failures?: unknown[];
+  failures?: EsObject[];
   task?: string;
-  [key: string]: unknown;
+  [key: string]: EsExtraField;
 }

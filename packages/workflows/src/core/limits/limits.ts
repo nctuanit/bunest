@@ -56,7 +56,7 @@ export function isPriority(value: unknown): value is number {
  * // { limit: 20, perKey: 1, key: (email) => email.to }
  * ```
  */
-export function resolveConcurrency<I = any>(
+export function resolveConcurrency<I = never>(
   owner: string,
   concurrency: ConcurrencyLimit<I> | ConcurrencyLimit<I>[],
 ): ResolvedConcurrency<I> {
@@ -101,7 +101,7 @@ export function resolveConcurrency<I = any>(
  * // { limit: { max: 100, duration: 1_000 }, perKey: null }
  * ```
  */
-export function resolveRateLimit<I = any>(
+export function resolveRateLimit<I = never>(
   owner: string,
   rateLimit: RateLimit<I> | RateLimit<I>[],
 ): ResolvedRateLimit<I> {

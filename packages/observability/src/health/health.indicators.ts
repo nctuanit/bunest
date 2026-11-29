@@ -98,14 +98,12 @@ export class MemoryHealthIndicator extends HealthIndicator {
     heapUsedThreshold: ByteSize,
   ): HealthCheckAttempt<Key> {
     const threshold = toBytes(heapUsedThreshold, "Heap threshold");
-    return this.indicatorService
-      .check(key)
-      .attempt(() => {
-        const current = process.memoryUsage().heapUsed;
-        if (current > threshold) {
-          throw new Error("Used heap exceeded the set threshold");
-        }
-      }) as unknown as HealthCheckAttempt<Key>;
+    return this.indicatorService.check(key).attempt(() => {
+      const current = process.memoryUsage().heapUsed;
+      if (current > threshold) {
+        throw new Error("Used heap exceeded the set threshold");
+      }
+    });
   }
 
   checkRSS<Key extends string = string>(
@@ -113,14 +111,12 @@ export class MemoryHealthIndicator extends HealthIndicator {
     rssThreshold: ByteSize,
   ): HealthCheckAttempt<Key> {
     const threshold = toBytes(rssThreshold, "RSS threshold");
-    return this.indicatorService
-      .check(key)
-      .attempt(() => {
-        const current = process.memoryUsage().rss;
-        if (current > threshold) {
-          throw new Error("Used rss exceeded the set threshold");
-        }
-      }) as unknown as HealthCheckAttempt<Key>;
+    return this.indicatorService.check(key).attempt(() => {
+      const current = process.memoryUsage().rss;
+      if (current > threshold) {
+        throw new Error("Used rss exceeded the set threshold");
+      }
+    });
   }
 }
 
@@ -683,7 +679,10 @@ export class FetchHealthIndicator extends HealthIndicator {
     key: TKey,
     url: string | URL,
     {
-      fetch = globalThis.fetch as unknown as FetchLike<TResponse>,
+      fetch = async (requestUrl, init) => {
+        const raw: HttpResponseLike = await globalThis.fetch(requestUrl, init);
+        return raw as TResponse;
+      },
       method = "GET",
       headers,
       verify = is2xxStatus as (response: TResponse) => boolean,
@@ -761,7 +760,7 @@ export class FetchHealthIndicator extends HealthIndicator {
   }
 }
 
-export interface HttpHealthResponse<T = any> {
+export interface HttpHealthResponse<T = unknown> {
   status: number;
   statusText: string;
   headers: Record<string, string>;
@@ -774,9 +773,9 @@ export interface HttpHealthCheckRequestOptions {
   timeout?: number;
   fetch?: FetchLike<Response>;
   httpClient?: {
-    request<T = any>(
+    request(
       config: Record<string, unknown>,
-    ): Promise<HttpHealthResponse<T>>;
+    ): Promise<HttpHealthResponse<unknown>>;
   };
   [key: string]: unknown;
 }
@@ -824,7 +823,7 @@ export class HttpHealthIndicator
     if (httpClient && typeof httpClient.request === "function") {
       let unexpectedError: unknown;
       let hasUnexpectedError = false;
-      const result = (await this.indicatorService
+      const result = await this.indicatorService
         .check(key)
         .attempt(async () => {
           let res: HttpHealthResponse;
@@ -872,7 +871,7 @@ export class HttpHealthIndicator
             ? { statusCode: err.statusCode, statusText: err.statusText }
             : {},
         )
-        .withTimeout(timeout)) as unknown as HealthIndicatorResult<Key>;
+        .withTimeout(timeout);
       if (hasUnexpectedError) {
         throw unexpectedError;
       }
@@ -880,12 +879,12 @@ export class HttpHealthIndicator
     }
 
     const fetchIndicator = new FetchHealthIndicator(this.indicatorService);
-    return (await fetchIndicator
+    return await fetchIndicator
       .pingCheck(key, url, { fetch, method, headers })
-      .withTimeout(timeout)) as unknown as HealthIndicatorResult<Key>;
+      .withTimeout(timeout);
   }
 
-  async responseCheck<T = any, Key extends string = string>(
+  async responseCheck<T = unknown, Key extends string = string>(
     key: Key,
     url: URL | string,
     callback: (response: HttpHealthResponse<T>) => boolean | Promise<boolean>,
@@ -895,24 +894,24 @@ export class HttpHealthIndicator
       timeout = 1000,
       method = "GET",
       headers,
-      fetch = globalThis.fetch as unknown as FetchLike<Response>,
+      fetch = (requestUrl, init) => globalThis.fetch(requestUrl, init),
       httpClient,
     } = options;
 
     let unexpectedError: unknown;
     let hasUnexpectedError = false;
 
-    const result = (await this.indicatorService
+    const result = await this.indicatorService
       .check(key)
       .attempt(async ({ signal }) => {
         let httpRes: HttpHealthResponse<T>;
         if (httpClient && typeof httpClient.request === "function") {
           try {
-            httpRes = await httpClient.request<T>({
+            httpRes = (await httpClient.request({
               url: url.toString(),
               method,
               headers,
-            });
+            })) as HttpHealthResponse<T>;
           } catch (err) {
             const isHttpErr =
               typeof err === "object" &&
@@ -979,7 +978,7 @@ export class HttpHealthIndicator
           ? { statusCode: err.statusCode, statusText: err.statusText }
           : {},
       )
-      .withTimeout(timeout)) as unknown as HealthIndicatorResult<Key>;
+      .withTimeout(timeout);
 
     if (hasUnexpectedError) {
       throw unexpectedError;
@@ -1076,7 +1075,7 @@ export class DiskHealthIndicator extends HealthIndicator {
       if (!isHealthy) {
         throw new Error("Used disk storage exceeded the set threshold");
       }
-    }) as unknown as HealthCheckAttempt<Key>;
+    });
   }
 }
 
@@ -1465,8 +1464,8 @@ const GRPC_STATUS_CODES: Record<string, number> = {
   SERVICE_UNKNOWN: 3,
 };
 
-export type HealthServiceCheck = (
-  healthService: any,
+export type HealthServiceCheck<TService = never> = (
+  healthService: TService,
   service: string,
 ) => Promise<{ status: number | string }>;
 
@@ -1567,7 +1566,11 @@ export class GRPCHealthIndicator
         let response: { status: number | string };
 
         if (typeof options.healthServiceCheck === "function") {
-          response = await options.healthServiceCheck(serviceObj, service);
+          response = await (Reflect.apply(
+            options.healthServiceCheck,
+            undefined,
+            [serviceObj, service],
+          ) as Promise<{ status: number | string }>);
         } else if (
           serviceObj &&
           typeof (serviceObj as { check?: unknown }).check === "function"

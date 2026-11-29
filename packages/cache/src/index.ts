@@ -28,6 +28,7 @@ export {
 export {
   createBunRedisClient,
   type BunRedisCacheOptions,
+  type RedisCommandArg,
 } from "./stores/bun-redis.adapter";
 export {
   RedisCacheStore,
@@ -49,6 +50,7 @@ export { CacheInterceptor } from "./cache.interceptor";
 export { CacheModule } from "./cache.module";
 export type {
   CacheEventListener,
+  CacheEventMap,
   CacheEventName,
   CacheKeyFactory,
   CacheKeyMetadataValue,

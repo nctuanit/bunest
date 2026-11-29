@@ -203,7 +203,7 @@ export interface TerminusAsyncOptions extends Pick<ModuleMetadata, "imports"> {
     Type<TerminusOptionsFactory> | InjectionToken<TerminusOptionsFactory>;
   useClass?: Type<TerminusOptionsFactory>;
   useFactory?: (
-    ...args: any[]
+    ...args: never[]
   ) => Promise<TerminusAsyncModuleOptions> | TerminusAsyncModuleOptions;
   inject?: FactoryDependency[];
   extraProviders?: Provider[];

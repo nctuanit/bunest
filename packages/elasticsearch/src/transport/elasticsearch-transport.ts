@@ -1,4 +1,4 @@
-import { ensurePrefix } from "@bunest/core/common";
+import { ensurePrefix, type JsonValue } from "@bunest/core/common";
 import {
   ElasticsearchAbortError,
   ElasticsearchConnectionError,
@@ -9,6 +9,7 @@ import type {
   ClientOptions,
   Context,
   ElasticsearchAuth,
+  EsRestResponse,
   FetchLike,
   GenerateRequestIdFn,
   TransportRequestOptions,
@@ -151,7 +152,7 @@ export class ElasticsearchTransport {
       options.generateRequestId ?? (() => ++this.reqCounter);
   }
 
-  async request<TBody = any>(
+  async request<TBody = EsRestResponse>(
     params: TransportRequestParams,
     options: TransportRequestOptions = {},
   ): Promise<TransportResult<TBody>> {
@@ -312,7 +313,7 @@ export class ElasticsearchTransport {
         const warnings = parseWarnings(response.headers);
         const statusCode = response.status;
 
-        let parsedBody: unknown;
+        let parsedBody: JsonValue;
         if (methodUpper === "HEAD") {
           parsedBody = "";
         } else {
@@ -361,8 +362,9 @@ export class ElasticsearchTransport {
           }
         }
 
+        const typedBody: JsonValue | TBody = parsedBody;
         const result: TransportResult<TBody> = {
-          body: parsedBody as TBody,
+          body: typedBody as TBody,
           statusCode,
           headers: responseHeaders,
           warnings,
@@ -438,8 +440,8 @@ export class ElasticsearchTransport {
       : new ElasticsearchConnectionError("Request failed after retries");
   }
 
-  async sniff(): Promise<TransportResult<any>> {
-    const res = await this.request({
+  async sniff(): Promise<TransportResult<EsRestResponse>> {
+    const res = await this.request<EsRestResponse>({
       method: "GET",
       path: this.sniffEndpoint,
     });

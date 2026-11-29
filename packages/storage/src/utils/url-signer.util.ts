@@ -22,7 +22,7 @@ const PARAMS = {
   signature: "signature",
 } as const;
 
-function toUrl(value: unknown): URL | undefined {
+function toUrl(value: string | URL | undefined): URL | undefined {
   if (!(value instanceof URL) && !isString(value)) {
     return undefined;
   }

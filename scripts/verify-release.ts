@@ -15,6 +15,7 @@ import {
   statSyncPath,
 } from "../packages/core/src/common/index";
 import { toDistDtsPath } from "./publish-manifest";
+import { verifyTypeSafetyGate } from "./type-tools/type-gate";
 
 interface PackageJson {
   name?: string;
@@ -918,6 +919,15 @@ async function main() {
   // 5d. Verify examples/* standardization (1 class/file in src/, package.json metadata, README.md)
   const examplesStatus = await verifyExamplesStandard(errors);
 
+  // 5e. Verify type-safety ratchet gate (any / avoidable unknown / double-cast budgets never regress)
+  const typeGateResult = await verifyTypeSafetyGate();
+  for (const err of typeGateResult.errors) {
+    errors.push(`type-gate: ${err}`);
+  }
+  const typeGateStatus = typeGateResult.ok
+    ? `PASS (any=${typeGateResult.totals.any}, unknown=${typeGateResult.totals.unknown}, doubleCast=${typeGateResult.totals.doubleCast})`
+    : `FAIL (${typeGateResult.errors.length} regression(s))`;
+
   // 6. Clean-project CLI smoke test
   const cliSmokeStatus = await runCliSmokeTest(errors);
 
@@ -937,6 +947,7 @@ async function main() {
   console.log(`Type-only src cycles:      ${totalTypeOnlyCycles}`);
   console.log(`Cross-package DAG cycles:  ${pkgCycles.length}`);
   console.log(`Examples standardized:     ${examplesStatus}`);
+  console.log(`Type-safety ratchet gate:  ${typeGateStatus}`);
   console.log(`VS Code extension bundle:  ${vscodeBundleStatus}`);
   console.log(`CLI clean-project smoke:   ${cliSmokeStatus}`);
 

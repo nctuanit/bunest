@@ -1,0 +1,225 @@
+{
+  "note": "Ratchet baseline for `bun run type:gate`. Actionable `any`, `total` (`any + unknown`), `doubleCast`, `unsafeCast`, and `recordAny` may only go DOWN. Update with `bun run type:gate --update`.",
+  "totals": {
+    "files": 1629,
+    "any": 1532,
+    "unknown": 8995,
+    "total": 10527,
+    "doubleCast": 296,
+    "unsafeCast": 19,
+    "recordAny": 58,
+    "technicalAny": 104,
+    "technicalUnknown": 357
+  },
+  "packages": {
+    "@bunest/ai": {
+      "files": 73,
+      "any": 63,
+      "unknown": 395,
+      "total": 458,
+      "doubleCast": 5,
+      "unsafeCast": 0,
+      "recordAny": 6,
+      "technicalAny": 1,
+      "technicalUnknown": 16
+    },
+    "@bunest/cache": {
+      "files": 16,
+      "any": 0,
+      "unknown": 49,
+      "total": 49,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 0,
+      "technicalUnknown": 2
+    },
+    "@bunest/cli": {
+      "files": 69,
+      "any": 37,
+      "unknown": 185,
+      "total": 222,
+      "doubleCast": 16,
+      "unsafeCast": 0,
+      "recordAny": 1,
+      "technicalAny": 0,
+      "technicalUnknown": 2
+    },
+    "@bunest/core": {
+      "files": 298,
+      "any": 404,
+      "unknown": 2990,
+      "total": 3394,
+      "doubleCast": 144,
+      "unsafeCast": 4,
+      "recordAny": 8,
+      "technicalAny": 57,
+      "technicalUnknown": 168
+    },
+    "@bunest/elasticsearch": {
+      "files": 12,
+      "any": 0,
+      "unknown": 5,
+      "total": 5,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 4,
+      "technicalUnknown": 5
+    },
+    "@bunest/graphql": {
+      "files": 76,
+      "any": 363,
+      "unknown": 673,
+      "total": 1036,
+      "doubleCast": 21,
+      "unsafeCast": 7,
+      "recordAny": 17,
+      "technicalAny": 0,
+      "technicalUnknown": 31
+    },
+    "@bunest/jobs": {
+      "files": 51,
+      "any": 184,
+      "unknown": 453,
+      "total": 637,
+      "doubleCast": 16,
+      "unsafeCast": 0,
+      "recordAny": 2,
+      "technicalAny": 4,
+      "technicalUnknown": 11
+    },
+    "@bunest/mail": {
+      "files": 64,
+      "any": 0,
+      "unknown": 49,
+      "total": 49,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 0,
+      "technicalUnknown": 4
+    },
+    "@bunest/messaging": {
+      "files": 203,
+      "any": 105,
+      "unknown": 333,
+      "total": 438,
+      "doubleCast": 7,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 3,
+      "technicalUnknown": 13
+    },
+    "@bunest/microservices": {
+      "files": 33,
+      "any": 128,
+      "unknown": 583,
+      "total": 711,
+      "doubleCast": 23,
+      "unsafeCast": 1,
+      "recordAny": 6,
+      "technicalAny": 2,
+      "technicalUnknown": 13
+    },
+    "@bunest/observability": {
+      "files": 32,
+      "any": 0,
+      "unknown": 225,
+      "total": 225,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 0,
+      "technicalUnknown": 0
+    },
+    "@bunest/orm": {
+      "files": 132,
+      "any": 85,
+      "unknown": 1032,
+      "total": 1117,
+      "doubleCast": 16,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 3,
+      "technicalUnknown": 24
+    },
+    "@bunest/resilience": {
+      "files": 149,
+      "any": 0,
+      "unknown": 338,
+      "total": 338,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 1,
+      "technicalUnknown": 17
+    },
+    "@bunest/security": {
+      "files": 170,
+      "any": 62,
+      "unknown": 451,
+      "total": 513,
+      "doubleCast": 8,
+      "unsafeCast": 6,
+      "recordAny": 2,
+      "technicalAny": 19,
+      "technicalUnknown": 11
+    },
+    "@bunest/storage": {
+      "files": 33,
+      "any": 0,
+      "unknown": 12,
+      "total": 12,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 0,
+      "technicalUnknown": 3
+    },
+    "@bunest/swagger": {
+      "files": 13,
+      "any": 28,
+      "unknown": 383,
+      "total": 411,
+      "doubleCast": 34,
+      "unsafeCast": 1,
+      "recordAny": 6,
+      "technicalAny": 0,
+      "technicalUnknown": 8
+    },
+    "@bunest/testing": {
+      "files": 17,
+      "any": 1,
+      "unknown": 186,
+      "total": 187,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 6,
+      "technicalUnknown": 1
+    },
+    "@bunest/validation": {
+      "files": 55,
+      "any": 72,
+      "unknown": 442,
+      "total": 514,
+      "doubleCast": 6,
+      "unsafeCast": 0,
+      "recordAny": 10,
+      "technicalAny": 4,
+      "technicalUnknown": 10
+    },
+    "@bunest/workflows": {
+      "files": 133,
+      "any": 0,
+      "unknown": 211,
+      "total": 211,
+      "doubleCast": 0,
+      "unsafeCast": 0,
+      "recordAny": 0,
+      "technicalAny": 0,
+      "technicalUnknown": 18
+    }
+  }
+}

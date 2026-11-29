@@ -3,7 +3,6 @@ import {
   Module,
   Optional,
   type DynamicModule,
-  type InjectionToken,
   type OnApplicationShutdown,
   type OnModuleInit,
   type Provider,
@@ -115,7 +114,7 @@ function buildDiskProviders(
   });
 
   providers.push({
-    provide: StorageDisk as unknown as InjectionToken<StorageDisk>,
+    provide: StorageDisk,
     useFactory: (storage: Storage) => storage.disk(),
     inject: [Storage],
   });

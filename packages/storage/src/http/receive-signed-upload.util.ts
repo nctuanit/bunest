@@ -8,6 +8,7 @@ import type { StorageDisk } from "../disks/storage.disk";
 import type {
   ReceiveSignedUploadOptions,
   StorageBody,
+  StorageHttpRequest,
   StorageWriteResult,
 } from "../interfaces/storage-types";
 import { toChunks } from "../utils/body.util";
@@ -18,7 +19,18 @@ import {
   verify,
 } from "./serve-file.util";
 
-function extractBodySource(req: unknown): StorageBody {
+function isAsyncIterableBytes(
+  value: object,
+): value is AsyncIterable<Uint8Array> {
+  return (
+    Symbol.asyncIterator in value &&
+    typeof (value as { [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array> })[
+      Symbol.asyncIterator
+    ] === "function"
+  );
+}
+
+function extractBodySource(req: StorageHttpRequest): StorageBody {
   if (req instanceof Request) {
     if (req.body) {
       return req.body;
@@ -26,23 +38,18 @@ function extractBodySource(req: unknown): StorageBody {
     return Buffer.alloc(0);
   }
   if (req && typeof req === "object") {
-    const r = req as Record<string, unknown>;
-    if (
-      r.raw &&
-      typeof r.raw === "object" &&
-      Symbol.asyncIterator in (r.raw as object)
-    ) {
-      return r.raw as AsyncIterable<Uint8Array>;
+    if (req.raw && typeof req.raw === "object" && isAsyncIterableBytes(req.raw)) {
+      return req.raw;
     }
-    if (Symbol.asyncIterator in r) {
-      return r as unknown as AsyncIterable<Uint8Array>;
+    if (isAsyncIterableBytes(req)) {
+      return req;
     }
     if (
-      r.body instanceof Uint8Array ||
-      typeof r.body === "string" ||
-      r.body instanceof ReadableStream
+      req.body instanceof Uint8Array ||
+      typeof req.body === "string" ||
+      req.body instanceof ReadableStream
     ) {
-      return r.body as StorageBody;
+      return req.body;
     }
   }
   throw new BadRequestException("Upload request has no readable body stream");

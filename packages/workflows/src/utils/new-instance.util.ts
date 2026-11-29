@@ -127,7 +127,10 @@ function keyOf(
   }
   let key: string | null | undefined;
   try {
-    key = limit.key(input);
+    key = Reflect.apply(limit.key, undefined, [input]) as
+      | string
+      | null
+      | undefined;
   } catch (error) {
     throw new TypeError(
       `The ${named} of workflow "${workflow.name}" threw: ${(error as Error)?.message ?? String(error)}`,

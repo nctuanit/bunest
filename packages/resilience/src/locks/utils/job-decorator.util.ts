@@ -115,11 +115,11 @@ function wrap(
     configurable: true,
   });
 
-  const reflect = Reflect as unknown as {
+  const reflect: typeof Reflect & {
     getOwnMetadataKeys?: (target: object) => unknown[];
     getOwnMetadata?: (key: unknown, target: object) => unknown;
     defineMetadata?: (key: unknown, value: unknown, target: object) => void;
-  };
+  } = Reflect;
   for (const metadataKey of reflect.getOwnMetadataKeys?.(method) ?? []) {
     reflect.defineMetadata?.(
       metadataKey,

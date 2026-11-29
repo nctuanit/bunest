@@ -38,7 +38,8 @@ type BunArchiveCtor = new (
 ) => BunArchiveInstance;
 
 function getBunArchiveCtor(): BunArchiveCtor {
-  const ctor = (Bun as unknown as { Archive?: BunArchiveCtor }).Archive;
+  const bunRuntime: typeof Bun & { readonly Archive?: BunArchiveCtor } = Bun;
+  const ctor = bunRuntime.Archive;
   if (typeof ctor !== "function") {
     throw new StorageError(
       "Bun.Archive is unavailable in the current runtime (requires Bun >= 1.4.5).",

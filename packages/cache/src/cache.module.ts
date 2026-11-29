@@ -35,9 +35,7 @@ function createStoreFromOptions(options: CacheModuleOptions): CacheStore {
 
 @Module({})
 export class CacheModule {
-  static register<
-    StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-  >(
+  static register<StoreConfig extends object = object>(
     options: CacheModuleOptions<StoreConfig> = {} as CacheModuleOptions<StoreConfig>,
   ): DynamicModule {
     const optionsProvider: Provider = {
@@ -86,9 +84,9 @@ export class CacheModule {
     };
   }
 
-  static registerAsync<
-    StoreConfig extends Record<PropertyKey, unknown> = Record<string, unknown>,
-  >(options: CacheModuleAsyncOptions<StoreConfig>): DynamicModule {
+  static registerAsync<StoreConfig extends object = object>(
+    options: CacheModuleAsyncOptions<StoreConfig>,
+  ): DynamicModule {
     const asyncProviders = CacheModule.createAsyncOptionsProviders(options);
     const storeProvider: Provider = {
       provide: CACHE_STORE,
@@ -135,9 +133,9 @@ export class CacheModule {
     };
   }
 
-  private static createAsyncOptionsProviders<
-    StoreConfig extends Record<any, any>,
-  >(options: CacheModuleAsyncOptions<StoreConfig>): Provider[] {
+  private static createAsyncOptionsProviders<StoreConfig extends object>(
+    options: CacheModuleAsyncOptions<StoreConfig>,
+  ): Provider[] {
     if (options.useFactory) {
       return [
         {
