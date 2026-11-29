@@ -139,17 +139,19 @@ describeConformance(
       });
 
       it("lets requests through again once the earlier hits expire", async () => {
-        const ttl = 100;
+        // Use 300ms TTL with 5x20ms loop so macOS CI timer coalescing (~25ms/sleep)
+        // never expires the initial hits prematurely during the rejection loop.
+        const ttl = 300;
         await service.increment("no-block", ttl, 2, 0, "test");
         await service.increment("no-block", ttl, 2, 0, "test");
 
         for (let i = 0; i < 5; i++) {
-          await sleep(15);
+          await sleep(20);
           const result = await service.increment("no-block", ttl, 2, 0, "test");
           expect(result.isBlocked).toBe(true);
         }
 
-        await sleep(ttl);
+        await sleep(ttl + 20);
         const result = await service.increment("no-block", ttl, 2, 0, "test");
         expect(result.isBlocked).toBe(false);
         expect(result.totalHits).toBe(1);
@@ -198,7 +200,7 @@ describeConformance(
           await als.run({ request: "first" }, () =>
             storage.increment("k", 1000, 10, 1000, "test"),
           );
-          await sleep(40);
+          await sleep(60);
         } finally {
           storage.onApplicationShutdown();
         }

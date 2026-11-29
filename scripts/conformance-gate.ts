@@ -162,6 +162,34 @@ interface StaleResult {
   error?: string;
 }
 
+/** Extracts failing testcase names and messages from a bun JUnit XML report. */
+export function parseFailingCases(xml: string): string[] {
+  const failures: string[] = [];
+  const re =
+    /<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) {
+    const body = m[4] ?? "";
+    if (!body.includes("<failure") && !body.includes("<error")) continue;
+    const msgMatch = /<(?:failure|error)[^>]*?(?:\smessage="([^"]*)")?[^>]*>([\s\S]*?)<\/(?:failure|error)>/.exec(
+      body,
+    );
+    const rawDetail = (msgMatch?.[1] || msgMatch?.[2] || "")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&")
+      .trim()
+      .split(/\r?\n/)[0]
+      ?.slice(0, 200);
+    failures.push(
+      rawDetail ? `${m[2]} > ${m[1]}: ${rawDetail}` : `${m[2]} > ${m[1]}`,
+    );
+  }
+  return failures;
+}
+
 function parseCases(xml: string): Map<string, "pass" | "fail" | "skip"> {
   const out = new Map<string, "pass" | "fail" | "skip">();
   const re = /<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g;
@@ -270,7 +298,8 @@ if (import.meta.main) {
   }
 
   const unannotated = await findUnannotatedSkips();
-  const current = parseJunitByBucket(await runSuite());
+  const junitXml = await runSuite();
+  const current = parseJunitByBucket(junitXml);
   const budgetFile = Bun.file(BUDGET_PATH);
   const budget = (await budgetFile.exists()) ? ((await budgetFile.json()) as SkipBudget) : undefined;
 
@@ -302,7 +331,12 @@ if (import.meta.main) {
   }
 
   if (errors.length > 0) {
-    console.error(`\n[conformance] FAILED:\n  - ${errors.join("\n  - ")}`);
+    const failingCases = parseFailingCases(junitXml);
+    const details =
+      failingCases.length > 0
+        ? `\n\n[conformance] Failing test cases:\n  - ${failingCases.join("\n  - ")}`
+        : "";
+    console.error(`\n[conformance] FAILED:\n  - ${errors.join("\n  - ")}${details}`);
     process.exit(1);
   }
   const t = sumStats(current);
