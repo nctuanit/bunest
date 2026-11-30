@@ -1027,4 +1027,117 @@ class Repo {
     expect(getSchema.pathParams).toHaveLength(1);
     expect(getSchema.pathParams[0]!.name).toBe("id");
   });
+
+  it("reloads externally modified files via watcher and refreshAll() without false BUNEST005 diagnostics and filters CodeActions by context.only", async () => {
+    vscodeMockState.configValues = {
+      "diagnostics.enabled": true,
+      "typegen.live": true,
+      "typegen.debounceMs": 15,
+    };
+
+    const dir = createTempWorkspace({
+      "bunest.json": JSON.stringify({ sourceRoot: "src" }),
+      "src/app.module.ts": [
+        'import { Controller, Get, Module } from "@bunest/core";',
+        '@Controller("/api")',
+        "export class EdgeController {",
+        '  @Get("health")',
+        '  health() { return { status: "ok" }; }',
+        "}",
+        "@Module({ controllers: [EdgeController] })",
+        "export class AppModule {}",
+      ].join("\n"),
+    });
+
+    vscodeMockState.workspaceFolders = [
+      { uri: MockUri.file(dir), name: "edge-app", index: 0 },
+    ];
+
+    const index = new BunestWorkspaceIndex();
+    const diagProvider = new BunestDiagnosticsProvider(index);
+    const codeActionProvider = new BunestCodeActionsProvider(index);
+    await index.initialize();
+
+    const appModPath = join(dir, "src/app.module.ts");
+    const ctrlPath = join(dir, "src/edge.controller.ts");
+    const dtsPath = join(dir, ".bunest/types/bunest.d.ts");
+
+    expect(readTextSync(dtsPath)).toContain("interface EdgeController");
+    expect(vscodeMockState.publishedDiagnostics.size).toBe(0);
+
+    // Refactor externally on disk (e.g. git/CLI/agent split controller into its own file)
+    const ctrlSrc = [
+      'import { Controller, Get } from "@bunest/core";',
+      '@Controller("/api")',
+      "export class EdgeController {",
+      '  @Get("health")',
+      '  health() { return { status: "ok" }; }',
+      "}",
+    ].join("\n");
+    writeTextSync(ctrlPath, ctrlSrc);
+    writeTextSync(
+      appModPath,
+      [
+        'import { Module } from "@bunest/core";',
+        'import { EdgeController } from "./edge.controller";',
+        "@Module({ controllers: [EdgeController] })",
+        "export class AppModule {}",
+      ].join("\n"),
+    );
+
+    // Trigger external FS watcher events
+    vscodeMockState.fsWatchCreateEmitter.fire(MockUri.file(ctrlPath));
+    vscodeMockState.fsWatchChangeEmitter.fire(MockUri.file(appModPath));
+    await Bun.sleep(60);
+
+    // Zero duplicate-route BUNEST005 diagnostics and clean bunest.d.ts (no stale EdgeController in app.module)
+    const ctrlDiags = vscodeMockState.publishedDiagnostics.get(ctrlPath) ?? [];
+    expect(ctrlDiags.filter((d) => d.code === "BUNEST005")).toHaveLength(0);
+    const updatedDts = readTextSync(dtsPath);
+    const appModBlock =
+      updatedDts.match(/declare module "\.\.\/\.\.\/src\/app\.module" \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(appModBlock).not.toContain("interface EdgeController");
+    expect(updatedDts).toContain('declare module "../../src/edge.controller"');
+
+    // Verify CodeActions respects context.only (QuickFix must not leak RefactorRewrite actions)
+    const ctrlWithField = [
+      'import { Controller, Get } from "@bunest/core";',
+      '@Controller("/api")',
+      "export class EdgeController {",
+      "  private readonly svc: EdgeService;",
+      '  @Get("health")',
+      '  health() { return { status: "ok" }; }',
+      "}",
+    ].join("\n");
+    writeTextSync(ctrlPath, ctrlWithField);
+    await index.refreshAll();
+    const ctrlDoc = createMockTextDocument(ctrlPath, ctrlWithField);
+    const quickFixOnly = codeActionProvider.provideCodeActions(
+      ctrlDoc as unknown as import("vscode").TextDocument,
+      new MockRange(2, 0, 2, 20) as unknown as import("vscode").Range,
+      {
+        diagnostics: [],
+        only: "quickfix" as unknown as import("vscode").CodeActionKind,
+        triggerKind: 1,
+      },
+    );
+    expect(
+      quickFixOnly.some((a) => String(a.kind) === "refactor.rewrite"),
+    ).toBe(false);
+    const refactorOnly = codeActionProvider.provideCodeActions(
+      ctrlDoc as unknown as import("vscode").TextDocument,
+      new MockRange(2, 0, 2, 20) as unknown as import("vscode").Range,
+      {
+        diagnostics: [],
+        only: "refactor.rewrite" as unknown as import("vscode").CodeActionKind,
+        triggerKind: 1,
+      },
+    );
+    expect(
+      refactorOnly.some((a) => String(a.kind) === "refactor.rewrite"),
+    ).toBe(true);
+
+    diagProvider.dispose();
+    index.dispose();
+  });
 });

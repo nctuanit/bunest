@@ -225,6 +225,9 @@ export const vscodeMockState = {
   didSaveDocEmitter: new MockEventEmitter<MockTextDocument>(),
   didOpenDocEmitter: new MockEventEmitter<MockTextDocument>(),
   didCloseDocEmitter: new MockEventEmitter<MockTextDocument>(),
+  fsWatchChangeEmitter: new MockEventEmitter<MockUri>(),
+  fsWatchCreateEmitter: new MockEventEmitter<MockUri>(),
+  fsWatchDeleteEmitter: new MockEventEmitter<MockUri>(),
 };
 
 mock.module("vscode", () => ({
@@ -311,9 +314,12 @@ mock.module("vscode", () => ({
       get: (key: string) => vscodeMockState.configValues[key],
     }),
     createFileSystemWatcher: () => ({
-      onDidChange: () => ({ dispose: () => {} }),
-      onDidCreate: () => ({ dispose: () => {} }),
-      onDidDelete: () => ({ dispose: () => {} }),
+      onDidChange: (cb: (uri: MockUri) => void) =>
+        vscodeMockState.fsWatchChangeEmitter.event(cb),
+      onDidCreate: (cb: (uri: MockUri) => void) =>
+        vscodeMockState.fsWatchCreateEmitter.event(cb),
+      onDidDelete: (cb: (uri: MockUri) => void) =>
+        vscodeMockState.fsWatchDeleteEmitter.event(cb),
       dispose: () => {},
     }),
     onDidSaveTextDocument: (cb: (doc: MockTextDocument) => void) =>

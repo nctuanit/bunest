@@ -301,8 +301,8 @@ export class BunestStaticAnalyzer {
     return this.scanner.refreshFile(filePath);
   }
 
-  syncAllFiles(): void {
-    this.scanner.syncAllSourceFiles();
+  syncAllFiles(options?: { readonly skipFiles?: ReadonlySet<string> }): void {
+    this.scanner.syncAllSourceFiles(options);
   }
 
   private buildSnapshot(

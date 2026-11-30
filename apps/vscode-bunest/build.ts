@@ -24,13 +24,20 @@ const ALIASES: Record<string, string> = {
   "@bunest/core/client": resolve(repoRoot, "packages/core/src/client/index.ts"),
   "@bunest/core/ws": resolve(repoRoot, "packages/core/src/ws/index.ts"),
   "@bunest/core/i18n": resolve(repoRoot, "packages/core/src/i18n/index.ts"),
+  "@bunest/core/serverless": resolve(
+    repoRoot,
+    "packages/core/src/serverless/index.ts",
+  ),
 };
 
 const aliasPlugin: BunPlugin = {
   name: "bunest-workspace-aliases",
   setup(build) {
     build.onResolve(
-      { filter: /^@bunest\/(cli(\/analyzer)?|core(\/(common|http|config|client|ws|i18n))?)$/ },
+      {
+        filter:
+          /^@bunest\/(cli(\/analyzer)?|core(\/(common|http|config|client|ws|i18n|serverless))?)$/,
+      },
       (args) => {
         const target = ALIASES[args.path];
         return target ? { path: target } : undefined;

@@ -937,4 +937,79 @@ describe("BunestStaticAnalyzer: Declarative Repositories, Class Macros & magic-s
     expect(repo006.some((d) => d.message.includes('":title"') && d.message.includes("missingNamedKey"))).toBe(true);
     expect(repo006.some((d) => d.message.includes("wrongPositionalCount"))).toBe(true);
   });
+
+  it("syncAllFiles() reloads externally modified files to prevent stale BUNEST005 duplicate route diagnostics while honoring skipFiles", () => {
+    const cwd = createTempProject({
+      "src/app.module.ts": [
+        'import { Controller, Get, Module } from "@bunest/core";',
+        '@Controller("/api")',
+        "export class EdgeController {",
+        '  @Get("health")',
+        '  health() { return { ok: true }; }',
+        "}",
+        "@Module({ controllers: [EdgeController] })",
+        "export class AppModule {}",
+      ].join("\n"),
+    });
+
+    const analyzer = new BunestStaticAnalyzer({ cwd, sourceRoot: "src" });
+    const initial = analyzer.analyze();
+    expect(initial.diagnostics.filter((d) => d.code === "BUNEST005")).toHaveLength(0);
+    expect(initial.scan.routes.map((r) => r.key)).toEqual(["GET /api/health"]);
+
+    // Simulate external refactor on disk: split EdgeController out of app.module.ts
+    const appModPath = join(cwd, "src/app.module.ts");
+    const ctrlPath = join(cwd, "src/edge.controller.ts");
+    writeTextSync(
+      ctrlPath,
+      [
+        'import { Controller, Get } from "@bunest/core";',
+        '@Controller("/api")',
+        "export class EdgeController {",
+        '  @Get("health")',
+        '  health() { return { ok: true }; }',
+        "}",
+      ].join("\n"),
+    );
+    writeTextSync(
+      appModPath,
+      [
+        'import { Module } from "@bunest/core";',
+        'import { EdgeController } from "./edge.controller";',
+        "@Module({ controllers: [EdgeController] })",
+        "export class AppModule {}",
+      ].join("\n"),
+    );
+
+    analyzer.syncAllFiles();
+    const afterSync = analyzer.analyze();
+    expect(afterSync.diagnostics.filter((d) => d.code === "BUNEST005")).toHaveLength(0);
+    expect(afterSync.scan.routes.map((r) => r.key)).toEqual(["GET /api/health"]);
+    expect(
+      afterSync.scan.injectableLoggers?.filter(
+        (e) => e.sourceFile === appModPath && e.className === "EdgeController",
+      ),
+    ).toHaveLength(0);
+
+    // Ensure skipFiles preserves an unsaved in-memory buffer during syncAllFiles()
+    analyzer.updateFileContent(
+      ctrlPath,
+      [
+        'import { Controller, Get } from "@bunest/core";',
+        '@Controller("/api")',
+        "export class EdgeController {",
+        '  @Get("health")',
+        '  health() { return { ok: true }; }',
+        '  @Get("unsaved")',
+        '  unsaved() { return { ok: true }; }',
+        "}",
+      ].join("\n"),
+    );
+    analyzer.syncAllFiles({ skipFiles: new Set([ctrlPath]) });
+    const withDirty = analyzer.analyze();
+    expect(withDirty.scan.routes.map((r) => r.key)).toEqual([
+      "GET /api/health",
+      "GET /api/unsaved",
+    ]);
+  });
 });

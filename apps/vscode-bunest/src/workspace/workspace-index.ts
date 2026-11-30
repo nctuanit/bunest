@@ -74,9 +74,31 @@ function isEditableTsFilePath(filePath: string): boolean {
   );
 }
 
+const IGNORED_WATCH_SEGMENTS = new Set([
+  "node_modules",
+  "dist",
+  ".git",
+  ".bunest",
+  "coverage",
+  ".cache",
+  ".turbo",
+]);
+
 function isInsideBunestDir(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, "/");
   return normalized.includes("/.bunest/") || normalized.endsWith("/.bunest");
+}
+
+function isIgnoredWatchPath(filePath: string): boolean {
+  const segments = filePath.replace(/\\/g, "/").split("/");
+  return segments.some((seg) => IGNORED_WATCH_SEGMENTS.has(seg));
+}
+
+function normalizePathForCompare(filePath: string): string {
+  const resolved = resolve(filePath);
+  return /^[A-Z]:[\\/]/.test(resolved)
+    ? `${resolved[0]!.toLowerCase()}${resolved.slice(1)}`
+    : resolved;
 }
 
 export function sourceLocationToVscodeLocation(
@@ -281,7 +303,11 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
 
     if (configWatcher) {
       const onConfigFsChange = (uri: vscode.Uri): void => {
-        const ctx = this.getContextForFile(uri.fsPath);
+        const fp = uri.fsPath;
+        if (!fp || (!isBunestConfigFile(fp) && basename(fp) !== "bunest.json")) {
+          return;
+        }
+        const ctx = this.getContextForFile(fp);
         if (ctx) {
           void this.reloadConfigForFolder(ctx);
         }
@@ -294,6 +320,68 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
       );
     }
 
+    // Watch external filesystem edits (git checkout/rebase, CLI generators, agents, formatters)
+    // so cached ASTs never go stale when files change on disk outside VS Code's Save event.
+    const sourceWatcher =
+      typeof vscode.workspace.createFileSystemWatcher === "function"
+        ? vscode.workspace.createFileSystemWatcher("**/*.{ts,tsx}")
+        : undefined;
+
+    if (sourceWatcher) {
+      const onSourceFsChange = (uri: vscode.Uri): void => {
+        const fp = uri.fsPath;
+        if (
+          !fp ||
+          !isEditableTsFilePath(fp) ||
+          isIgnoredWatchPath(fp) ||
+          isBunestConfigFile(fp)
+        ) {
+          return;
+        }
+        if (this.isOpenDirtyFile(fp)) {
+          return;
+        }
+        const ctx = this.getContextForFile(fp);
+        if (ctx) {
+          this.scheduleRefresh(fp, true);
+        }
+      };
+      this.disposables.push(
+        sourceWatcher,
+        sourceWatcher.onDidChange(onSourceFsChange),
+        sourceWatcher.onDidCreate(onSourceFsChange),
+        sourceWatcher.onDidDelete(onSourceFsChange),
+      );
+    }
+
+    const envWatcher =
+      typeof vscode.workspace.createFileSystemWatcher === "function"
+        ? vscode.workspace.createFileSystemWatcher("**/.env*")
+        : undefined;
+
+    if (envWatcher) {
+      const onEnvFsChange = (uri: vscode.Uri): void => {
+        const fp = uri.fsPath;
+        if (!fp || !isEnvFilePath(fp) || isIgnoredWatchPath(fp)) {
+          return;
+        }
+        if (this.isOpenDirtyFile(fp)) {
+          return;
+        }
+        const ctx = this.getContextForFile(fp);
+        if (ctx) {
+          ctx.analyzer.clearEnvFileOverride(fp);
+          this.scheduleRefresh(fp, true);
+        }
+      };
+      this.disposables.push(
+        envWatcher,
+        envWatcher.onDidChange(onEnvFsChange),
+        envWatcher.onDidCreate(onEnvFsChange),
+        envWatcher.onDidDelete(onEnvFsChange),
+      );
+    }
+
     if (typeof vscode.workspace.onDidOpenTextDocument === "function") {
       this.disposables.push(
         vscode.workspace.onDidOpenTextDocument((doc) => {
@@ -302,8 +390,22 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
           if (!fp || isInsideBunestDir(fp)) return;
           if (isEditableTsFilePath(fp) || isEnvFilePath(fp)) {
             void this.ensureContextForFile(fp).then((ctx) => {
-              if (ctx && !ctx.snapshot) {
+              if (!ctx) return;
+              if (!ctx.snapshot) {
                 void this.refreshFolder(ctx, undefined, false);
+                return;
+              }
+              if (isEditableTsFilePath(fp) && !isBunestConfigFile(fp)) {
+                const existing = ctx.analyzer.getSourceFile(fp);
+                const docText = doc.getText();
+                if (!existing || existing.getFullText() !== docText) {
+                  if (doc.isDirty) {
+                    ctx.analyzer.updateFileContent(fp, docText);
+                    this.scheduleRefresh(fp, false);
+                  } else {
+                    void this.refreshFolder(ctx, undefined, true);
+                  }
+                }
               }
             });
           }
@@ -799,6 +901,44 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
     }
   }
 
+  private isOpenDirtyFile(filePath: string): boolean {
+    const target = normalizePathForCompare(filePath);
+    for (const doc of vscode.workspace.textDocuments ?? []) {
+      if (doc.uri?.scheme && doc.uri.scheme !== "file") continue;
+      if (!doc.isDirty || !doc.uri?.fsPath) continue;
+      if (normalizePathForCompare(doc.uri.fsPath) === target) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private collectDirtyTsPathsForFolder(cwd: string): Set<string> {
+    const dirty = new Set<string>();
+    const normCwd = normalizePathForCompare(cwd);
+    for (const doc of vscode.workspace.textDocuments ?? []) {
+      if (doc.uri?.scheme && doc.uri.scheme !== "file") continue;
+      if (!doc.isDirty || !doc.uri?.fsPath) continue;
+      const fp = doc.uri.fsPath;
+      if (
+        isInsideBunestDir(fp) ||
+        isBunestConfigFile(fp) ||
+        !isEditableTsFilePath(fp)
+      ) {
+        continue;
+      }
+      const normFp = normalizePathForCompare(fp);
+      if (
+        normFp === normCwd ||
+        normFp.startsWith(`${normCwd}/`) ||
+        normFp.startsWith(`${normCwd}\\`)
+      ) {
+        dirty.add(resolve(fp));
+      }
+    }
+    return dirty;
+  }
+
   async refreshFolder(
     ctx: WorkspaceFolderContext,
     changedFile?: string,
@@ -810,7 +950,8 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
     if (changedFile && isEditableTsFilePath(changedFile) && reloadFromDisk) {
       ctx.analyzer.refreshFile(changedFile);
     } else if (!changedFile) {
-      ctx.analyzer.syncAllFiles();
+      const dirtyPaths = this.collectDirtyTsPathsForFolder(ctx.cwd);
+      ctx.analyzer.syncAllFiles({ skipFiles: dirtyPaths });
     }
 
     const snapshot = await ctx.analyzer.analyzeAsync({
@@ -838,13 +979,14 @@ export class BunestWorkspaceIndex implements vscode.Disposable {
   }
 
   getContextForFile(filePath: string): WorkspaceFolderContext | undefined {
-    const abs = resolve(filePath);
+    const abs = normalizePathForCompare(filePath);
     let best: WorkspaceFolderContext | undefined;
     for (const ctx of this.folders.values()) {
+      const normCwd = normalizePathForCompare(ctx.cwd);
       if (
-        abs === ctx.cwd ||
-        abs.startsWith(`${ctx.cwd}/`) ||
-        abs.startsWith(`${ctx.cwd}\\`)
+        abs === normCwd ||
+        abs.startsWith(`${normCwd}/`) ||
+        abs.startsWith(`${normCwd}\\`)
       ) {
         if (!best || ctx.cwd.length > best.cwd.length) {
           best = ctx;

@@ -2200,6 +2200,7 @@ export class BunestSourceFile extends BunestNode {
   refreshFromFileSystemSync(): void {
     if (!existsSyncPath(this.filePath)) return;
     const text = readTextSync(this.filePath);
+    if (text === this.fullText) return;
     this.replaceWithText(text);
   }
 

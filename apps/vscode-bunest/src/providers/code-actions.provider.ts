@@ -29,6 +29,19 @@ function toWorkspaceEdit(
   return wsEdit;
 }
 
+function matchesRequestedCodeActionKind(
+  only: vscode.CodeActionKind | undefined,
+  kind: vscode.CodeActionKind,
+): boolean {
+  if (!only) return true;
+  if (typeof only.contains === "function") {
+    return only.contains(kind);
+  }
+  const onlyVal = typeof only.value === "string" ? only.value : String(only);
+  const kindVal = typeof kind.value === "string" ? kind.value : String(kind);
+  return kindVal === onlyVal || kindVal.startsWith(`${onlyVal}.`);
+}
+
 /**
  * Provides 1-click `magic-string` Quick Fixes for Bunest diagnostics plus
  * Refactor actions (Collapse Logger, Auto-Sync DI Constructor).
@@ -53,9 +66,17 @@ export class BunestCodeActionsProvider implements vscode.CodeActionProvider {
     const actions: vscode.CodeAction[] = [];
     const filePath = document.uri.fsPath;
     const sf = ctx.analyzer.getSourceFile(filePath);
+    const includeQuickFix = matchesRequestedCodeActionKind(
+      context.only,
+      vscode.CodeActionKind.QuickFix,
+    );
+    const includeRefactorRewrite = matchesRequestedCodeActionKind(
+      context.only,
+      vscode.CodeActionKind.RefactorRewrite,
+    );
 
     // 1. Diagnostic-backed Quick Fixes
-    for (const vDiag of context.diagnostics) {
+    for (const vDiag of includeQuickFix ? context.diagnostics : []) {
       if (vDiag.source !== "bunest") continue;
       const code = String(vDiag.code ?? "");
 
@@ -348,7 +369,7 @@ export class BunestCodeActionsProvider implements vscode.CodeActionProvider {
     const cursorLine1 = range.start.line + 1;
 
     // 2. Refactor: Auto-Sync DI Constructor
-    if (sf) {
+    if (includeRefactorRewrite && sf) {
       for (const cls of sf.getClasses()) {
         const startLine = sf.getLineAndColumnAtPos(cls.getStart()).line;
         const endLine = sf.getLineAndColumnAtPos(cls.getEnd()).line;

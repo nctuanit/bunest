@@ -769,21 +769,43 @@ export class BunestTypegenScanner {
   }
 
   /**
-   * Synchronizes the Bunest AST project file list with all `.ts` files under `sourceRoot`.
+   * Synchronizes the Bunest AST project file list with all `.ts` files under `sourceRoot`,
+   * removing deleted files, adding new files, and reloading existing files whose on-disk
+   * contents changed (skipping any paths in `options.skipFiles`, such as unsaved IDE buffers).
    */
-  syncAllSourceFiles(): void {
+  syncAllSourceFiles(options?: {
+    readonly skipFiles?: ReadonlySet<string>;
+  }): void {
     const diskFiles = new Set(walkTsSourceFiles(this.sourceRootDir));
+    const skip = options?.skipFiles;
+    const isSkipped = (fp: string): boolean => {
+      if (!skip || skip.size === 0) return false;
+      if (skip.has(fp)) return true;
+      const resolved = resolve(fp);
+      if (skip.has(resolved)) return true;
+      if (/^[A-Za-z]:[\\/]/.test(resolved)) {
+        const lowerDrive = `${resolved[0]!.toLowerCase()}${resolved.slice(1)}`;
+        const upperDrive = `${resolved[0]!.toUpperCase()}${resolved.slice(1)}`;
+        return skip.has(lowerDrive) || skip.has(upperDrive);
+      }
+      return false;
+    };
 
     for (const existing of this.project.getSourceFiles()) {
       const fp = existing.getFilePath();
       if (fp.startsWith(this.sourceRootDir) && !diskFiles.has(fp)) {
-        this.project.removeSourceFile(existing);
+        if (!isSkipped(fp)) {
+          this.project.removeSourceFile(existing);
+        }
       }
     }
 
     for (const filePath of diskFiles) {
-      if (!this.project.getSourceFile(filePath)) {
+      const existing = this.project.getSourceFile(filePath);
+      if (!existing) {
         this.project.addSourceFileAtPathIfExists(filePath);
+      } else if (!isSkipped(filePath)) {
+        existing.refreshFromFileSystemSync();
       }
     }
   }
