@@ -10,6 +10,7 @@
     "**/dist",
     "apps/vscode-bunest",
     "apps/docs/src/playground/code-editor.ts",
+    "apps/docs/src/playground/monaco-editor.ts",
     "apps/docs/src/playground/playground-ui.ts"
   ]
 }

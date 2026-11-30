@@ -8,6 +8,7 @@ import {
 } from "./navigation";
 import {
   buildPlaygroundAssets,
+  resolveMonacoVsDir,
   type PlaygroundBundleResult,
 } from "./playground-bundler";
 import { renderPlaygroundHtml } from "./playground/playground-page";
@@ -152,6 +153,36 @@ export function createDocsServer(
             "Cache-Control": "no-cache",
           },
         });
+      }
+
+      if (pathname.startsWith("/assets/monaco/vs/")) {
+        const monacoVsRoot = resolve(resolveMonacoVsDir());
+        const rel = pathname.slice("/assets/monaco/vs/".length);
+        const resolvedFile = resolve(join(monacoVsRoot, rel));
+        if (
+          resolvedFile !== monacoVsRoot &&
+          !resolvedFile.startsWith(`${monacoVsRoot}/`) &&
+          !resolvedFile.startsWith(`${monacoVsRoot}\\`)
+        ) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const f = Bun.file(resolvedFile);
+        if (await f.exists()) {
+          const ct = resolvedFile.endsWith(".css")
+            ? "text/css; charset=utf-8"
+            : resolvedFile.endsWith(".js")
+              ? "application/javascript; charset=utf-8"
+              : resolvedFile.endsWith(".ttf")
+                ? "font/ttf"
+                : "application/octet-stream";
+          return new Response(f, {
+            headers: {
+              "Content-Type": ct,
+              "Cache-Control": "public, max-age=86400",
+            },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
       }
 
       // Locale-aware routing (/vi/... for Vietnamese, /... for English)

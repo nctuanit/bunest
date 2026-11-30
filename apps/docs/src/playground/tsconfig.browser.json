@@ -6,7 +6,10 @@
     "noEmit": true
   },
   "include": [
+    "./browser-preview.ts",
+    "./bunest-dts.ts",
     "./code-editor.ts",
+    "./monaco-editor.ts",
     "./playground-ui.ts",
     "./di-graph-renderer.ts",
     "./presets.ts",

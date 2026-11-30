@@ -8,6 +8,7 @@
     "dist",
     "node_modules",
     "src/playground/code-editor.ts",
+    "src/playground/monaco-editor.ts",
     "src/playground/playground-ui.ts"
   ]
 }

@@ -23,7 +23,13 @@ export interface PlaygroundPreset {
   readonly title: LocalizedText;
   readonly subtitle: LocalizedText;
   readonly badge: string;
-  readonly defaultTab?: "pipeline" | "graph" | "routes" | "openapi" | "console";
+  readonly defaultTab?:
+    | "preview"
+    | "pipeline"
+    | "graph"
+    | "routes"
+    | "openapi"
+    | "console";
   readonly files: readonly PlaygroundFile[];
   readonly scenarios: readonly PlaygroundScenario[];
   readonly quickPatches?: readonly PlaygroundQuickPatch[];
@@ -218,6 +224,366 @@ export class AppModule {}
 ];
 
 export const PLAYGROUND_PRESETS: readonly PlaygroundPreset[] = [
+  {
+    id: "live-browser-app",
+    title: {
+      en: "Live Full-Stack Web App (Browser Demo)",
+      vi: "Web App Full-Stack Trực Tiếp (Browser Demo)",
+    },
+    subtitle: {
+      en: "Edit Bunest controllers, DTO validation, or HTML UI live in Monaco and interact with the running app in the embedded browser.",
+      vi: "Sửa trực tiếp controller, DTO validation hoặc giao diện HTML trong Monaco và tương tác ngay với app đang chạy trong khung trình duyệt.",
+    },
+    badge: "LIVE APP",
+    defaultTab: "preview",
+    files: [
+      {
+        path: "app.controller.ts",
+        content: `import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+} from "@bunest/core";
+import { CreateTaskDto } from "./create-task.dto";
+import { TasksService } from "./tasks.service";
+import { renderTaskBoardHtml } from "./ui.template";
+
+@Controller("/", { tag: "task-studio" })
+export class AppController {
+  constructor(private readonly tasks: TasksService) {}
+
+  @Get("/", { summary: "Render interactive Task Studio UI" })
+  home(): Response {
+    // Live-code right here! Change title or accent color and watch the browser update:
+    const html = renderTaskBoardHtml({
+      title: "Bunest Live Task Studio",
+      subtitle: "Real @bunest/core + ValidationPipe running in your browser",
+      accent: "#e0234e",
+    });
+    return new Response(html, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+
+  @Get("/api/tasks", { summary: "List tasks with live stats" })
+  list() {
+    return {
+      tasks: this.tasks.findAll(),
+      stats: this.tasks.stats(),
+    };
+  }
+
+  @Post("/api/tasks", {
+    summary: "Create a validated task",
+    responses: { 201: "Task created", 400: "Validation failed" },
+  })
+  create(@Body() dto: CreateTaskDto) {
+    console.log("[AppController] created task:", dto.title);
+    return this.tasks.create(dto);
+  }
+
+  @Patch("/api/tasks/:id/toggle", {
+    summary: "Toggle task completion",
+    responses: { 404: "Task not found" },
+  })
+  toggle(@Param("id", ParseIntPipe) id: number) {
+    return this.tasks.toggle(id);
+  }
+
+  @Delete("/api/tasks/:id", {
+    summary: "Delete a task",
+    status: HttpStatus.NO_CONTENT,
+    responses: { 204: "Deleted", 404: "Task not found" },
+  })
+  remove(@Param("id", ParseIntPipe) id: number): void {
+    this.tasks.remove(id);
+  }
+}
+`,
+      },
+      {
+        path: "create-task.dto.ts",
+        content: `import { Prop } from "@bunest/validation";
+
+export class CreateTaskDto {
+  @Prop({
+    minLength: 2,
+    maxLength: 60,
+    description: "Task headline (2-60 chars)",
+    example: "Live-code Bunest in Monaco",
+  })
+  title: string;
+
+  @Prop({
+    optional: true,
+    enum: ["low", "normal", "high"],
+    description: "Task priority level",
+    example: "high",
+  })
+  priority?: "low" | "normal" | "high";
+}
+`,
+      },
+      {
+        path: "tasks.service.ts",
+        content: `import { Injectable, NotFoundException } from "@bunest/core";
+import type { CreateTaskDto } from "./create-task.dto";
+
+export interface BoardTask {
+  id: number;
+  title: string;
+  priority: "low" | "normal" | "high";
+  done: boolean;
+}
+
+@Injectable()
+export class TasksService {
+  private seq = 3;
+  private items: BoardTask[] = [
+    { id: 1, title: "Edit app.controller.ts in Monaco for instant reload", priority: "high", done: true },
+    { id: 2, title: "Click 'Test 400 Validation' to inspect ValidationPipe", priority: "high", done: false },
+    { id: 3, title: "Open Pipeline X-Ray tab after clicking any button", priority: "normal", done: false },
+  ];
+
+  findAll(): BoardTask[] {
+    return this.items;
+  }
+
+  stats() {
+    const done = this.items.filter((t) => t.done).length;
+    return { total: this.items.length, done, open: this.items.length - done };
+  }
+
+  create(dto: CreateTaskDto): BoardTask {
+    const task: BoardTask = {
+      id: ++this.seq,
+      title: dto.title.trim(),
+      priority: dto.priority ?? "normal",
+      done: false,
+    };
+    this.items = [task, ...this.items];
+    return task;
+  }
+
+  toggle(id: number): BoardTask {
+    const task = this.items.find((t) => t.id === id);
+    if (!task) throw new NotFoundException("Task #" + id + " not found");
+    task.done = !task.done;
+    return task;
+  }
+
+  remove(id: number): void {
+    const idx = this.items.findIndex((t) => t.id === id);
+    if (idx === -1) throw new NotFoundException("Task #" + id + " not found");
+    this.items.splice(idx, 1);
+  }
+}
+`,
+      },
+      {
+        path: "ui.template.ts",
+        content: `export interface TaskBoardTemplateOptions {
+  title: string;
+  subtitle: string;
+  accent: string;
+}
+
+export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="en"><head><meta charset="utf-8" />',
+    "<style>",
+    ":root { --acc: " + opts.accent + "; --bg: #0c1018; --card: #131a29; --line: #243047; --fg: #edf2f7; --mut: #8b9bb4; }",
+    "* { box-sizing: border-box; }",
+    "body { margin: 0; padding: 20px; background: var(--bg); color: var(--fg); font: 14px/1.5 Inter, system-ui, -apple-system, sans-serif; }",
+    ".wrap { max-width: 640px; margin: 0 auto; }",
+    ".hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }",
+    "h1 { margin: 0; font-size: 20px; letter-spacing: -.02em; }",
+    ".sub { margin: 4px 0 0; color: var(--mut); font-size: 12.5px; }",
+    ".pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--acc) 18%, transparent); color: #ff6b8f; font-size: 11.5px; font-weight: 700; white-space: nowrap; }",
+    ".stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }",
+    ".stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }",
+    ".stat span { display: block; font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }",
+    ".stat strong { font-size: 20px; color: var(--fg); }",
+    ".composer { display: flex; gap: 8px; margin-bottom: 10px; }",
+    "input, select { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; outline: none; }",
+    "input { flex: 1; }",
+    "input:focus, select:focus { border-color: var(--acc); }",
+    "button { border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; transition: opacity .15s, transform .1s; }",
+    "button:active { transform: scale(.98); }",
+    ".btn-primary { background: var(--acc); color: #fff; }",
+    ".btn-ghost { background: transparent; color: var(--mut); border: 1px solid var(--line); padding: 6px 10px; font-size: 12px; }",
+    ".btn-ghost:hover { color: var(--fg); border-color: var(--acc); }",
+    ".actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }",
+    ".actions a { color: #79c0ff; font-size: 12px; text-decoration: none; margin-left: auto; }",
+    ".actions a:hover { text-decoration: underline; }",
+    ".alert { display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(244,63,94,.14); border: 1px solid rgba(244,63,94,.4); color: #fda4af; font-size: 12.5px; }",
+    ".alert.show { display: block; }",
+    ".list { display: flex; flex-direction: column; gap: 8px; }",
+    ".item { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }",
+    ".item.done .title { text-decoration: line-through; color: var(--mut); }",
+    ".chk { width: 18px; height: 18px; accent-color: var(--acc); cursor: pointer; }",
+    ".title { flex: 1; font-size: 13.5px; }",
+    ".prio { font-size: 10.5px; font-weight: 700; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; }",
+    ".prio-high { background: rgba(244,63,94,.18); color: #fb7185; }",
+    ".prio-normal { background: rgba(56,189,248,.16); color: #38bdf8; }",
+    ".prio-low { background: rgba(148,163,184,.16); color: #94a3b8; }",
+    ".del { background: transparent; color: var(--mut); padding: 4px 8px; font-size: 12px; }",
+    ".del:hover { color: #fb7185; }",
+    "</style></head><body>",
+    '<div class="wrap">',
+    '  <div class="hero">',
+    "    <div><h1>" + opts.title + '</h1><p class="sub">' + opts.subtitle + "</p></div>",
+    '    <span class="pill">LIVE BUNEST</span>',
+    "  </div>",
+    '  <div class="stats">',
+    '    <div class="stat"><span>Total</span><strong id="st-total">-</strong></div>',
+    '    <div class="stat"><span>Open</span><strong id="st-open">-</strong></div>',
+    '    <div class="stat"><span>Done</span><strong id="st-done">-</strong></div>',
+    "  </div>",
+    '  <form id="add-form" class="composer">',
+    '    <input id="task-title" name="title" placeholder="Add a new task (min 2 chars)..." autocomplete="off" />',
+    '    <select id="task-prio" name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select>',
+    '    <button type="submit" class="btn-primary">Add</button>',
+    "  </form>",
+    '  <div class="actions">',
+    '    <button type="button" id="btn-bad" class="btn-ghost">Test 400 Validation</button>',
+    '    <button type="button" id="btn-reload" class="btn-ghost">Reload /api/tasks</button>',
+    '    <a href="/api/tasks">Inspect JSON API &rarr;</a>',
+    "  </div>",
+    '  <div id="err-box" class="alert"></div>',
+    '  <div id="task-list" class="list"></div>',
+    "</div>",
+    "<script>",
+    "const listEl = document.getElementById('task-list');",
+    "const errBox = document.getElementById('err-box');",
+    "function showErr(msg) { errBox.textContent = msg; errBox.classList.toggle('show', Boolean(msg)); }",
+    "async function refresh() {",
+    "  const res = await fetch('/api/tasks');",
+    "  const data = await res.json();",
+    "  document.getElementById('st-total').textContent = data.stats.total;",
+    "  document.getElementById('st-open').textContent = data.stats.open;",
+    "  document.getElementById('st-done').textContent = data.stats.done;",
+    "  listEl.innerHTML = data.tasks.map(function(t) {",
+    "    return '<div class=\\"item' + (t.done ? ' done' : '') + '\\">' +",
+    "      '<input class=\\"chk\\" type=\\"checkbox\\" data-toggle=\\"' + t.id + '\\"' + (t.done ? ' checked' : '') + ' />' +",
+    "      '<span class=\\"title\\">' + t.title.replace(/</g, '&lt;') + '</span>' +",
+    "      '<span class=\\"prio prio-' + t.priority + '\\">' + t.priority + '</span>' +",
+    "      '<button type=\\"button\\" class=\\"del\\" data-del=\\"' + t.id + '\\">&times;</button>' +",
+    "      '</div>';",
+    "  }).join('');",
+    "}",
+    "document.getElementById('add-form').addEventListener('submit', async function(e) {",
+    "  e.preventDefault();",
+    "  showErr('');",
+    "  const input = document.getElementById('task-title');",
+    "  const prio = document.getElementById('task-prio').value;",
+    "  const res = await fetch('/api/tasks', {",
+    "    method: 'POST',",
+    "    headers: { 'content-type': 'application/json' },",
+    "    body: JSON.stringify({ title: input.value, priority: prio })",
+    "  });",
+    "  if (!res.ok) {",
+    "    const err = await res.json().catch(function() { return { message: res.statusText }; });",
+    "    showErr('HTTP ' + res.status + ' ValidationPipe: ' + JSON.stringify(err.message || err));",
+    "    return;",
+    "  }",
+    "  input.value = '';",
+    "  await refresh();",
+    "});",
+    "document.getElementById('btn-bad').addEventListener('click', async function() {",
+    "  const res = await fetch('/api/tasks', {",
+    "    method: 'POST',",
+    "    headers: { 'content-type': 'application/json' },",
+    "    body: JSON.stringify({ title: 'A', role: 'admin' })",
+    "  });",
+    "  const err = await res.json();",
+    "  showErr('Blocked by ValidationPipe (HTTP ' + res.status + '): ' + JSON.stringify(err.message || err));",
+    "});",
+    "document.getElementById('btn-reload').addEventListener('click', function() { showErr(''); refresh(); });",
+    "listEl.addEventListener('click', async function(e) {",
+    "  const t = e.target;",
+    "  if (t.dataset && t.dataset.toggle) {",
+    "    await fetch('/api/tasks/' + t.dataset.toggle + '/toggle', { method: 'PATCH' });",
+    "    await refresh();",
+    "  } else if (t.dataset && t.dataset.del) {",
+    "    await fetch('/api/tasks/' + t.dataset.del, { method: 'DELETE' });",
+    "    await refresh();",
+    "  }",
+    "});",
+    "refresh();",
+    "</script></body></html>",
+  ].join("\\n");
+}
+`,
+      },
+      {
+        path: "app.module.ts",
+        content: `import { Module, type BunestApplication } from "@bunest/core";
+import { ValidationPipe } from "@bunest/validation";
+import { AppController } from "./app.controller";
+import { TasksService } from "./tasks.service";
+
+@Module({
+  controllers: [AppController],
+  providers: [TasksService],
+})
+export class AppModule {}
+
+export function configureApp(app: BunestApplication) {
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
+}
+`,
+      },
+    ],
+    scenarios: [
+      {
+        id: "open-app",
+        label: { en: "GET / (Live HTML App)", vi: "GET / (Mở Web App)" },
+        badge: "ok",
+        request: { method: "GET", path: "/" },
+      },
+      {
+        id: "list-api",
+        label: { en: "GET /api/tasks (JSON)", vi: "GET /api/tasks (JSON)" },
+        badge: "ok",
+        request: { method: "GET", path: "/api/tasks" },
+      },
+      {
+        id: "create-task",
+        label: { en: "POST /api/tasks (Valid 201)", vi: "POST /api/tasks (Hợp lệ 201)" },
+        badge: "ok",
+        request: {
+          method: "POST",
+          path: "/api/tasks",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "Ship Monaco + Browser Demo", priority: "high" }, null, 2),
+        },
+      },
+      {
+        id: "invalid-task",
+        label: { en: "POST /api/tasks (Invalid 400)", vi: "POST /api/tasks (Lỗi 400)" },
+        badge: "err",
+        request: {
+          method: "POST",
+          path: "/api/tasks",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "A", role: "admin" }, null, 2),
+        },
+      },
+    ],
+  },
   {
     id: "pipeline-xray",
     title: {

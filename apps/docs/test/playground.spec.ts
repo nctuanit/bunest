@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { join, removePath } from "@bunest/core";
 import { buildStaticSite } from "../src/build";
 import { buildPlaygroundAssets } from "../src/playground-bundler";
+import {
+  buildPreviewErrorSrcDoc,
+  buildPreviewSrcDoc,
+} from "../src/playground/browser-preview";
 import { PlaygroundEngine } from "../src/playground/playground-engine";
 import { renderPlaygroundHtml } from "../src/playground/playground-page";
 import { PLAYGROUND_PRESETS, getPresetById } from "../src/playground/presets";
@@ -60,7 +64,122 @@ describe("Bunest Playground — Zero-Dep TypeScript Transpiler", () => {
   });
 });
 
-describe("Bunest Playground — Real In-Memory Engine across all 5 Presets", () => {
+describe("Bunest Playground — Real In-Memory Engine across all 6 Presets", () => {
+  test("preset 0 (live-browser-app): serves live HTML app on GET / and full validated CRUD API on /api/tasks", async () => {
+    const engine = new PlaygroundEngine();
+    try {
+      const preset = getPresetById("live-browser-app");
+      const boot = await engine.boot(preset.files);
+      expect(boot.ok).toBe(true);
+      if (!boot.ok) return;
+
+      expect(boot.routes.length).toBe(5);
+
+      // 1. GET / serves interactive HTML app
+      const homeRes = await engine.sendRequest({ method: "GET", path: "/" });
+      expect(homeRes.ok).toBe(true);
+      if (!homeRes.ok) return;
+      expect(homeRes.status).toBe(200);
+      expect(homeRes.headers["content-type"]).toContain("text/html");
+      expect(homeRes.bodyText).toContain("Bunest Live Task Studio");
+      expect(homeRes.bodyText).toContain("fetch('/api/tasks')");
+
+      // 2. Preview bridge wraps the HTML with virtual origin + fetch/link/form interceptor
+      const srcdoc = buildPreviewSrcDoc({
+        method: "GET",
+        path: "/",
+        status: homeRes.status,
+        headers: homeRes.headers,
+        bodyText: homeRes.bodyText,
+        routes: boot.routes,
+        theme: "dark",
+        channelToken: "test-chan-123",
+        lang: "en",
+      });
+      expect(srcdoc).toContain('<base href="http://bunest.local/" />');
+      expect(srcdoc).toContain("__bunestPreview");
+      expect(srcdoc).toContain("test-chan-123");
+      expect(srcdoc).toContain("Bunest Live Task Studio");
+
+      // 3. GET /api/tasks returns JSON tasks + stats, and JSON preview renders route links
+      const listRes = await engine.sendRequest({ method: "GET", path: "/api/tasks" });
+      expect(listRes.ok).toBe(true);
+      if (!listRes.ok) return;
+      const listJson = JSON.parse(listRes.bodyText) as {
+        tasks: Array<{ id: number; title: string; done: boolean }>;
+        stats: { total: number; done: number; open: number };
+      };
+      expect(listJson.stats.total).toBe(3);
+
+      const jsonPreview = buildPreviewSrcDoc({
+        method: "GET",
+        path: "/api/tasks",
+        status: 200,
+        headers: { "content-type": "application/json" },
+        bodyText: listRes.bodyText,
+        routes: boot.routes,
+        theme: "light",
+        channelToken: "test-chan-123",
+        lang: "vi",
+      });
+      expect(jsonPreview).toContain("/api/tasks");
+      expect(jsonPreview).toContain("Phản hồi trực tiếp từ Bunest");
+
+      // 4. POST /api/tasks validates DTO -> 201 on valid, 400 on invalid/non-whitelisted
+      const createRes = await engine.sendRequest({
+        method: "POST",
+        path: "/api/tasks",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Test Live Coding", priority: "high" }),
+      });
+      expect(createRes.ok).toBe(true);
+      if (!createRes.ok) return;
+      expect(createRes.status).toBe(201);
+      const created = JSON.parse(createRes.bodyText) as { id: number; done: boolean };
+      expect(created.done).toBe(false);
+
+      const invalidRes = await engine.sendRequest({
+        method: "POST",
+        path: "/api/tasks",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "A", role: "admin" }),
+      });
+      expect(invalidRes.ok).toBe(true);
+      if (invalidRes.ok) expect(invalidRes.status).toBe(400);
+
+      // 5. PATCH toggle + DELETE remove
+      const toggleRes = await engine.sendRequest({
+        method: "PATCH",
+        path: `/api/tasks/${created.id}/toggle`,
+      });
+      expect(toggleRes.ok).toBe(true);
+      if (toggleRes.ok) {
+        expect(toggleRes.status).toBe(200);
+        expect((JSON.parse(toggleRes.bodyText) as { done: boolean }).done).toBe(true);
+      }
+
+      const delRes = await engine.sendRequest({
+        method: "DELETE",
+        path: `/api/tasks/${created.id}`,
+      });
+      expect(delRes.ok).toBe(true);
+      if (delRes.ok) expect(delRes.status).toBe(204);
+
+      const errDoc = buildPreviewErrorSrcDoc({
+        title: "ScopeLeakException",
+        code: "BUNEST_E003",
+        message: "Scope leak detected",
+        fixes: ["Add Scope.REQUEST"],
+        theme: "dark",
+        lang: "en",
+      });
+      expect(errDoc).toContain("BUNEST_E003");
+      expect(errDoc).toContain("Add Scope.REQUEST");
+    } finally {
+      await engine.close();
+    }
+  });
+
   test("preset 1 (pipeline-xray): traces 201 full 11 stages, 403 guard block, 400 validation fail, and __proto__ attack block", async () => {
     const engine = new PlaygroundEngine();
     try {
@@ -317,7 +436,7 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     }
   });
 
-  test("minified browser playground-worker.js executes all 5 presets with Bun/process/Buffer undefined (Chrome Web Worker simulation)", async () => {
+  test("minified browser playground-worker.js executes all 6 presets with Bun/process/Buffer undefined (Chrome Web Worker simulation)", async () => {
     const assets = await buildPlaygroundAssets({ minify: true });
 
     const pending = new Map<number, (msg: unknown) => void>();
@@ -456,24 +575,31 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     await send({ type: "RESET" });
   });
 
-  test("docs dev server and static build serve /playground, /vi/playground, and bundled assets", async () => {
+  test("docs dev server and static build serve /playground, /vi/playground, Monaco editor assets, and bundled scripts", async () => {
     const server = createDocsServer({ port: 0, staticMode: false });
     try {
       const base = server.url.toString().replace(/\/$/, "");
-      const [enPg, viPg, uiJs, workerJs, css] = await Promise.all([
+      const [enPg, viPg, uiJs, workerJs, css, monacoLoader, monacoMain] = await Promise.all([
         fetch(`${base}/playground`),
         fetch(`${base}/vi/playground`),
         fetch(`${base}/assets/playground.js`),
         fetch(`${base}/assets/playground-worker.js`),
         fetch(`${base}/assets/playground.css`),
+        fetch(`${base}/assets/monaco/vs/loader.js`),
+        fetch(`${base}/assets/monaco/vs/editor/editor.main.js`),
       ]);
       expect(enPg.status).toBe(200);
-      expect(await enPg.text()).toContain("bn-playground-root");
+      const enHtml = await enPg.text();
+      expect(enHtml).toContain("bn-playground-root");
+      expect(enHtml).toContain("pg-preview-iframe");
+      expect(enHtml).toContain("pg-live-toggle");
       expect(viPg.status).toBe(200);
       expect(await viPg.text()).toContain('lang="vi"');
       expect(uiJs.status).toBe(200);
       expect(workerJs.status).toBe(200);
       expect(css.status).toBe(200);
+      expect(monacoLoader.status).toBe(200);
+      expect(monacoMain.status).toBe(200);
     } finally {
       server.stop(true);
     }
@@ -487,6 +613,9 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       expect(await Bun.file(join(outDir, "assets", "playground.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground-worker.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground.css")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "loader.js")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "editor", "editor.main.js")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "editor", "editor.main.css")).exists()).toBe(true);
 
       const sitemap = await Bun.file(join(outDir, "sitemap.xml")).text();
       expect(sitemap).toContain("/bunest/playground");

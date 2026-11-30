@@ -1,7 +1,13 @@
 /**
  * Browser client controller for the Bunest Interactive X-Ray Playground.
- * 100% self-hosted — zero external CDN scripts or dependencies.
+ * 100% self-hosted — Monaco TypeScript Editor + Live Browser Demo + X-Ray Inspector.
  */
+import {
+  buildPreviewErrorSrcDoc,
+  buildPreviewSrcDoc,
+  type PreviewBridgeFetchReply,
+  type PreviewBridgeMessage,
+} from "./browser-preview";
 import { BunestCodeEditor, highlightTsCode } from "./code-editor";
 import {
   layoutLiveDevtoolsGraph,
@@ -9,6 +15,10 @@ import {
   renderDiGraphSvg,
   type GraphLayout,
 } from "./di-graph-renderer";
+import {
+  BunestMonacoEditor,
+  type MonacoDiagnosticInput,
+} from "./monaco-editor";
 import {
   PLAYGROUND_PRESETS,
   getPresetById,
@@ -33,7 +43,7 @@ import type {
 import { decodeShareState, encodeShareState } from "./share-codec";
 
 type Lang = "en" | "vi";
-type TabId = "pipeline" | "graph" | "routes" | "openapi" | "console";
+type TabId = "preview" | "pipeline" | "graph" | "routes" | "openapi" | "console";
 
 interface PgCopy {
   readonly runBtn: string;
@@ -289,15 +299,23 @@ function sampleBodyFromSchema(
     return `${BASE_PATH}${p.startsWith("/") ? p : `/${p}`}`;
   };
 
-  // Theme toggle (syncs with docs site theme key)
+  const getCurrentTheme = (): "dark" | "light" =>
+    document.documentElement.getAttribute("data-theme") === "dark"
+      ? "dark"
+      : "light";
+
+  // Theme toggle (syncs docs site theme key, Monaco theme, and Browser Preview theme)
   document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const html = document.documentElement;
-      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      const next: "dark" | "light" =
+        html.getAttribute("data-theme") === "dark" ? "light" : "dark";
       html.setAttribute("data-theme", next);
       try {
         localStorage.setItem("bunest-docs-theme", next);
       } catch {}
+      editorAdapter.setTheme(next);
+      refreshPreviewTheme();
     });
   });
 
@@ -370,7 +388,7 @@ function sampleBodyFromSchema(
   let activePreset: PlaygroundPreset = PLAYGROUND_PRESETS[0]!;
   let files: PlaygroundFile[] = [];
   let activeFilePath = "";
-  let activeTab: TabId = "pipeline";
+  let activeTab: TabId = "preview";
   let lastBoot: PlaygroundBootResult | null = null;
   let lastHttp: PlaygroundRequestResponse | null = null;
   let selectedStageNum: string = "01";
@@ -381,11 +399,32 @@ function sampleBodyFromSchema(
   let replayIndex = -1;
   let bootDebounce: ReturnType<typeof setTimeout> | null = null;
   let isBooting = false;
+  let pendingReboot = false;
+  let pendingRebootAutoRefresh = false;
+  let liveMode = true;
+
+  // Browser Preview State
+  const previewChannelToken =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `pg-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  let browserHistory: string[] = ["/"];
+  let browserHistoryIdx = 0;
+  let browserCurrentPath = "/";
+  let lastPreviewResponse: {
+    method: string;
+    path: string;
+    status: number;
+    headers: Readonly<Record<string, string>>;
+    bodyText: string;
+  } | null = null;
 
   // DOM References
   const presetSelect = document.getElementById("pg-preset-select") as HTMLSelectElement;
   const presetDescEl = document.getElementById("pg-preset-desc")!;
   const statusPill = document.getElementById("pg-status-pill")!;
+  const liveToggleBtn = document.getElementById("pg-live-toggle") as HTMLButtonElement | null;
+  const formatBtn = document.getElementById("pg-format-btn") as HTMLButtonElement | null;
   const runBtn = document.getElementById("pg-run-btn") as HTMLButtonElement;
   const resetBtn = document.getElementById("pg-reset-btn") as HTMLButtonElement;
   const shareBtn = document.getElementById("pg-share-btn") as HTMLButtonElement;
@@ -405,33 +444,121 @@ function sampleBodyFromSchema(
   const headersInput = document.getElementById("pg-http-headers") as HTMLTextAreaElement;
   const bodyInput = document.getElementById("pg-http-body") as HTMLTextAreaElement;
 
+  const browserBackBtn = document.getElementById("pg-browser-back") as HTMLButtonElement | null;
+  const browserFwdBtn = document.getElementById("pg-browser-fwd") as HTMLButtonElement | null;
+  const browserReloadBtn = document.getElementById("pg-browser-reload") as HTMLButtonElement | null;
+  const browserUrlForm = document.getElementById("pg-browser-url-form") as HTMLFormElement | null;
+  const browserUrlInput = document.getElementById("pg-browser-url") as HTMLInputElement | null;
+  const browserXrayPill = document.getElementById("pg-browser-xray-pill") as HTMLButtonElement | null;
+  const previewIframe = document.getElementById("pg-preview-iframe") as HTMLIFrameElement | null;
+
   const tabButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>("[data-pg-tab]"),
   );
   const tabPanels = new Map<TabId, HTMLElement>();
-  for (const id of ["pipeline", "graph", "routes", "openapi", "console"] as TabId[]) {
+  for (const id of ["preview", "pipeline", "graph", "routes", "openapi", "console"] as TabId[]) {
     const el = document.getElementById(`pg-panel-${id}`);
     if (el) tabPanels.set(id, el);
   }
 
-  // Self-hosted Editor instance
-  const editor = new BunestCodeEditor({
+  // Self-hosted Monaco Editor with automatic lightweight fallback if AMD load fails
+  let fallbackEditor: BunestCodeEditor | null = null;
+  let monacoEditor: BunestMonacoEditor | null = null;
+
+  const handleEditorContentChange = (changedPath: string, nextVal: string): void => {
+    files = files.map((f) =>
+      f.path === changedPath ? { ...f, content: nextVal } : f,
+    );
+    if (!liveMode) return;
+    if (bootDebounce) clearTimeout(bootDebounce);
+    bootDebounce = setTimeout(() => {
+      void bootCurrentProject(true, true);
+    }, 380);
+  };
+
+  const handleEditorRunShortcut = (): void => {
+    if (bootDebounce) clearTimeout(bootDebounce);
+    void bootCurrentProject(true, false);
+  };
+
+  const editorAdapter = {
+    syncFiles(nextFiles: readonly PlaygroundFile[], activePath: string): void {
+      if (fallbackEditor) {
+        const cur = nextFiles.find((f) => f.path === activePath) ?? nextFiles[0];
+        if (cur) fallbackEditor.setValue(cur.content);
+        return;
+      }
+      monacoEditor?.syncFiles(nextFiles, activePath);
+    },
+    switchFile(path: string, focus = false): void {
+      if (fallbackEditor) {
+        const cur = files.find((f) => f.path === path);
+        if (cur) fallbackEditor.setValue(cur.content);
+        return;
+      }
+      monacoEditor?.switchFile(path, focus);
+    },
+    setDiagnostics(diags: readonly MonacoDiagnosticInput[]): void {
+      if (fallbackEditor) {
+        const curErr = diags.find((d) => d.file === activeFilePath);
+        fallbackEditor.setErrorLine(curErr ? curErr.line : null);
+        return;
+      }
+      monacoEditor?.setDiagnostics(diags);
+    },
+    revealLine(filePath: string, line: number, col = 1): void {
+      if (fallbackEditor) {
+        if (filePath !== activeFilePath) selectFile(filePath);
+        fallbackEditor.setErrorLine(line);
+        return;
+      }
+      if (filePath !== activeFilePath && files.some((f) => f.path === filePath)) {
+        activeFilePath = filePath;
+        renderFileTabs();
+      }
+      monacoEditor?.revealLine(filePath, line, col);
+    },
+    setTheme(theme: "dark" | "light"): void {
+      monacoEditor?.setTheme(theme);
+    },
+    formatDocument(): void {
+      monacoEditor?.formatDocument();
+    },
+    layout(): void {
+      monacoEditor?.layout();
+    },
+  };
+
+  monacoEditor = new BunestMonacoEditor({
     container: editorHost,
-    onChange: (nextVal) => {
-      files = files.map((f) =>
-        f.path === activeFilePath ? { ...f, content: nextVal } : f,
-      );
-      if (bootDebounce) clearTimeout(bootDebounce);
-      bootDebounce = setTimeout(() => {
-        void bootCurrentProject(false);
-      }, 650);
-    },
-    onRunShortcut: () => {
-      if (bootDebounce) clearTimeout(bootDebounce);
-      void bootCurrentProject(true);
-    },
-    onCursorChange: ({ line, column }) => {
+    basePath: BASE_PATH,
+    theme: getCurrentTheme(),
+    onChange: handleEditorContentChange,
+    onCursorChange: (line, column) => {
       cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
+    },
+    onRunShortcut: handleEditorRunShortcut,
+    onNavigateFile: (filePath, line, col) => {
+      if (!files.some((f) => f.path === filePath)) return;
+      activeFilePath = filePath;
+      renderFileTabs();
+      monacoEditor?.switchFile(filePath, true);
+      if (line) monacoEditor?.revealLine(filePath, line, col ?? 1);
+    },
+    onError: (err) => {
+      console.warn("[Bunest Playground] Monaco fallback activated:", err.message);
+      monacoEditor = null;
+      editorHost.innerHTML = "";
+      fallbackEditor = new BunestCodeEditor({
+        container: editorHost,
+        onChange: (nextVal) => handleEditorContentChange(activeFilePath, nextVal),
+        onRunShortcut: handleEditorRunShortcut,
+        onCursorChange: ({ line, column }) => {
+          cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
+        },
+      });
+      const cur = files.find((f) => f.path === activeFilePath) ?? files[0];
+      if (cur) fallbackEditor.setValue(cur.content);
     },
   });
 
@@ -452,14 +579,326 @@ function sampleBodyFromSchema(
       const rect = splitEl.getBoundingClientRect();
       const pct = Math.min(72, Math.max(28, ((e.clientX - rect.left) / rect.width) * 100));
       splitEl.style.setProperty("--pg-left-col", `${pct.toFixed(1)}%`);
+      editorAdapter.layout();
     });
     const endDrag = () => {
       dragging = false;
       document.body.classList.remove("pg-resizing");
+      editorAdapter.layout();
     };
     dividerEl.addEventListener("pointerup", endDrag);
     dividerEl.addEventListener("pointercancel", endDrag);
   }
+
+  // -------------------------------------------------------------------------
+  // Live Browser Preview Controller (Embedded iframe + Worker Network Bridge)
+  // -------------------------------------------------------------------------
+  function syncBrowserNavButtons(): void {
+    if (browserBackBtn) browserBackBtn.disabled = browserHistoryIdx <= 0;
+    if (browserFwdBtn) {
+      browserFwdBtn.disabled = browserHistoryIdx >= browserHistory.length - 1;
+    }
+    if (browserUrlInput) browserUrlInput.value = browserCurrentPath;
+  }
+
+  function updateBrowserXrayPill(
+    method: string,
+    path: string,
+    status: number,
+    durationMs: number,
+  ): void {
+    if (!browserXrayPill) return;
+    browserXrayPill.hidden = false;
+    browserXrayPill.className = `pg-browser-xray-pill ${statusClass(status)}`;
+    browserXrayPill.textContent = `${method} ${path} → ${status} • ${durationMs}ms • X-Ray →`;
+  }
+
+  function renderPreviewIframeFromResponse(res: {
+    method: string;
+    path: string;
+    status: number;
+    headers: Readonly<Record<string, string>>;
+    bodyText: string;
+  }): void {
+    lastPreviewResponse = res;
+    if (!previewIframe) return;
+    const routes = lastBoot?.ok ? lastBoot.routes : [];
+    previewIframe.srcdoc = buildPreviewSrcDoc({
+      method: res.method,
+      path: res.path,
+      status: res.status,
+      headers: res.headers,
+      bodyText: res.bodyText,
+      routes,
+      theme: getCurrentTheme(),
+      channelToken: previewChannelToken,
+      lang: LANG,
+    });
+  }
+
+  function renderPreviewError(err: Extract<PlaygroundBootResult, { ok: false }>): void {
+    if (!previewIframe) return;
+    previewIframe.srcdoc = buildPreviewErrorSrcDoc({
+      title: err.title ? `${err.name} — ${err.title}` : err.name,
+      code: err.code,
+      message: err.message,
+      fixes: err.fixes,
+      theme: getCurrentTheme(),
+      lang: LANG,
+    });
+  }
+
+  function refreshPreviewTheme(): void {
+    if (lastPreviewResponse) {
+      renderPreviewIframeFromResponse(lastPreviewResponse);
+    } else if (lastBoot && !lastBoot.ok) {
+      renderPreviewError(lastBoot);
+    }
+  }
+
+  function resolveInitialPreviewPath(routes: readonly PlaygroundRouteDiagnostic[]): string {
+    if (routes.some((r) => r.method.toUpperCase() === "GET" && r.fullPath === "/")) {
+      return "/";
+    }
+    const firstGetScenario = activePreset.scenarios.find(
+      (s) => (s.request.method || "GET").toUpperCase() === "GET",
+    );
+    if (firstGetScenario) return firstGetScenario.request.path || "/";
+    const firstGetRoute = routes.find((r) => r.method.toUpperCase() === "GET");
+    if (firstGetRoute) {
+      return firstGetRoute.fullPath
+        .replace(/:([A-Za-z0-9_]+)\?/g, "2026")
+        .replace(/:([A-Za-z0-9_]+)(\([^)]+\))?/g, "1")
+        .replace(/\/\*.*$/, "/sample");
+    }
+    return "/";
+  }
+
+  async function navigateBrowserPreview(
+    rawPath: string,
+    pushHistory = true,
+    method = "GET",
+    headers?: Record<string, string>,
+    body?: string,
+  ): Promise<void> {
+    if (!lastBoot?.ok) return;
+    let currentMethod = method.toUpperCase();
+    let currentPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+    let currentHeaders = headers;
+    let currentBody = body;
+
+    for (let hops = 0; hops < 4; hops++) {
+      const msg = await callWorker({
+        type: "REQUEST",
+        request: {
+          method: currentMethod,
+          path: currentPath,
+          headers: currentHeaders,
+          body: currentBody,
+        },
+      });
+      if (msg.type !== "REQUEST_RESULT") return;
+      lastHttp = msg.result;
+      if (msg.result.logs.length > 0) {
+        consoleEntries = [...consoleEntries, ...msg.result.logs];
+      }
+
+      if (!msg.result.ok) {
+        renderPipelinePanel();
+        renderConsolePanel();
+        updateTabCounters();
+        return;
+      }
+
+      const locHeader = Object.entries(msg.result.headers).find(
+        ([k]) => k.toLowerCase() === "location",
+      )?.[1];
+      if (
+        locHeader &&
+        [301, 302, 303, 307, 308].includes(msg.result.status) &&
+        hops < 3
+      ) {
+        try {
+          const nextUrl = new URL(locHeader, "http://bunest.local/");
+          if (nextUrl.origin === "http://bunest.local") {
+            currentPath = nextUrl.pathname + nextUrl.search;
+            if (msg.result.status === 303 || msg.result.status === 302) {
+              currentMethod = "GET";
+              currentBody = undefined;
+            }
+            continue;
+          }
+        } catch {}
+      }
+
+      browserCurrentPath = currentPath;
+      if (pushHistory && browserHistory[browserHistoryIdx] !== currentPath) {
+        browserHistory = browserHistory.slice(0, browserHistoryIdx + 1);
+        browserHistory.push(currentPath);
+        browserHistoryIdx = browserHistory.length - 1;
+      }
+      syncBrowserNavButtons();
+      updateBrowserXrayPill(
+        currentMethod,
+        currentPath,
+        msg.result.status,
+        msg.result.durationMs,
+      );
+
+      const failed = msg.result.stages.find((s) => s.status === "failed");
+      const shortCirc = msg.result.stages.find((s) => s.status === "short-circuited");
+      selectedStageNum = failed?.num ?? shortCirc?.num ?? "01";
+
+      renderPreviewIframeFromResponse({
+        method: currentMethod,
+        path: currentPath,
+        status: msg.result.status,
+        headers: msg.result.headers,
+        bodyText: msg.result.bodyText,
+      });
+      renderPipelinePanel();
+      renderConsolePanel();
+      updateTabCounters();
+      return;
+    }
+  }
+
+  // Listen to fetch / navigation / console bridge messages from the Browser Preview iframe
+  window.addEventListener("message", async (ev: MessageEvent) => {
+    const raw = ev.data as Partial<PreviewBridgeMessage> | null;
+    if (!raw || raw.__bunestPreview !== previewChannelToken) return;
+    if (previewIframe && ev.source !== previewIframe.contentWindow) return;
+
+    if (raw.kind === "console" && typeof raw.message === "string") {
+      const now = new Date();
+      const ts = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}.${String(now.getMilliseconds()).padStart(3, "0")}`;
+      consoleEntries = [
+        ...consoleEntries,
+        {
+          id: Date.now() + consoleEntries.length,
+          level: raw.level ?? "log",
+          timestamp: ts,
+          source: "browser",
+          message: raw.message.replace(/^\[browser\]\s*/, ""),
+        },
+      ];
+      renderConsolePanel();
+      updateTabCounters();
+      return;
+    }
+
+    if (raw.kind === "navigate" && typeof raw.path === "string") {
+      void navigateBrowserPreview(
+        raw.path,
+        true,
+        raw.method ?? "GET",
+        raw.headers,
+        raw.body,
+      );
+      return;
+    }
+
+    if (raw.kind === "fetch" && typeof raw.reqId === "number") {
+      const targetWin = previewIframe?.contentWindow;
+      try {
+        if (!lastBoot?.ok) {
+          throw new Error("Bunest application is not running");
+        }
+        const msg = await callWorker({
+          type: "REQUEST",
+          request: {
+            method: (raw.method ?? "GET").toUpperCase(),
+            path: raw.path ?? "/",
+            headers: raw.headers,
+            body: raw.body,
+          },
+        });
+        if (msg.type !== "REQUEST_RESULT") return;
+        lastHttp = msg.result;
+        if (msg.result.logs.length > 0) {
+          consoleEntries = [...consoleEntries, ...msg.result.logs];
+        }
+
+        if (msg.result.ok) {
+          const failed = msg.result.stages.find((s) => s.status === "failed");
+          const shortCirc = msg.result.stages.find(
+            (s) => s.status === "short-circuited",
+          );
+          selectedStageNum = failed?.num ?? shortCirc?.num ?? "01";
+          updateBrowserXrayPill(
+            (raw.method ?? "GET").toUpperCase(),
+            raw.path ?? "/",
+            msg.result.status,
+            msg.result.durationMs,
+          );
+          const reply: PreviewBridgeFetchReply = {
+            __bunestPreviewReply: previewChannelToken,
+            reqId: raw.reqId,
+            ok: true,
+            status: msg.result.status,
+            statusText: msg.result.statusText,
+            headers: { ...msg.result.headers },
+            bodyText: msg.result.bodyText,
+          };
+          targetWin?.postMessage(reply, "*");
+        } else {
+          const reply: PreviewBridgeFetchReply = {
+            __bunestPreviewReply: previewChannelToken,
+            reqId: raw.reqId,
+            ok: false,
+            status: 500,
+            statusText: "Internal Server Error",
+            headers: {},
+            bodyText: "",
+            error: msg.result.message,
+          };
+          targetWin?.postMessage(reply, "*");
+        }
+
+        renderPipelinePanel();
+        renderConsolePanel();
+        updateTabCounters();
+      } catch (err) {
+        const reply: PreviewBridgeFetchReply = {
+          __bunestPreviewReply: previewChannelToken,
+          reqId: raw.reqId,
+          ok: false,
+          status: 500,
+          statusText: "Error",
+          headers: {},
+          bodyText: "",
+          error: err instanceof Error ? err.message : String(err),
+        };
+        targetWin?.postMessage(reply, "*");
+      }
+    }
+  });
+
+  browserBackBtn?.addEventListener("click", () => {
+    if (browserHistoryIdx <= 0) return;
+    browserHistoryIdx--;
+    void navigateBrowserPreview(browserHistory[browserHistoryIdx]!, false);
+  });
+
+  browserFwdBtn?.addEventListener("click", () => {
+    if (browserHistoryIdx >= browserHistory.length - 1) return;
+    browserHistoryIdx++;
+    void navigateBrowserPreview(browserHistory[browserHistoryIdx]!, false);
+  });
+
+  browserReloadBtn?.addEventListener("click", () => {
+    void navigateBrowserPreview(browserCurrentPath, false);
+  });
+
+  browserUrlForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const raw = browserUrlInput?.value.trim() || "/";
+    void navigateBrowserPreview(raw, true);
+  });
+
+  browserXrayPill?.addEventListener("click", () => {
+    setActiveTab("pipeline");
+  });
 
   // -------------------------------------------------------------------------
   // Tabs & Navigation Helpers
@@ -473,6 +912,12 @@ function sampleBodyFromSchema(
     });
     for (const [id, panel] of tabPanels.entries()) {
       panel.hidden = id !== tab;
+    }
+    if (tab === "preview" && lastBoot?.ok && !lastPreviewResponse) {
+      const initialPath = resolveInitialPreviewPath(lastBoot.routes);
+      browserHistory = [initialPath];
+      browserHistoryIdx = 0;
+      void navigateBrowserPreview(initialPath, false);
     }
   }
 
@@ -539,10 +984,10 @@ function sampleBodyFromSchema(
         files = files.filter((f) => f.path !== path);
         if (activeFilePath === path) {
           activeFilePath = files[0]!.path;
-          editor.setValue(files[0]!.content);
         }
+        editorAdapter.syncFiles(files, activeFilePath);
         renderFileTabs();
-        void bootCurrentProject(false);
+        void bootCurrentProject(true, false);
       });
     });
 
@@ -563,7 +1008,9 @@ function sampleBodyFromSchema(
           content: `import { Injectable } from "@bunest/core";\n\n@Injectable()\nexport class CustomService {\n  ping() {\n    return { ok: true };\n  }\n}\n`,
         },
       ];
-      selectFile(finalPath);
+      activeFilePath = finalPath;
+      editorAdapter.syncFiles(files, finalPath);
+      renderFileTabs();
     });
   }
 
@@ -571,10 +1018,7 @@ function sampleBodyFromSchema(
     const target = files.find((f) => f.path === path);
     if (!target) return;
     activeFilePath = target.path;
-    editor.setValue(target.content);
-    if (lastBoot && !lastBoot.ok && lastBoot.file === activeFilePath && lastBoot.line) {
-      editor.setErrorLine(lastBoot.line);
-    }
+    editorAdapter.switchFile(target.path, true);
     renderFileTabs();
   }
 
@@ -600,9 +1044,9 @@ function sampleBodyFromSchema(
         if (!patch) return;
         files = patch.files.map((f) => ({ ...f }));
         activeFilePath = files[0]!.path;
-        editor.setValue(files[0]!.content);
+        editorAdapter.syncFiles(files, activeFilePath);
         renderFileTabs();
-        void bootCurrentProject(true);
+        void bootCurrentProject(true, false);
       });
     });
   }
@@ -621,8 +1065,14 @@ function sampleBodyFromSchema(
         const sc = activePreset.scenarios.find((s) => s.id === sid);
         if (!sc) return;
         applyRequestInput(sc.request);
-        setActiveTab("pipeline");
-        void sendCurrentRequest();
+        const method = (sc.request.method || "GET").toUpperCase();
+        if (sc.id === "open-app" || (activeTab === "preview" && method === "GET")) {
+          setActiveTab("preview");
+          void navigateBrowserPreview(sc.request.path || "/", true, method);
+        } else {
+          setActiveTab("pipeline");
+          void sendCurrentRequest();
+        }
       });
     });
   }
@@ -640,15 +1090,22 @@ function sampleBodyFromSchema(
   }
 
   // -------------------------------------------------------------------------
-  // Boot & Request Execution
+  // Boot & Request Execution (with Live Coding Auto-Refresh)
   // -------------------------------------------------------------------------
   function setStatus(kind: "booting" | "ready" | "error", text: string): void {
     statusPill.className = `pg-status-pill is-${kind}`;
     statusPill.innerHTML = `<span class="pg-status-dot"></span><span>${esc(text)}</span>`;
   }
 
-  async function bootCurrentProject(runDefaultScenario: boolean): Promise<void> {
-    if (isBooting) return;
+  async function bootCurrentProject(
+    runLiveRefresh: boolean,
+    fromLiveTyping = false,
+  ): Promise<void> {
+    if (isBooting) {
+      pendingReboot = true;
+      pendingRebootAutoRefresh = pendingRebootAutoRefresh || runLiveRefresh;
+      return;
+    }
     isBooting = true;
     stopReplay();
     runBtn.disabled = true;
@@ -664,10 +1121,10 @@ function sampleBodyFromSchema(
         consoleEntries = [...msg.result.logs];
         errorDrawerEl.hidden = true;
         errorDrawerEl.innerHTML = "";
-        editor.setErrorLine(null);
+        editorAdapter.setDiagnostics([]);
         setStatus(
           "ready",
-          `${T.statusReady} • ${msg.result.bootMs}ms • ${msg.result.routes.length} routes`,
+          `${liveMode ? "Live" : T.statusReady} • ${msg.result.bootMs}ms • ${msg.result.routes.length} routes`,
         );
         compileMetaEl.textContent = `TS ${msg.result.transpileMs}ms • Boot ${msg.result.bootMs}ms`;
         renderDiGraphPanel();
@@ -676,8 +1133,20 @@ function sampleBodyFromSchema(
         renderConsolePanel();
         updateTabCounters();
 
-        if (runDefaultScenario && activePreset.scenarios.length > 0) {
-          await sendCurrentRequest();
+        if (runLiveRefresh) {
+          if (activeTab === "preview") {
+            const targetPath =
+              fromLiveTyping && browserCurrentPath
+                ? browserCurrentPath
+                : resolveInitialPreviewPath(msg.result.routes);
+            if (!fromLiveTyping) {
+              browserHistory = [targetPath];
+              browserHistoryIdx = 0;
+            }
+            await navigateBrowserPreview(targetPath, false);
+          } else if (activePreset.scenarios.length > 0) {
+            await sendCurrentRequest();
+          }
         }
       } else {
         const bootErr = msg.result;
@@ -686,10 +1155,19 @@ function sampleBodyFromSchema(
         setStatus("error", `${T.statusError}: ${codeLabel}${bootErr.name}`);
         compileMetaEl.textContent = bootErr.phase.toUpperCase();
         if (bootErr.file && bootErr.line) {
-          if (bootErr.file !== activeFilePath && files.some((f) => f.path === bootErr.file)) {
-            selectFile(bootErr.file);
-          }
-          editor.setErrorLine(bootErr.line);
+          editorAdapter.setDiagnostics([
+            {
+              file: bootErr.file,
+              line: bootErr.line,
+              column: bootErr.column ?? 1,
+              message: bootErr.code
+                ? `[${bootErr.code}] ${bootErr.message}`
+                : bootErr.message,
+              severity: "error",
+            },
+          ]);
+        } else {
+          editorAdapter.setDiagnostics([]);
         }
         renderErrorDrawer(bootErr);
         renderDiGraphPanel();
@@ -698,7 +1176,13 @@ function sampleBodyFromSchema(
         renderConsolePanel();
         updateTabCounters();
 
-        if (bootErr.phase === "bootstrap" && bootErr.partialGraph) {
+        // Keep existing live preview alive during mid-keystroke syntax errors,
+        // but show explicit error screen on initial/manual boot or fail-fast DI errors.
+        if (!fromLiveTyping || !lastPreviewResponse || bootErr.phase === "bootstrap") {
+          renderPreviewError(bootErr);
+        }
+
+        if (!fromLiveTyping && bootErr.phase === "bootstrap" && bootErr.partialGraph) {
           setActiveTab("graph");
         }
       }
@@ -713,10 +1197,17 @@ function sampleBodyFromSchema(
       };
       setStatus("error", T.statusError);
       renderErrorDrawer(lastBoot);
+      renderPreviewError(lastBoot);
     } finally {
       isBooting = false;
       runBtn.disabled = false;
       runBtn.textContent = T.runBtn;
+      if (pendingReboot) {
+        const autoRef = pendingRebootAutoRefresh;
+        pendingReboot = false;
+        pendingRebootAutoRefresh = false;
+        void bootCurrentProject(autoRef, true);
+      }
     }
   }
 
@@ -748,6 +1239,23 @@ function sampleBodyFromSchema(
         const failed = msg.result.stages.find((s) => s.status === "failed");
         const shortCirc = msg.result.stages.find((s) => s.status === "short-circuited");
         selectedStageNum = failed?.num ?? shortCirc?.num ?? "01";
+        updateBrowserXrayPill(
+          request.method,
+          request.path,
+          msg.result.status,
+          msg.result.durationMs,
+        );
+        if (request.method.toUpperCase() === "GET") {
+          browserCurrentPath = request.path;
+          syncBrowserNavButtons();
+        }
+        renderPreviewIframeFromResponse({
+          method: request.method,
+          path: request.path,
+          status: msg.result.status,
+          headers: msg.result.headers,
+          bodyText: msg.result.bodyText,
+        });
       }
 
       renderPipelinePanel();
@@ -772,7 +1280,7 @@ function sampleBodyFromSchema(
   function renderErrorDrawer(err: Extract<PlaygroundBootResult, { ok: false }>): void {
     const locBadge =
       err.file && err.line
-        ? `<span class="pg-err-loc">${esc(err.file)}:${err.line}${err.column ? `:${err.column}` : ""}</span>`
+        ? `<button type="button" class="pg-err-loc pg-err-loc-btn" data-jump-error>${esc(err.file)}:${err.line}${err.column ? `:${err.column}` : ""}</button>`
         : "";
     const codeBadge = err.code
       ? `<span class="pg-err-code">${esc(err.code)}</span>`
@@ -796,6 +1304,14 @@ function sampleBodyFromSchema(
       <p class="pg-err-msg">${esc(err.message)}</p>
       ${fixesHtml}
     </div>`;
+
+    if (err.file && err.line) {
+      errorDrawerEl
+        .querySelector("[data-jump-error]")
+        ?.addEventListener("click", () => {
+          editorAdapter.revealLine(err.file!, err.line!, err.column ?? 1);
+        });
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1254,19 +1770,25 @@ function sampleBodyFromSchema(
         ? customActive
         : files[0]!.path;
     lastHttp = null;
+    lastPreviewResponse = null;
     selectedGraphNodeId = null;
+    browserHistory = ["/"];
+    browserHistoryIdx = 0;
+    browserCurrentPath = "/";
+    if (browserXrayPill) browserXrayPill.hidden = true;
+    syncBrowserNavButtons();
 
-    editor.setValue(files.find((f) => f.path === activeFilePath)!.content);
+    editorAdapter.syncFiles(files, activeFilePath);
     renderFileTabs();
     renderQuickPatches();
     renderScenarios();
 
     const initialReq = customReq ?? preset.scenarios[0]?.request ?? { method: "GET", path: "/" };
     applyRequestInput(initialReq);
-    setActiveTab(preset.defaultTab ?? "pipeline");
+    setActiveTab(preset.defaultTab ?? "preview");
     renderPipelinePanel();
 
-    void bootCurrentProject(true);
+    void bootCurrentProject(true, false);
   }
 
   // Event wiring
@@ -1279,9 +1801,22 @@ function sampleBodyFromSchema(
     loadPreset(next);
   });
 
+  liveToggleBtn?.addEventListener("click", () => {
+    liveMode = !liveMode;
+    liveToggleBtn.classList.toggle("is-on", liveMode);
+    liveToggleBtn.setAttribute("aria-pressed", liveMode ? "true" : "false");
+    if (liveMode) {
+      void bootCurrentProject(true, false);
+    }
+  });
+
+  formatBtn?.addEventListener("click", () => {
+    editorAdapter.formatDocument();
+  });
+
   runBtn.addEventListener("click", () => {
     if (bootDebounce) clearTimeout(bootDebounce);
-    void bootCurrentProject(false);
+    void bootCurrentProject(true, false);
   });
 
   resetBtn.addEventListener("click", () => {

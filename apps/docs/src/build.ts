@@ -7,7 +7,7 @@ import {
 import { DOCS_ROOT, loadAllDocs } from "./content-loader";
 import { SUPPORTED_LANGS } from "./i18n";
 import { getConfiguredBasePath, normalizeBasePath } from "./navigation";
-import { buildPlaygroundAssets } from "./playground-bundler";
+import { buildPlaygroundAssets, copyMonacoAssets } from "./playground-bundler";
 import { renderPlaygroundHtml } from "./playground/playground-page";
 import {
   DOCS_SITE_ORIGIN,
@@ -59,12 +59,13 @@ export async function buildStaticSite(
     );
   }
 
-  // Bundle self-hosted Interactive X-Ray Playground UI, Web Worker, and CSS
+  // Bundle self-hosted Interactive X-Ray Playground UI, Web Worker, CSS & Monaco Editor
   const pgAssets = await buildPlaygroundAssets({ minify: true });
   await Promise.all([
     Bun.write(join(outDir, "assets", "playground.js"), pgAssets.uiJs),
     Bun.write(join(outDir, "assets", "playground-worker.js"), pgAssets.workerJs),
     Bun.write(join(outDir, "assets", "playground.css"), pgAssets.css),
+    copyMonacoAssets(join(outDir, "assets", "monaco", "vs")),
   ]);
 
   let totalPages = 0;

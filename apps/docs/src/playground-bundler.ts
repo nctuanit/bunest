@@ -1,5 +1,12 @@
 import type { BunPlugin } from "bun";
-import { dirname, join } from "@bunest/core";
+import {
+  dirname,
+  ensureDir,
+  existsSyncPath,
+  join,
+  readDirSyncNames,
+  statSyncPath,
+} from "@bunest/core";
 
 const SRC_DIR = import.meta.dirname;
 const DOCS_ROOT = dirname(SRC_DIR);
@@ -156,4 +163,58 @@ export async function buildPlaygroundAssets(
   ]);
 
   return { uiJs, workerJs, css };
+}
+
+/**
+ * Resolves the pre-minified self-hosted `monaco-editor/min/vs` asset directory
+ * across isolated or hoisted Bun workspace installations.
+ */
+export function resolveMonacoVsDir(): string {
+  const candidates = [
+    join(DOCS_ROOT, "node_modules/monaco-editor/min/vs"),
+    join(REPO_ROOT, "node_modules/monaco-editor/min/vs"),
+  ];
+  for (const dir of candidates) {
+    if (existsSyncPath(join(dir, "loader.js"))) {
+      return dir;
+    }
+  }
+  const pkgJsonPath = Bun.resolveSync("monaco-editor/package.json", DOCS_ROOT);
+  const resolved = join(dirname(pkgJsonPath), "min", "vs");
+  if (!existsSyncPath(join(resolved, "loader.js"))) {
+    throw new Error(`Could not locate monaco-editor/min/vs at ${resolved}`);
+  }
+  return resolved;
+}
+
+/**
+ * Recursively copies self-hosted Monaco Editor `min/vs` assets (loader, editor,
+ * CSS + inlined codicons, and TypeScript/HTML/CSS/JSON web workers) into the
+ * static docs output directory so Playground runs 100% CDN-free.
+ */
+export async function copyMonacoAssets(
+  targetVsDir: string,
+): Promise<{ fileCount: number; totalBytes: number }> {
+  const sourceVsDir = resolveMonacoVsDir();
+  const tasks: Array<Promise<number>> = [];
+
+  const walkAndQueue = async (srcDir: string, destDir: string): Promise<void> => {
+    await ensureDir(destDir, { recursive: true });
+    for (const entry of readDirSyncNames(srcDir)) {
+      const srcPath = join(srcDir, entry);
+      const destPath = join(destDir, entry);
+      const stat = statSyncPath(srcPath);
+      if (stat.isDirectory()) {
+        await walkAndQueue(srcPath, destPath);
+      } else {
+        tasks.push(Bun.write(destPath, Bun.file(srcPath)));
+      }
+    }
+  };
+
+  await walkAndQueue(sourceVsDir, targetVsDir);
+  const sizes = await Promise.all(tasks);
+  let totalBytes = 0;
+  for (const s of sizes) totalBytes += s;
+  return { fileCount: sizes.length, totalBytes };
 }

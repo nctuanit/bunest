@@ -22,6 +22,7 @@
     "@bunest/messaging": "workspace:*",
     "@bunest/observability": "workspace:*",
     "@bunest/swagger": "workspace:*",
-    "@bunest/validation": "workspace:*"
+    "@bunest/validation": "workspace:*",
+    "monaco-editor": "^0.58.0"
   }
 }

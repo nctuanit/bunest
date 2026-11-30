@@ -176,7 +176,7 @@ export interface PlaygroundConsoleEntry {
   readonly id: number;
   readonly level: "log" | "info" | "warn" | "error" | "debug";
   readonly timestamp: string;
-  readonly source: "bunest" | "user" | "system";
+  readonly source: "bunest" | "user" | "system" | "browser";
   readonly message: string;
 }
 

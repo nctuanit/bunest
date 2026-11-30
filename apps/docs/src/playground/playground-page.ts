@@ -30,11 +30,14 @@ export function renderPlaygroundHtml(
 
   const backDocs = isVi ? "← Quay về Tài liệu" : "← Back to Docs";
   const presetLabel = isVi ? "Ví dụ tương tác" : "Interactive Tour";
-  const runLabel = isVi ? "Chạy / Khởi động lại" : "Run / Reboot";
+  const liveLabel = isVi ? "Live" : "Live";
+  const formatLabel = isVi ? "Định dạng" : "Format";
+  const runLabel = isVi ? "Chạy lại" : "Run";
   const resetLabel = isVi ? "Khôi phục" : "Reset";
   const shareLabel = isVi ? "Chia sẻ URL" : "Share URL";
   const sendLabel = isVi ? "Gửi" : "Send";
   const headersBodyBtn = isVi ? "Headers / Body" : "Headers / Body";
+  const tabPreview = "Browser Demo";
   const tabPipeline = isVi ? "X-Ray Pipeline" : "Pipeline X-Ray";
   const tabGraph = isVi ? "Đồ thị DI" : "DI Graph";
   const tabRoutes = "Routes";
@@ -106,30 +109,32 @@ export function renderPlaygroundHtml(
       </div>
       <div class="pg-toolbar-right">
         <span id="pg-status-pill" class="pg-status-pill is-booting"><span class="pg-status-dot"></span><span>${isVi ? "Đang khởi tạo…" : "Booting…"}</span></span>
-        <button type="button" id="pg-run-btn" class="pg-btn pg-btn-primary" title="Ctrl+Enter">${escapeHtml(runLabel)}</button>
+        <button type="button" id="pg-live-toggle" class="pg-btn pg-live-toggle is-on" aria-pressed="true" title="${isVi ? "Tự động biên dịch & làm mới Browser Demo khi đang gõ" : "Auto-compile & hot-reload Browser Demo while typing"}"><span class="pg-live-dot"></span><span>${escapeHtml(liveLabel)}</span></button>
+        <button type="button" id="pg-format-btn" class="pg-btn" title="${isVi ? "Định dạng code trong Monaco" : "Format document in Monaco"}">${escapeHtml(formatLabel)}</button>
+        <button type="button" id="pg-run-btn" class="pg-btn pg-btn-primary" title="Ctrl+S / Ctrl+Enter">${escapeHtml(runLabel)}</button>
         <button type="button" id="pg-reset-btn" class="pg-btn">${escapeHtml(resetLabel)}</button>
         <button type="button" id="pg-share-btn" class="pg-btn">${escapeHtml(shareLabel)}</button>
       </div>
     </div>
 
     <div class="pg-workspace" id="pg-split">
-      <!-- Left Pane: Multi-File Self-Hosted TypeScript Editor -->
-      <section class="pg-pane-left" aria-label="TypeScript Code Editor">
+      <!-- Left Pane: Multi-File Self-Hosted Monaco TypeScript Editor -->
+      <section class="pg-pane-left" aria-label="Monaco TypeScript Code Editor">
         <div id="pg-quick-patches" class="pg-quick-patches" hidden></div>
         <div id="pg-file-tabs" class="pg-file-tabs" role="tablist"></div>
         <div id="pg-editor-host" class="pg-editor-host"></div>
         <div id="pg-error-drawer" class="pg-error-drawer" hidden></div>
         <div class="pg-editor-footer">
           <span id="pg-cursor-pos">Ln 1, Col 1</span>
-          <span>TypeScript &bull; Legacy Decorators &bull; Ctrl+Enter ${isVi ? "để chạy" : "to run"} &bull; @ ${isVi ? "gợi ý" : "autocomplete"}</span>
+          <span>Monaco TypeScript &bull; @bunest/* IntelliSense &bull; Ctrl+S / Ctrl+Enter</span>
           <span id="pg-compile-meta"></span>
         </div>
       </section>
 
       <div class="pg-divider" id="pg-divider" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
 
-      <!-- Right Pane: HTTP Request Runner + 5 X-Ray Inspector Tabs -->
-      <section class="pg-pane-right" aria-label="HTTP Runner and Bunest X-Ray Inspector">
+      <!-- Right Pane: HTTP Request Runner + Live Browser Demo & 5 X-Ray Inspector Tabs -->
+      <section class="pg-pane-right" aria-label="Live Browser Preview and Bunest X-Ray Inspector">
         <div class="pg-runner-box">
           <div id="pg-scenarios" class="pg-scenarios"></div>
           <div class="pg-http-bar">
@@ -141,7 +146,7 @@ export function renderPlaygroundHtml(
               <option value="DELETE">DELETE</option>
               <option value="OPTIONS">OPTIONS</option>
             </select>
-            <input type="text" id="pg-http-path" class="pg-path-input" value="/tasks" spellcheck="false" aria-label="Request path" />
+            <input type="text" id="pg-http-path" class="pg-path-input" value="/" spellcheck="false" aria-label="Request path" />
             <button type="button" id="pg-toggle-extras" class="pg-btn pg-btn-sm" aria-expanded="false">${escapeHtml(headersBodyBtn)}</button>
             <button type="button" id="pg-http-send" class="pg-btn pg-btn-primary">${escapeHtml(sendLabel)}</button>
           </div>
@@ -158,7 +163,8 @@ export function renderPlaygroundHtml(
         </div>
 
         <div class="pg-tabs-bar" role="tablist">
-          <button type="button" class="pg-tab-btn is-active" data-pg-tab="pipeline" role="tab" aria-selected="true">${escapeHtml(tabPipeline)}</button>
+          <button type="button" class="pg-tab-btn is-active" data-pg-tab="preview" role="tab" aria-selected="true">${escapeHtml(tabPreview)}</button>
+          <button type="button" class="pg-tab-btn" data-pg-tab="pipeline" role="tab" aria-selected="false">${escapeHtml(tabPipeline)}</button>
           <button type="button" class="pg-tab-btn" data-pg-tab="graph" role="tab" aria-selected="false">${escapeHtml(tabGraph)}</button>
           <button type="button" class="pg-tab-btn" data-pg-tab="routes" role="tab" aria-selected="false">${escapeHtml(tabRoutes)} <span class="pg-tab-count" data-pg-tab-count="routes">0</span></button>
           <button type="button" class="pg-tab-btn" data-pg-tab="openapi" role="tab" aria-selected="false">${escapeHtml(tabOpenApi)} <span class="pg-tab-count" data-pg-tab-count="openapi">0</span></button>
@@ -166,7 +172,22 @@ export function renderPlaygroundHtml(
         </div>
 
         <div class="pg-tab-panels">
-          <div id="pg-panel-pipeline" class="pg-panel" role="tabpanel"></div>
+          <div id="pg-panel-preview" class="pg-panel pg-panel-preview" role="tabpanel">
+            <div class="pg-browser-chrome">
+              <div class="pg-browser-nav">
+                <button type="button" id="pg-browser-back" class="pg-browser-nav-btn" disabled title="${isVi ? "Quay lại" : "Back"}" aria-label="Back">&larr;</button>
+                <button type="button" id="pg-browser-fwd" class="pg-browser-nav-btn" disabled title="${isVi ? "Tiến tới" : "Forward"}" aria-label="Forward">&rarr;</button>
+                <button type="button" id="pg-browser-reload" class="pg-browser-nav-btn" title="${isVi ? "Tải lại trang preview" : "Reload live preview"}" aria-label="Reload">&#8635;</button>
+              </div>
+              <form id="pg-browser-url-form" class="pg-browser-url-bar">
+                <span class="pg-browser-origin">http://bunest.local</span>
+                <input type="text" id="pg-browser-url" class="pg-browser-url-input" value="/" spellcheck="false" aria-label="Browser preview URL path" />
+              </form>
+              <button type="button" id="pg-browser-xray-pill" class="pg-browser-xray-pill" hidden title="${isVi ? "Mở Pipeline X-Ray cho request vừa chạy" : "Inspect last request in 11-Stage Pipeline X-Ray"}"></button>
+            </div>
+            <iframe id="pg-preview-iframe" class="pg-preview-iframe" sandbox="allow-scripts allow-forms" title="Bunest Live Browser Demo"></iframe>
+          </div>
+          <div id="pg-panel-pipeline" class="pg-panel" role="tabpanel" hidden></div>
           <div id="pg-panel-graph" class="pg-panel" role="tabpanel" hidden></div>
           <div id="pg-panel-routes" class="pg-panel" role="tabpanel" hidden></div>
           <div id="pg-panel-openapi" class="pg-panel" role="tabpanel" hidden></div>
