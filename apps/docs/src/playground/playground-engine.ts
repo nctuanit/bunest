@@ -1,31 +1,19 @@
 /**
- * Core Bunest Interactive Playground runtime engine.
+ * Core Bunest Interactive Playground runtime engine (Cloudflare Workers isolate architecture).
  *
- * Runs completely in-memory (both inside a browser Web Worker and directly in
- * `bun test`) against 14 real `@bunest/*` packages, full Microsoft TypeScript 5.9
- * emit (including JSX/TSX -> HTML), and multi-extension assets (.html/.css/.json/.env/.sql).
+ * Runs completely in-memory (inside a browser Web Worker or directly in `bun test`)
+ * with a thin-core base isolate (~50% smaller cold download), shared-core on-demand
+ * lazy `@bunest/*` package chunks, content-hash incremental compilation caching,
+ * lazy OpenAPI generation, and Cloudflare-Workers-style Edge KV / Cache / `waitUntil`.
  */
-import * as BunestAi from "@bunest/ai";
-import * as BunestCache from "@bunest/cache";
 import * as BunestCore from "@bunest/core";
 import * as BunestCoreCommon from "@bunest/core/common";
 import * as BunestCoreHttp from "@bunest/core/http";
 import * as BunestCoreServerless from "@bunest/core/serverless";
-import * as BunestGraphql from "@bunest/graphql";
-import * as BunestMail from "@bunest/mail";
-import * as BunestMessaging from "@bunest/messaging";
-import * as BunestMessagingCqrs from "@bunest/messaging/cqrs";
-import * as BunestMessagingEvents from "@bunest/messaging/events";
-import * as BunestObservability from "@bunest/observability";
 import * as BunestDevtools from "@bunest/observability/devtools";
-import * as BunestResilience from "@bunest/resilience";
-import * as BunestSecurity from "@bunest/security";
-import * as BunestStorage from "@bunest/storage";
 import * as BunestSwagger from "@bunest/swagger";
-import * as BunestTesting from "@bunest/testing";
 import * as BunestValidation from "@bunest/validation";
 import * as BunestValidationSchema from "@bunest/validation/schema";
-import * as BunestWorkflows from "@bunest/workflows";
 import {
   parseTypeScript,
   type RawCallExpression,
@@ -47,9 +35,11 @@ import {
 } from "./jsx-runtime";
 import type {
   PlaygroundBootResult,
+  PlaygroundBootSuccess,
   PlaygroundConsoleEntry,
   PlaygroundFile,
   PlaygroundHttpRequestInput,
+  PlaygroundOpenApiDocument,
   PlaygroundPartialGraph,
   PlaygroundPartialGraphEdge,
   PlaygroundPartialGraphNode,
@@ -72,6 +62,188 @@ const {
 
 const { DevtoolsService } = BunestDevtools;
 const { DocumentBuilder, SwaggerModule } = BunestSwagger;
+
+// Register live core singletons so on-demand lazy `@bunest/*` chunks share the
+// exact same MetadataRegistry, DI symbols, and HTTP exception classes.
+const SHARED_CORE_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
+  "@bunest/core": BunestCore,
+  "@bunest/core/common": BunestCoreCommon,
+  "@bunest/core/http": BunestCoreHttp,
+  "@bunest/core/serverless": BunestCoreServerless,
+  "@bunest/validation": BunestValidation,
+  "@bunest/validation/schema": BunestValidationSchema,
+  "@bunest/swagger": BunestSwagger,
+  "@bunest/observability/devtools": BunestDevtools,
+};
+
+const globalRegistryHost = globalThis as unknown as {
+  __bunestSharedModules?: Readonly<Record<string, Record<string, unknown>>>;
+  __bunestLazyPackages?: Record<string, Record<string, unknown>>;
+  EDGE_KV?: EdgeKvNamespace;
+  EDGE_CACHE?: EdgeCacheLike;
+  waitUntil?: (promise: Promise<unknown>) => void;
+};
+globalRegistryHost.__bunestSharedModules = SHARED_CORE_MODULES;
+
+const LAZY_SPECIFIER_TO_CHUNK: Readonly<Record<string, string>> = {
+  "@bunest/security": "security",
+  "@bunest/graphql": "graphql",
+  "@bunest/resilience": "resilience",
+  "@bunest/cache": "cache",
+  "@bunest/messaging": "messaging",
+  "@bunest/messaging/events": "messaging",
+  "@bunest/messaging/cqrs": "messaging",
+  "@bunest/mail": "mail",
+  "@bunest/storage": "storage",
+  "@bunest/workflows": "workflows",
+  "@bunest/ai": "ai",
+  "@bunest/testing": "testing",
+  "@bunest/observability": "observability",
+};
+
+const BUNEST_IMPORT_SCAN_RE = /["'](@bunest\/[a-z0-9-]+(?:\/[a-z0-9-]+)?)["']/g;
+const MAX_COMPILED_CACHE_ENTRIES = 64;
+
+/** Fast 32-bit FNV-1a content hash for incremental compilation & snapshot deduplication. */
+function fnv1aHash(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function lruSet<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+export interface EdgeKvNamespace {
+  get(key: string): Promise<string | null>;
+  getJson<T = unknown>(key: string): Promise<T | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string }): Promise<{ keys: Array<{ name: string; expiration?: number }> }>;
+  clear(): void;
+}
+
+export interface EdgeCacheLike {
+  match(request: Request | string): Promise<Response | undefined>;
+  put(request: Request | string, response: Response): Promise<void>;
+  delete(request: Request | string): Promise<boolean>;
+  clear(): void;
+}
+
+function createEdgeKvStore(): EdgeKvNamespace {
+  const store = new Map<string, { value: string; expiresAt?: number }>();
+  const isExpired = (entry: { expiresAt?: number }): boolean =>
+    entry.expiresAt !== undefined && Date.now() >= entry.expiresAt;
+
+  return {
+    async get(key: string): Promise<string | null> {
+      const entry = store.get(key);
+      if (!entry) return null;
+      if (isExpired(entry)) {
+        store.delete(key);
+        return null;
+      }
+      return entry.value;
+    },
+    async getJson<T = unknown>(key: string): Promise<T | null> {
+      const raw = await this.get(key);
+      if (raw === null) return null;
+      return JSON.parse(raw) as T;
+    },
+    async put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void> {
+      const expiresAt =
+        options?.expirationTtl && options.expirationTtl > 0
+          ? Date.now() + options.expirationTtl * 1000
+          : undefined;
+      store.set(key, { value, expiresAt });
+    },
+    async delete(key: string): Promise<void> {
+      store.delete(key);
+    },
+    async list(options?: { prefix?: string }): Promise<{ keys: Array<{ name: string; expiration?: number }> }> {
+      const prefix = options?.prefix ?? "";
+      const keys: Array<{ name: string; expiration?: number }> = [];
+      for (const [name, entry] of store.entries()) {
+        if (isExpired(entry)) {
+          store.delete(name);
+          continue;
+        }
+        if (!prefix || name.startsWith(prefix)) {
+          keys.push({
+            name,
+            ...(entry.expiresAt !== undefined
+              ? { expiration: Math.floor(entry.expiresAt / 1000) }
+              : {}),
+          });
+        }
+      }
+      return { keys };
+    },
+    clear(): void {
+      store.clear();
+    },
+  };
+}
+
+function createEdgeCacheStore(): EdgeCacheLike {
+  const entries = new Map<
+    string,
+    { status: number; statusText: string; headers: Array<[string, string]>; body: ArrayBuffer }
+  >();
+  const keyFor = (req: Request | string): string =>
+    typeof req === "string" ? req : `${req.method.toUpperCase()}:${req.url}`;
+
+  return {
+    async match(request: Request | string): Promise<Response | undefined> {
+      const hit = entries.get(keyFor(request));
+      if (!hit) return undefined;
+      return new Response(hit.body.slice(0), {
+        status: hit.status,
+        statusText: hit.statusText,
+        headers: hit.headers,
+      });
+    },
+    async put(request: Request | string, response: Response): Promise<void> {
+      const cloned = response.clone();
+      const body = await cloned.arrayBuffer();
+      const headers: Array<[string, string]> = [];
+      cloned.headers.forEach((v, k) => headers.push([k, v]));
+      entries.set(keyFor(request), {
+        status: cloned.status,
+        statusText: cloned.statusText,
+        headers,
+        body,
+      });
+    },
+    async delete(request: Request | string): Promise<boolean> {
+      return entries.delete(keyFor(request));
+    },
+    clear(): void {
+      entries.clear();
+    },
+  };
+}
+
+export interface PlaygroundBootOptions {
+  /** Skip eager SwaggerModule.createDocument() during mid-keystroke live typing. */
+  readonly deferOpenApi?: boolean;
+  /** Force a full re-boot even if the workspace content hash matches the live isolate. */
+  readonly force?: boolean;
+}
+
+export interface PlaygroundEngineOptions {
+  /** Custom chunk loader (e.g. Worker `importScripts("./pg-pkgs/<id>.js")`). */
+  readonly loadLazyChunk?: (chunkId: string) => void | Promise<void>;
+}
 
 const CANONICAL_PIPELINE_ORDER: readonly {
   readonly num: BunestCore.PipelineStageNumber;
@@ -431,12 +603,71 @@ function normalizePipelineTimeline(
   return normalized;
 }
 
+type CompiledCjsModuleFn = (
+  exports: Record<string, unknown>,
+  require: (spec: string) => Record<string, unknown>,
+  module: { exports: Record<string, unknown> },
+  console: Record<"log" | "info" | "warn" | "error" | "debug", (...args: unknown[]) => void>,
+  __jsx: typeof createJsxElement,
+  __Fragment: typeof JsxFragment,
+  h: typeof createJsxElement,
+  EDGE_KV: EdgeKvNamespace,
+  EDGE_CACHE: EdgeCacheLike,
+  caches: { readonly default: EdgeCacheLike },
+  waitUntil: (promise: Promise<unknown>) => void,
+) => void;
+
+type CompiledEsmModuleFn = (
+  __require: (spec: string) => Record<string, unknown>,
+  __export: (name: string, val: unknown) => void,
+  __exportStar: (mod: Record<string, unknown>) => void,
+  console: Record<"log" | "info" | "warn" | "error" | "debug", (...args: unknown[]) => void>,
+  __jsx: typeof createJsxElement,
+  __Fragment: typeof JsxFragment,
+  h: typeof createJsxElement,
+  EDGE_KV: EdgeKvNamespace,
+  EDGE_CACHE: EdgeCacheLike,
+  caches: { readonly default: EdgeCacheLike },
+  waitUntil: (promise: Promise<unknown>) => void,
+) => void;
+
 export class PlaygroundEngine {
   private currentApp: BunestCore.BunestApplication | null = null;
   private activeTraceEvents: BunestCore.PipelineStageEvent[] = [];
   private activeLogSink: PlaygroundConsoleEntry[] = [];
   private logSeq = 0;
   private injectedEnvKeys: string[] = [];
+
+  // Cloudflare-Workers-style isolate caches, telemetry & edge primitives
+  private readonly loadLazyChunk?: (chunkId: string) => void | Promise<void>;
+  private readonly loadedLazyChunks = new Set<string>();
+  private readonly lazyPackages = new Map<string, Record<string, unknown>>();
+  private readonly transpileCache = new Map<string, string>();
+  private readonly compiledCjsFnCache = new Map<string, CompiledCjsModuleFn>();
+  private readonly compiledEsmFnCache = new Map<string, CompiledEsmModuleFn>();
+  private readonly edgeKv: EdgeKvNamespace = createEdgeKvStore();
+  private readonly edgeCache: EdgeCacheLike = createEdgeCacheStore();
+  private isolateAbortController: AbortController | null = null;
+  private lastSnapshotHash: string | null = null;
+  private lastBootSuccess: PlaygroundBootSuccess | null = null;
+  private cachedOpenApi: PlaygroundOpenApiDocument | null | undefined = undefined;
+  private bootCount = 0;
+  private requestCount = 0;
+
+  constructor(options: PlaygroundEngineOptions = {}) {
+    this.loadLazyChunk = options.loadLazyChunk;
+    globalRegistryHost.EDGE_KV = this.edgeKv;
+    globalRegistryHost.EDGE_CACHE = this.edgeCache;
+    globalRegistryHost.waitUntil = (promise: Promise<unknown>) => {
+      void Promise.resolve(promise).catch((err) => {
+        this.pushLog(
+          "error",
+          "system",
+          `waitUntil() rejected: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    };
+  }
 
   private pushLog(
     level: PlaygroundConsoleEntry["level"],
@@ -453,6 +684,10 @@ export class PlaygroundEngine {
   }
 
   async close(): Promise<void> {
+    if (this.isolateAbortController) {
+      this.isolateAbortController.abort();
+      this.isolateAbortController = null;
+    }
     if (this.currentApp) {
       try {
         await this.currentApp.close();
@@ -461,10 +696,160 @@ export class PlaygroundEngine {
       }
       this.currentApp = null;
     }
+    this.cachedOpenApi = undefined;
   }
 
-  async boot(files: readonly PlaygroundFile[]): Promise<PlaygroundBootResult> {
+  /** Resets persistent Edge KV, Edge Cache, and snapshot cache on explicit RESET. */
+  resetEdgeState(): void {
+    this.edgeKv.clear();
+    this.edgeCache.clear();
+    this.lastSnapshotHash = null;
+    this.lastBootSuccess = null;
+    this.cachedOpenApi = undefined;
+    this.requestCount = 0;
+  }
+
+  /** Lazily computes & caches the live OpenAPI 3.1 document when deferred during typing. */
+  getOpenApiDocument(): PlaygroundOpenApiDocument | null {
+    if (this.cachedOpenApi !== undefined) {
+      return this.cachedOpenApi;
+    }
+    if (!this.currentApp) {
+      return null;
+    }
+    let openapi: PlaygroundOpenApiDocument | null = null;
+    try {
+      const swaggerCfg = new DocumentBuilder()
+        .setTitle("Bunest Playground API")
+        .setDescription(
+          "Auto-generated live OpenAPI 3.1 document from your @Controller and @Prop decorators.",
+        )
+        .setVersion("0.1.0")
+        .build();
+      const doc = SwaggerModule.createDocument(this.currentApp, swaggerCfg);
+      openapi = JSON.parse(JSON.stringify(doc)) as PlaygroundOpenApiDocument;
+    } catch {
+      openapi = null;
+    }
+    this.cachedOpenApi = openapi;
+    if (this.lastBootSuccess) {
+      this.lastBootSuccess = {
+        ...this.lastBootSuccess,
+        openapi,
+        isolate: this.lastBootSuccess.isolate
+          ? { ...this.lastBootSuccess.isolate, deferredOpenApi: false }
+          : undefined,
+      };
+    }
+    return openapi;
+  }
+
+  private async ensureLazyPackages(
+    files: readonly { readonly content: string; readonly compiledJs?: string }[],
+  ): Promise<string[]> {
+    const neededSpecifiers = new Set<string>();
+    for (const f of files) {
+      const scanText = f.compiledJs ? `${f.content}\n${f.compiledJs}` : f.content;
+      BUNEST_IMPORT_SCAN_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = BUNEST_IMPORT_SCAN_RE.exec(scanText)) !== null) {
+        const spec = m[1];
+        if (spec && spec in LAZY_SPECIFIER_TO_CHUNK) {
+          neededSpecifiers.add(spec);
+        }
+      }
+    }
+
+    const newlyLoaded: string[] = [];
+    for (const spec of neededSpecifiers) {
+      if (this.lazyPackages.has(spec)) continue;
+      const preloaded = globalRegistryHost.__bunestLazyPackages?.[spec];
+      if (preloaded) {
+        this.lazyPackages.set(spec, preloaded);
+        continue;
+      }
+
+      const chunkId = LAZY_SPECIFIER_TO_CHUNK[spec];
+      if (!chunkId) continue;
+
+      if (this.loadLazyChunk) {
+        if (!this.loadedLazyChunks.has(chunkId)) {
+          await this.loadLazyChunk(chunkId);
+          this.loadedLazyChunks.add(chunkId);
+        }
+        const loaded = globalRegistryHost.__bunestLazyPackages?.[spec];
+        if (loaded) {
+          this.lazyPackages.set(spec, loaded);
+          newlyLoaded.push(spec);
+          continue;
+        }
+      }
+
+      // Non-worker runtime fallback (e.g. `bun test` executing PlaygroundEngine directly)
+      try {
+        const runtimeImport = new Function(
+          "s",
+          "return import(s);",
+        ) as (s: string) => Promise<Record<string, unknown>>;
+        const mod = await runtimeImport(spec);
+        this.lazyPackages.set(spec, mod);
+        newlyLoaded.push(spec);
+      } catch {
+        // Handled cleanly as an unsupported package error during module evaluation
+      }
+    }
+
+    return newlyLoaded;
+  }
+
+  async boot(
+    files: readonly PlaygroundFile[],
+    options: PlaygroundBootOptions = {},
+  ): Promise<PlaygroundBootResult> {
+    const snapshotSig = files
+      .map(
+        (f) =>
+          `${normalizeVirtualPath(f.path)}:${fnv1aHash(f.content)}:${f.compiledJs ? fnv1aHash(f.compiledJs) : ""}`,
+      )
+      .join("|");
+    const snapshotHash = fnv1aHash(snapshotSig);
+
+    // Zero-cost Warm Isolate Snapshot Hit (identical code already booted)
+    if (
+      !options.force &&
+      this.currentApp &&
+      this.lastBootSuccess &&
+      this.lastSnapshotHash === snapshotHash
+    ) {
+      const openapi =
+        !options.deferOpenApi && this.cachedOpenApi === undefined
+          ? this.getOpenApiDocument()
+          : this.lastBootSuccess.openapi;
+      return {
+        ...this.lastBootSuccess,
+        bootMs: 0,
+        transpileMs: 0,
+        openapi,
+        isolate: {
+          state: "warm",
+          snapshotHit: true,
+          cacheHits: this.lastBootSuccess.isolate?.totalCodeFiles ?? files.length,
+          totalCodeFiles:
+            this.lastBootSuccess.isolate?.totalCodeFiles ?? files.length,
+          lazyPackagesLoaded: [...this.lazyPackages.keys()],
+          deferredOpenApi: openapi === null && Boolean(options.deferOpenApi),
+          requestCount: this.requestCount,
+        },
+      };
+    }
+
+    const isolateState: "cold" | "warm" = this.bootCount === 0 ? "cold" : "warm";
+    this.bootCount++;
     await this.close();
+    this.isolateAbortController = new AbortController();
+    (
+      globalThis as unknown as { __isolateSignal?: AbortSignal }
+    ).__isolateSignal = this.isolateAbortController.signal;
 
     const logs: PlaygroundConsoleEntry[] = [];
     this.activeLogSink = logs;
@@ -539,9 +924,15 @@ export class PlaygroundEngine {
     const assetModuleMap = new Map<string, Record<string, unknown>>();
     const compiledFileMap = new Map<
       string,
-      { readonly code: string; readonly format: "cjs" | "esm-compat" }
+      {
+        readonly code: string;
+        readonly hash: string;
+        readonly format: "cjs" | "esm-compat";
+      }
     >();
     let hasJsxFiles = false;
+    let totalCodeFiles = 0;
+    let cacheHits = 0;
 
     for (const f of normalizedFiles) {
       rawFileMap.set(f.path, f.content);
@@ -597,13 +988,34 @@ export class PlaygroundEngine {
         continue;
       }
 
+      totalCodeFiles++;
       if (/\.[jt]sx$/i.test(f.path)) {
         hasJsxFiles = true;
       }
 
       // Prefer official Microsoft TypeScript 5.9 emit when supplied by Monaco Editor
       if (typeof f.compiledJs === "string" && f.compiledJs.length > 0) {
-        compiledFileMap.set(f.path, { code: f.compiledJs, format: "cjs" });
+        const cjsHash = fnv1aHash(f.compiledJs);
+        if (this.compiledCjsFnCache.has(`${f.path}\0${cjsHash}`)) {
+          cacheHits++;
+        }
+        compiledFileMap.set(f.path, {
+          code: f.compiledJs,
+          hash: cjsHash,
+          format: "cjs",
+        });
+        continue;
+      }
+
+      const srcKey = `${f.path}\0${fnv1aHash(f.content)}`;
+      const cachedCode = this.transpileCache.get(srcKey);
+      if (cachedCode !== undefined) {
+        cacheHits++;
+        compiledFileMap.set(f.path, {
+          code: cachedCode,
+          hash: fnv1aHash(cachedCode),
+          format: "esm-compat",
+        });
         continue;
       }
 
@@ -621,11 +1033,19 @@ export class PlaygroundEngine {
           logs,
         };
       }
-      compiledFileMap.set(f.path, { code: res.code, format: "esm-compat" });
+      lruSet(this.transpileCache, srcKey, res.code, MAX_COMPILED_CACHE_ENTRIES);
+      compiledFileMap.set(f.path, {
+        code: res.code,
+        hash: fnv1aHash(res.code),
+        format: "esm-compat",
+      });
     }
     const transpileMs = roundMs(nowMs() - transpileStart);
 
-    // 2. Build sandboxed @bunest/* virtual module registry (14 browser-clean packages)
+    // 1b. Lazily load any optional `@bunest/*` extension packages imported by user code
+    await this.ensureLazyPackages(normalizedFiles);
+
+    // 2. Build sandboxed @bunest/* virtual module registry (thin core + on-demand lazy packages)
     let capturedAppFromFactory: BunestCore.BunestApplication | null = null;
     const wrapAppForSandbox = (
       app: BunestCore.BunestApplication,
@@ -709,23 +1129,13 @@ export class PlaygroundEngine {
       "@bunest/validation": BunestValidation,
       "@bunest/validation/schema": BunestValidationSchema,
       "@bunest/swagger": BunestSwagger,
-      "@bunest/observability": BunestObservability,
       "@bunest/observability/devtools": BunestDevtools,
-      "@bunest/cache": BunestCache,
-      "@bunest/messaging": BunestMessaging,
-      "@bunest/messaging/events": BunestMessagingEvents,
-      "@bunest/messaging/cqrs": BunestMessagingCqrs,
-      "@bunest/security": BunestSecurity,
-      "@bunest/resilience": BunestResilience,
-      "@bunest/graphql": BunestGraphql,
-      "@bunest/mail": BunestMail,
-      "@bunest/storage": BunestStorage,
-      "@bunest/workflows": BunestWorkflows,
-      "@bunest/ai": BunestAi,
-      "@bunest/testing": BunestTesting,
       "bunest/jsx": jsxModuleExports,
       react: jsxModuleExports,
     };
+    for (const [spec, mod] of this.lazyPackages.entries()) {
+      packageRegistry[spec] = mod;
+    }
 
     // 3. Evaluate virtual modules cleanly with circular-import-safe module cache
     const evaluatedCache = new Map<string, Record<string, unknown>>();
@@ -780,41 +1190,57 @@ export class PlaygroundEngine {
         );
       };
 
-      if (compiled.format === "cjs") {
-        // Real Microsoft TypeScript 5.9 CommonJS emit
-        const wrappedCjs = `"use strict";\n${compiled.code}\n//# sourceURL=${filePath}`;
-        let fnCjs: (
-          exports: Record<string, unknown>,
-          require: (spec: string) => Record<string, unknown>,
-          module: { exports: Record<string, unknown> },
-          console: typeof userConsole,
-          __jsx: typeof createJsxElement,
-          __Fragment: typeof JsxFragment,
-          h: typeof createJsxElement,
-        ) => void;
-        try {
-          fnCjs = new Function(
-            "exports",
-            "require",
-            "module",
-            "console",
-            "__jsx",
-            "__Fragment",
-            "h",
-            wrappedCjs,
-          ) as typeof fnCjs;
-        } catch (syntaxErr) {
-          const err = syntaxErr as Error;
-          const loc = extractLineColFromStack(err.stack, normalizedFiles);
-          throw Object.assign(
-            new Error(`Compile error in ${filePath}: ${err.message}`),
-            {
-              __phase: "transpile",
-              __file: loc.file ?? filePath,
-              __line: loc.line,
-              __column: loc.column,
-            },
+      const edgeCachesObj = { default: this.edgeCache };
+      const waitUntilFn = (promise: Promise<unknown>): void => {
+        void Promise.resolve(promise).catch((err) => {
+          this.pushLog(
+            "error",
+            "system",
+            `waitUntil() rejected: ${err instanceof Error ? err.message : String(err)}`,
           );
+        });
+      };
+
+      if (compiled.format === "cjs") {
+        // Real Microsoft TypeScript 5.9 CommonJS emit (with V8 Function code cache)
+        const fnCacheKey = `${filePath}\0${compiled.hash}`;
+        let fnCjs = this.compiledCjsFnCache.get(fnCacheKey);
+        if (!fnCjs) {
+          const wrappedCjs = `"use strict";\n${compiled.code}\n//# sourceURL=${filePath}`;
+          try {
+            fnCjs = new Function(
+              "exports",
+              "require",
+              "module",
+              "console",
+              "__jsx",
+              "__Fragment",
+              "h",
+              "EDGE_KV",
+              "EDGE_CACHE",
+              "caches",
+              "waitUntil",
+              wrappedCjs,
+            ) as CompiledCjsModuleFn;
+            lruSet(
+              this.compiledCjsFnCache,
+              fnCacheKey,
+              fnCjs,
+              MAX_COMPILED_CACHE_ENTRIES,
+            );
+          } catch (syntaxErr) {
+            const err = syntaxErr as Error;
+            const loc = extractLineColFromStack(err.stack, normalizedFiles);
+            throw Object.assign(
+              new Error(`Compile error in ${filePath}: ${err.message}`),
+              {
+                __phase: "transpile",
+                __file: loc.file ?? filePath,
+                __line: loc.line,
+                __column: loc.column,
+              },
+            );
+          }
         }
         try {
           fnCjs(
@@ -825,6 +1251,10 @@ export class PlaygroundEngine {
             createJsxElement,
             JsxFragment,
             createJsxElement,
+            this.edgeKv,
+            this.edgeCache,
+            edgeCachesObj,
+            waitUntilFn,
           );
         } catch (evalErr) {
           const err =
@@ -841,39 +1271,44 @@ export class PlaygroundEngine {
         return moduleObj.exports;
       }
 
-      const wrappedSource = `"use strict";\n${TS_DECORATOR_HELPERS}\n${compiled.code}\n//# sourceURL=${filePath}`;
-      let fn: (
-        __require: (spec: string) => Record<string, unknown>,
-        __export: (name: string, val: unknown) => void,
-        __exportStar: (mod: Record<string, unknown>) => void,
-        console: typeof userConsole,
-        __jsx: typeof createJsxElement,
-        __Fragment: typeof JsxFragment,
-        h: typeof createJsxElement,
-      ) => void;
-      try {
-        fn = new Function(
-          "__require",
-          "__export",
-          "__exportStar",
-          "console",
-          "__jsx",
-          "__Fragment",
-          "h",
-          wrappedSource,
-        ) as typeof fn;
-      } catch (syntaxErr) {
-        const err = syntaxErr as Error;
-        const loc = extractLineColFromStack(err.stack, normalizedFiles);
-        throw Object.assign(
-          new Error(`Compile error in ${filePath}: ${err.message}`),
-          {
-            __phase: "transpile",
-            __file: loc.file ?? filePath,
-            __line: loc.line,
-            __column: loc.column,
-          },
-        );
+      const esmCacheKey = `${filePath}\0${compiled.hash}`;
+      let fn = this.compiledEsmFnCache.get(esmCacheKey);
+      if (!fn) {
+        const wrappedSource = `"use strict";\n${TS_DECORATOR_HELPERS}\n${compiled.code}\n//# sourceURL=${filePath}`;
+        try {
+          fn = new Function(
+            "__require",
+            "__export",
+            "__exportStar",
+            "console",
+            "__jsx",
+            "__Fragment",
+            "h",
+            "EDGE_KV",
+            "EDGE_CACHE",
+            "caches",
+            "waitUntil",
+            wrappedSource,
+          ) as CompiledEsmModuleFn;
+          lruSet(
+            this.compiledEsmFnCache,
+            esmCacheKey,
+            fn,
+            MAX_COMPILED_CACHE_ENTRIES,
+          );
+        } catch (syntaxErr) {
+          const err = syntaxErr as Error;
+          const loc = extractLineColFromStack(err.stack, normalizedFiles);
+          throw Object.assign(
+            new Error(`Compile error in ${filePath}: ${err.message}`),
+            {
+              __phase: "transpile",
+              __file: loc.file ?? filePath,
+              __line: loc.line,
+              __column: loc.column,
+            },
+          );
+        }
       }
 
       try {
@@ -885,6 +1320,10 @@ export class PlaygroundEngine {
           createJsxElement,
           JsxFragment,
           createJsxElement,
+          this.edgeKv,
+          this.edgeCache,
+          edgeCachesObj,
+          waitUntilFn,
         );
       } catch (evalErr) {
         const err = evalErr instanceof Error ? evalErr : new Error(String(evalErr));
@@ -1028,46 +1467,51 @@ export class PlaygroundEngine {
 
       this.currentApp = app;
 
-      // 6. Introspect live DI Graph, Compiled Route Diagnostics, and OpenAPI 3.1 Spec
+      // 6. Introspect live DI Graph, Compiled Route Diagnostics, and (optional lazy) OpenAPI 3.1 Spec
       const routes = await app
         .getHttpAdapter()
         .ensureCompiledRouteDiagnostics();
       const devtools = new DevtoolsService({ enabled: true, app });
       const graph = devtools.getGraph(app);
 
-      let openapi: BunestSwagger.OpenApiDocument | null = null;
-      try {
-        const swaggerCfg = new DocumentBuilder()
-          .setTitle("Bunest Playground API")
-          .setDescription(
-            "Auto-generated live OpenAPI 3.1 document from your @Controller and @Prop decorators.",
-          )
-          .setVersion("0.1.0")
-          .build();
-        openapi = SwaggerModule.createDocument(app, swaggerCfg);
-      } catch {
-        openapi = null;
+      let openapi: PlaygroundOpenApiDocument | null = null;
+      if (options.deferOpenApi) {
+        this.cachedOpenApi = undefined;
+      } else {
+        openapi = this.getOpenApiDocument();
       }
 
       const bootMs = roundMs(nowMs() - bootStart);
       pushLog(
         "info",
         "system",
-        `Bootstrapped ${graph.modules.length} module(s), ${graph.providers.length} provider(s), ${routes.length} route(s) in ${bootMs}ms`,
+        `Bootstrapped ${graph.modules.length} module(s), ${graph.providers.length} provider(s), ${routes.length} route(s) in ${bootMs}ms [${isolateState}${cacheHits > 0 ? `, ${cacheHits}/${totalCodeFiles} cached` : ""}]`,
       );
 
-      return {
+      const bootSuccess: PlaygroundBootSuccess = {
         ok: true,
         bootMs,
         transpileMs,
         routes,
         graph,
-        openapi: openapi
-          ? (JSON.parse(JSON.stringify(openapi)) as import("./protocol").PlaygroundOpenApiDocument)
-          : null,
+        openapi,
         logs,
+        isolate: {
+          state: isolateState,
+          snapshotHit: false,
+          cacheHits,
+          totalCodeFiles,
+          lazyPackagesLoaded: [...this.lazyPackages.keys()],
+          deferredOpenApi: Boolean(options.deferOpenApi),
+          requestCount: this.requestCount,
+        },
       };
+      this.lastSnapshotHash = snapshotHash;
+      this.lastBootSuccess = bootSuccess;
+      return bootSuccess;
     } catch (err) {
+      this.lastSnapshotHash = null;
+      this.lastBootSuccess = null;
       const errorObj = err instanceof Error ? err : new Error(String(err));
       const report = toBunestErrorReport(errorObj);
       const tagged = errorObj as Error & {
@@ -1119,6 +1563,7 @@ export class PlaygroundEngine {
 
   async sendRequest(
     input: PlaygroundHttpRequestInput,
+    options: { readonly directChannel?: boolean } = {},
   ): Promise<PlaygroundRequestResponse> {
     const logs: PlaygroundConsoleEntry[] = [];
     if (!this.currentApp) {
@@ -1129,6 +1574,7 @@ export class PlaygroundEngine {
       };
     }
 
+    this.requestCount++;
     const method = (input.method || "GET").toUpperCase();
     const rawPath = (input.path || "/").trim();
     const fullUrl =
@@ -1196,6 +1642,7 @@ export class PlaygroundEngine {
         isJson,
         stages,
         logs,
+        ...(options.directChannel ? { directChannel: true } : {}),
       };
     } catch (err) {
       return {

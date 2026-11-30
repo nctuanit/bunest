@@ -156,6 +156,23 @@ export function createDocsServer(
         });
       }
 
+      if (pathname.startsWith("/assets/pg-pkgs/") && pathname.endsWith(".js")) {
+        const chunkId = pathname.slice("/assets/pg-pkgs/".length, -".js".length);
+        if (/^[a-z0-9-]+$/.test(chunkId)) {
+          const assets = await getDevPlaygroundAssets();
+          const code = assets.pkgChunks[chunkId];
+          if (code !== undefined) {
+            return new Response(code, {
+              headers: {
+                "Content-Type": "application/javascript; charset=utf-8",
+                "Cache-Control": "public, max-age=3600",
+              },
+            });
+          }
+        }
+        return new Response("Not Found", { status: 404 });
+      }
+
       if (pathname.startsWith("/assets/fonts/")) {
         const fontsRoot = resolve(resolveInterFontsDir());
         const rel = pathname.slice("/assets/fonts/".length);

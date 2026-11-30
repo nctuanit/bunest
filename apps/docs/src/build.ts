@@ -63,12 +63,17 @@ export async function buildStaticSite(
     );
   }
 
-  // Bundle self-hosted Interactive X-Ray Playground UI, Web Worker, CSS & Monaco Editor
+  // Bundle self-hosted Interactive X-Ray Playground UI, Web Worker, lazy edge package chunks, CSS & Monaco Editor
   const pgAssets = await buildPlaygroundAssets({ minify: true });
+  const pgPkgsDir = join(outDir, "assets", "pg-pkgs");
+  await mkdir(pgPkgsDir, { recursive: true });
   await Promise.all([
     Bun.write(join(outDir, "assets", "playground.js"), pgAssets.uiJs),
     Bun.write(join(outDir, "assets", "playground-worker.js"), pgAssets.workerJs),
     Bun.write(join(outDir, "assets", "playground.css"), pgAssets.css),
+    ...Object.entries(pgAssets.pkgChunks).map(([chunkId, code]) =>
+      Bun.write(join(pgPkgsDir, `${chunkId}.js`), code),
+    ),
     copyMonacoAssets(join(outDir, "assets", "monaco", "vs")),
     copyInterFontAssets(join(outDir, "assets", "fonts")),
   ]);

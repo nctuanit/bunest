@@ -204,6 +204,16 @@ export interface PlaygroundPartialGraph {
   readonly errorTokens: readonly string[];
 }
 
+export interface PlaygroundIsolateMetrics {
+  readonly state: "cold" | "warm";
+  readonly snapshotHit: boolean;
+  readonly cacheHits: number;
+  readonly totalCodeFiles: number;
+  readonly lazyPackagesLoaded: readonly string[];
+  readonly deferredOpenApi: boolean;
+  readonly requestCount: number;
+}
+
 export interface PlaygroundBootSuccess {
   readonly ok: true;
   readonly bootMs: number;
@@ -212,6 +222,7 @@ export interface PlaygroundBootSuccess {
   readonly graph: PlaygroundDevtoolsGraph;
   readonly openapi: PlaygroundOpenApiDocument | null;
   readonly logs: readonly PlaygroundConsoleEntry[];
+  readonly isolate?: PlaygroundIsolateMetrics;
 }
 
 export interface PlaygroundBootFailure {
@@ -253,6 +264,7 @@ export interface PlaygroundHttpResult {
   readonly stages: readonly PlaygroundPipelineStageEvent[];
   readonly logs: readonly PlaygroundConsoleEntry[];
   readonly requestMeta?: PlaygroundJsonObject;
+  readonly directChannel?: boolean;
 }
 
 export interface PlaygroundHttpErrorResult {
@@ -269,13 +281,28 @@ export type PlaygroundRequestResponse =
 export type PlaygroundWorkerRequest =
   | {
       readonly id: number;
+      readonly type: "WARM";
+    }
+  | {
+      readonly id: number;
       readonly type: "BOOT";
       readonly files: readonly PlaygroundFile[];
+      readonly deferOpenApi?: boolean;
+      readonly force?: boolean;
     }
   | {
       readonly id: number;
       readonly type: "REQUEST";
       readonly request: PlaygroundHttpRequestInput;
+    }
+  | {
+      readonly id: number;
+      readonly type: "GET_OPENAPI";
+    }
+  | {
+      readonly id: number;
+      readonly type: "ATTACH_PREVIEW_PORT";
+      readonly channelToken: string;
     }
   | {
       readonly id: number;
@@ -285,12 +312,29 @@ export type PlaygroundWorkerRequest =
 export type PlaygroundWorkerResponse =
   | {
       readonly id: number;
+      readonly type: "WARM_OK";
+      readonly warmMs: number;
+    }
+  | {
+      readonly id: number;
       readonly type: "BOOT_RESULT";
       readonly result: PlaygroundBootResult;
     }
   | {
       readonly id: number;
       readonly type: "REQUEST_RESULT";
+      readonly result: PlaygroundRequestResponse;
+    }
+  | {
+      readonly id: number;
+      readonly type: "OPENAPI_RESULT";
+      readonly openapi: PlaygroundOpenApiDocument | null;
+    }
+  | {
+      readonly id: 0;
+      readonly type: "PREVIEW_TRACE";
+      readonly method: string;
+      readonly path: string;
       readonly result: PlaygroundRequestResponse;
     }
   | {

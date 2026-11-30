@@ -146,8 +146,9 @@ export function buildPreviewBridgeScript(channelToken: string): string {
     return String(body);
   }
 
-  window.addEventListener("message", function(ev) {
-    var data = ev.data;
+  var workerPort = null;
+
+  function handleReply(data) {
     if (!data || data.__bunestPreviewReply !== TOKEN) return;
     var entry = pending[data.reqId];
     if (!entry) return;
@@ -164,6 +165,16 @@ export function buildPreviewBridgeScript(channelToken: string): string {
       headers: data.headers || {}
     });
     entry.resolve(res);
+  }
+
+  window.addEventListener("message", function(ev) {
+    var data = ev.data;
+    if (data && data.__bunestAttachPort === TOKEN && ev.ports && ev.ports[0]) {
+      workerPort = ev.ports[0];
+      workerPort.onmessage = function(portEv) { handleReply(portEv.data); };
+      return;
+    }
+    handleReply(data);
   });
 
   var nativeFetch = typeof window.fetch === "function" ? window.fetch.bind(window) : null;
@@ -179,7 +190,7 @@ export function buildPreviewBridgeScript(channelToken: string): string {
     var reqId = ++seq;
     return new Promise(function(resolve, reject) {
       pending[reqId] = { resolve: resolve, reject: reject };
-      window.parent.postMessage({
+      var payload = {
         __bunestPreview: TOKEN,
         kind: "fetch",
         reqId: reqId,
@@ -187,7 +198,16 @@ export function buildPreviewBridgeScript(channelToken: string): string {
         path: appPath,
         headers: headers,
         body: body
-      }, "*");
+      };
+      if (workerPort) {
+        try {
+          workerPort.postMessage(payload);
+          return;
+        } catch (portErr) {
+          workerPort = null;
+        }
+      }
+      window.parent.postMessage(payload, "*");
     });
   };
 

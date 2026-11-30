@@ -1112,23 +1112,37 @@ export class BunestMonacoEditor {
     }
   }
 
+  private readonly emitCache = new Map<string, string>();
+
+  private static hashSource(input: string): string {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < input.length; i++) {
+      h ^= input.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(36);
+  }
+
   /**
-   * Emits executable CommonJS JavaScript for all TS/TSX/JS/JSX workspace files
-   * using Monaco's built-in official Microsoft TypeScript 5.9.3 worker, giving
-   * 100% coverage of all TypeScript 5.x, JavaScript, JSX, TSX, and decorator syntax.
+   * Emits executable CommonJS JavaScript for changed TS/TSX/JS/JSX workspace files
+   * using Monaco's official Microsoft TypeScript 5.9 worker with a content-hash
+   * incremental cache (unchanged files hit cache in 0ms with zero Worker IPC).
    */
   public async emitFilesWithTypeScript(
     files: readonly PlaygroundFile[],
+    options: { readonly waitForReadyMs?: number } = {},
   ): Promise<PlaygroundFile[]> {
     if (!this.settings.officialTsEmit) {
       return [...files];
     }
 
-    // Wait briefly for Monaco init on first boot (never stalls beyond 2.5s)
-    if (!this.monaco) {
+    // Dual-lane cold boot: if waitForReadyMs === 0 and Monaco isn't ready yet,
+    // let the Worker boot immediately with the fast built-in AST transpiler!
+    const waitMs = options.waitForReadyMs ?? 2500;
+    if (!this.monaco && waitMs > 0) {
       await Promise.race([
         this.readyPromise,
-        new Promise<void>((r) => setTimeout(r, 2500)),
+        new Promise<void>((r) => setTimeout(r, waitMs)),
       ]);
     }
     if (!this.monaco) return [...files];
@@ -1136,22 +1150,34 @@ export class BunestMonacoEditor {
     const tsUris: MonacoUri[] = [];
     const jsUris: MonacoUri[] = [];
     const pathByUri = new Map<string, string>();
+    const cacheKeyByPath = new Map<string, string>();
+    const emittedByPath = new Map<string, string>();
 
     for (const f of files) {
       const norm = normalizeFilePath(f.path);
+      const isTs = isTypeScriptFile(norm);
+      const isJs = isJavaScriptFile(norm);
+      if (!isTs && !isJs) continue;
+
+      const cacheKey = `${norm}\0${BunestMonacoEditor.hashSource(f.content)}`;
+      cacheKeyByPath.set(norm, cacheKey);
+      const cached = this.emitCache.get(cacheKey);
+      if (cached !== undefined) {
+        emittedByPath.set(norm, cached);
+        continue;
+      }
+
       const model = this.models.get(norm);
       if (!model) continue;
       const uriStr = model.uri.toString();
-      if (isTypeScriptFile(norm)) {
+      if (isTs) {
         tsUris.push(model.uri);
         pathByUri.set(uriStr, norm);
-      } else if (isJavaScriptFile(norm)) {
+      } else {
         jsUris.push(model.uri);
         pathByUri.set(uriStr, norm);
       }
     }
-
-    const emittedByPath = new Map<string, string>();
 
     try {
       if (tsUris.length > 0) {
@@ -1167,6 +1193,14 @@ export class BunestMonacoEditor {
             const path = pathByUri.get(uri.toString());
             if (path && jsOut?.text) {
               emittedByPath.set(path, jsOut.text);
+              const key = cacheKeyByPath.get(path);
+              if (key) {
+                if (this.emitCache.size >= 64) {
+                  const oldest = this.emitCache.keys().next().value;
+                  if (oldest !== undefined) this.emitCache.delete(oldest);
+                }
+                this.emitCache.set(key, jsOut.text);
+              }
             }
           }),
         );
@@ -1185,6 +1219,14 @@ export class BunestMonacoEditor {
             const path = pathByUri.get(uri.toString());
             if (path && jsOut?.text) {
               emittedByPath.set(path, jsOut.text);
+              const key = cacheKeyByPath.get(path);
+              if (key) {
+                if (this.emitCache.size >= 64) {
+                  const oldest = this.emitCache.keys().next().value;
+                  if (oldest !== undefined) this.emitCache.delete(oldest);
+                }
+                this.emitCache.set(key, jsOut.text);
+              }
             }
           }),
         );

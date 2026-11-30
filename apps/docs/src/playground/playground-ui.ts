@@ -332,11 +332,14 @@ function sampleBodyFromSchema(
   });
 
   // -------------------------------------------------------------------------
-  // Worker Client with 5s Watchdog
+  // Cloudflare-Workers-Style Worker Isolate Client (Pre-Warmed + 5s Watchdog + Direct MessagePort)
   // -------------------------------------------------------------------------
   const WORKER_URL = withBase("/assets/playground-worker.js");
   let worker: Worker | null = null;
   let reqSeq = 0;
+  let directChannelActive = false;
+  let hasCompletedFirstBoot = false;
+  let openApiFetchPromise: Promise<PlaygroundOpenApiDocument | null> | null = null;
   const pending = new Map<
     number,
     {
@@ -346,16 +349,25 @@ function sampleBodyFromSchema(
     }
   >();
 
+  let onPreviewTracePush:
+    | ((method: string, path: string, result: PlaygroundRequestResponse) => void)
+    | null = null;
+
   function respawnWorker(): Worker {
     if (worker) {
       try {
         worker.terminate();
       } catch {}
     }
+    directChannelActive = false;
     const w = new Worker(WORKER_URL);
     w.onmessage = (ev: MessageEvent<PlaygroundWorkerResponse>) => {
       const msg = ev.data;
       if (!msg) return;
+      if (msg.type === "PREVIEW_TRACE") {
+        onPreviewTracePush?.(msg.method, msg.path, msg.result);
+        return;
+      }
       const entry = pending.get(msg.id);
       if (!entry) return;
       clearTimeout(entry.timer);
@@ -370,12 +382,26 @@ function sampleBodyFromSchema(
       }
     };
     worker = w;
+    // Immediately pre-warm isolate in parallel with Monaco download
+    try {
+      w.postMessage({ id: ++reqSeq, type: "WARM" } satisfies PlaygroundWorkerRequest);
+    } catch {}
     return w;
   }
 
+  // Spawn & pre-warm the Worker isolate right away (0ms wait when initial boot triggers!)
+  respawnWorker();
+
   type WorkerRequestPayload =
-    | { readonly type: "BOOT"; readonly files: readonly PlaygroundFile[] }
+    | { readonly type: "WARM" }
+    | {
+        readonly type: "BOOT";
+        readonly files: readonly PlaygroundFile[];
+        readonly deferOpenApi?: boolean;
+        readonly force?: boolean;
+      }
     | { readonly type: "REQUEST"; readonly request: PlaygroundHttpRequestInput }
+    | { readonly type: "GET_OPENAPI" }
     | { readonly type: "RESET" };
 
   function callWorker(
@@ -392,6 +418,31 @@ function sampleBodyFromSchema(
       pending.set(id, { resolve, reject, timer });
       w.postMessage({ ...payload, id } as PlaygroundWorkerRequest);
     });
+  }
+
+  function attachDirectPreviewPort(): void {
+    const win = previewIframe?.contentWindow;
+    const w = worker;
+    if (!win || !w || typeof MessageChannel === "undefined") return;
+    try {
+      const channel = new MessageChannel();
+      w.postMessage(
+        {
+          id: 0,
+          type: "ATTACH_PREVIEW_PORT",
+          channelToken: previewChannelToken,
+        } satisfies PlaygroundWorkerRequest,
+        [channel.port1],
+      );
+      win.postMessage(
+        { __bunestAttachPort: previewChannelToken },
+        "*",
+        [channel.port2],
+      );
+      directChannelActive = true;
+    } catch {
+      directChannelActive = false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -486,6 +537,7 @@ function sampleBodyFromSchema(
   const bcFileEl = document.getElementById("pg-bc-file") as HTMLElement | null;
   const langModeEl = document.getElementById("pg-lang-mode") as HTMLElement | null;
   const statusLiveBtn = document.getElementById("pg-status-live") as HTMLButtonElement | null;
+  const isolatePillEl = document.getElementById("pg-isolate-pill") as HTMLElement | null;
   const fileTabsEl = document.getElementById("pg-file-tabs");
   const addFileBtn = document.getElementById("pg-add-file-btn") as HTMLButtonElement | null;
   const editorHost = document.getElementById("pg-editor-host")!;
@@ -733,6 +785,28 @@ function sampleBodyFromSchema(
     browserXrayPill.textContent = `${status} · ${durationMs}ms →`;
     browserXrayPill.title = `${method} ${path} → ${status} (${durationMs}ms) — Open Pipeline X-Ray`;
   }
+
+  previewIframe?.addEventListener("load", () => {
+    attachDirectPreviewPort();
+  });
+
+  onPreviewTracePush = (method, path, result) => {
+    lastHttp = result;
+    if (result.logs.length > 0) {
+      consoleEntries = [...consoleEntries, ...result.logs];
+    }
+    if (result.ok) {
+      const failed = result.stages.find((s) => s.status === "failed");
+      const shortCirc = result.stages.find(
+        (s) => s.status === "short-circuited",
+      );
+      selectedStageNum = failed?.num ?? shortCirc?.num ?? "01";
+      updateBrowserXrayPill(method, path, result.status, result.durationMs);
+    }
+    renderPipelinePanel();
+    renderConsolePanel();
+    updateTabCounters();
+  };
 
   function renderPreviewIframeFromResponse(res: {
     method: string;
@@ -1024,6 +1098,35 @@ function sampleBodyFromSchema(
   // -------------------------------------------------------------------------
   // Tabs & Navigation Helpers (4 Top-Level Tabs + 3 Inspect Sub-Tabs)
   // -------------------------------------------------------------------------
+  async function ensureOpenApiLoaded(): Promise<PlaygroundOpenApiDocument | null> {
+    if (!lastBoot?.ok) return null;
+    if (lastBoot.openapi) return lastBoot.openapi;
+    if (!lastBoot.isolate?.deferredOpenApi) return null;
+    if (openApiFetchPromise) return openApiFetchPromise;
+
+    openApiFetchPromise = (async () => {
+      try {
+        const msg = await callWorker({ type: "GET_OPENAPI" });
+        if (msg.type === "OPENAPI_RESULT" && lastBoot?.ok) {
+          lastBoot = {
+            ...lastBoot,
+            openapi: msg.openapi,
+            isolate: lastBoot.isolate
+              ? { ...lastBoot.isolate, deferredOpenApi: false }
+              : undefined,
+          };
+          renderOpenApiPanel();
+          updateTabCounters();
+          return msg.openapi;
+        }
+      } catch {}
+      return null;
+    })().finally(() => {
+      openApiFetchPromise = null;
+    });
+    return openApiFetchPromise;
+  }
+
   function setInspectSubTab(subTab: InspectSubTabId): void {
     activeInspectSubTab = subTab;
     subTabButtons.forEach((btn) => {
@@ -1033,6 +1136,9 @@ function sampleBodyFromSchema(
     });
     for (const [id, panel] of subTabPanels.entries()) {
       panel.hidden = id !== subTab;
+    }
+    if (subTab === "openapi") {
+      void ensureOpenApiLoaded();
     }
   }
 
@@ -1079,11 +1185,15 @@ function sampleBodyFromSchema(
 
   function updateTabCounters(): void {
     const routesCount = lastBoot?.ok ? lastBoot.routes.length : 0;
-    const opsCount = lastBoot?.ok && lastBoot.openapi
-      ? Object.values(lastBoot.openapi.paths).reduce(
-          (acc, p) => acc + Object.keys(p).length,
-          0,
-        )
+    const opsCount = lastBoot?.ok
+      ? lastBoot.openapi
+        ? Object.values(lastBoot.openapi.paths).reduce(
+            (acc, p) => acc + Object.keys(p).length,
+            0,
+          )
+        : lastBoot.isolate?.deferredOpenApi
+          ? routesCount
+          : 0
       : 0;
     const setBadge = (
       tab: "routes" | "openapi" | "console",
@@ -1354,6 +1464,7 @@ function sampleBodyFromSchema(
   async function bootCurrentProject(
     runLiveRefresh: boolean,
     fromLiveTyping = false,
+    force = false,
   ): Promise<void> {
     if (isBooting) {
       pendingReboot = true;
@@ -1367,12 +1478,23 @@ function sampleBodyFromSchema(
     setStatus("booting", "…", T.statusBooting);
 
     try {
-      // Emit full TypeScript 5.9 + TSX via Monaco's official compiler when active
+      // Dual-lane cold boot: on very first load, don't block 2.5s waiting for Monaco TS worker;
+      // boot immediately via fast AST transpiler while Monaco loads in parallel.
       const filesToBoot = monacoEditor
-        ? await monacoEditor.emitFilesWithTypeScript(files)
+        ? await monacoEditor.emitFilesWithTypeScript(files, {
+            waitForReadyMs: hasCompletedFirstBoot ? 2500 : 0,
+          })
         : files;
-      const msg = await callWorker({ type: "BOOT", files: filesToBoot });
+      const isViewingOpenApi =
+        activeTab === "inspect" && activeInspectSubTab === "openapi";
+      const msg = await callWorker({
+        type: "BOOT",
+        files: filesToBoot,
+        deferOpenApi: !isViewingOpenApi,
+        force,
+      });
       if (msg.type !== "BOOT_RESULT") return;
+      hasCompletedFirstBoot = true;
       lastBoot = msg.result;
 
       if (msg.result.ok) {
@@ -1382,11 +1504,25 @@ function sampleBodyFromSchema(
           errorDrawerEl.innerHTML = "";
         }
         editorAdapter.setDiagnostics([]);
+        const iso = msg.result.isolate;
+        const isoTag = iso?.snapshotHit
+          ? "0ms hit"
+          : `${msg.result.bootMs}ms`;
         setStatus(
           "ready",
-          `${msg.result.bootMs}ms`,
-          `${T.statusReady} — ${msg.result.bootMs}ms (${msg.result.routes.length} routes)`,
+          isoTag,
+          `${T.statusReady} — ${msg.result.bootMs}ms (${msg.result.routes.length} routes${iso ? `, ${iso.state} isolate, ${iso.cacheHits}/${iso.totalCodeFiles} cached` : ""})`,
         );
+        if (isolatePillEl && iso) {
+          const stateLabel = iso.state === "cold" ? "Cold" : "Warm";
+          const cacheSuffix = iso.snapshotHit
+            ? " · 0ms hit"
+            : iso.cacheHits > 0
+              ? ` · ${iso.cacheHits}/${iso.totalCodeFiles} cached`
+              : "";
+          isolatePillEl.textContent = `Isolate: ${stateLabel}${cacheSuffix}`;
+          isolatePillEl.title = `Edge Isolate (${stateLabel}) • Transpile ${msg.result.transpileMs}ms • Boot ${msg.result.bootMs}ms • Cache ${iso.cacheHits}/${iso.totalCodeFiles} • Lazy pkgs: ${iso.lazyPackagesLoaded.length > 0 ? iso.lazyPackagesLoaded.join(", ") : "none"} • Direct MessagePort: ${directChannelActive ? "active" : "standby"}`;
+        }
         if (compileMetaEl) {
           compileMetaEl.textContent = `TS ${msg.result.transpileMs}ms · Boot ${msg.result.bootMs}ms`;
         }
@@ -1845,7 +1981,7 @@ function sampleBodyFromSchema(
     `;
 
     panel.querySelectorAll("[data-try-route]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-try-route"));
         const route = routes[idx];
         if (!route) return;
@@ -1858,7 +1994,7 @@ function sampleBodyFromSchema(
         let body: string | undefined;
         let headers: Record<string, string> | undefined;
         if (route.method === "POST" || route.method === "PUT" || route.method === "PATCH") {
-          const doc = lastBoot?.ok ? lastBoot.openapi : null;
+          const doc = (lastBoot?.ok ? lastBoot.openapi : null) ?? (await ensureOpenApiLoaded());
           const openApiPath = route.fullPath.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
           const pathItem = doc?.paths?.[openApiPath];
           const op = pathItem?.[route.method.toLowerCase()];
@@ -2350,13 +2486,14 @@ function sampleBodyFromSchema(
 
   runBtn?.addEventListener("click", () => {
     if (bootDebounce) clearTimeout(bootDebounce);
-    void bootCurrentProject(true, false);
+    void bootCurrentProject(true, false, true);
   });
 
   const runResetAction = (): void => {
     const url = new URL(window.location.href);
     url.hash = "";
     history.replaceState({}, "", url.toString());
+    void callWorker({ type: "RESET" }).catch(() => {});
     loadPreset(activePreset);
     setExtensionsOpen(false);
     showToast(LANG === "vi" ? "Đã khôi phục mã nguồn mẫu" : "Preset reset to default");

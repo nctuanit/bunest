@@ -73,6 +73,8 @@ export function renderPlaygroundHtml(
       }
     })();
   </script>
+  <link rel="preload" href="${assetUrl("/assets/playground-worker.js")}" as="script" />
+  <link rel="preload" href="${assetUrl("/assets/fonts/inter-latin-wght-normal.woff2")}" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="${assetUrl("/assets/playground.css")}" />
 </head>
 <body class="pg-body" data-base-path="${escapeHtml(base)}" data-lang="${lang}">
@@ -313,6 +315,7 @@ export function renderPlaygroundHtml(
           ${MATERIAL_UI_ICONS.sync(12)}
           <span>${isVi ? "Live: Bật" : "Live: On"}</span>
         </button>
+        <span id="pg-isolate-pill" class="pg-sb-item pg-sb-muted pg-sb-hide-sm" title="${isVi ? "Trạng thái Worker Isolate (kiến trúc Cloudflare Workers)" : "Edge Worker Isolate telemetry"}">Isolate: Warm</span>
         <span id="pg-bc-badge" class="pg-sb-item pg-sb-muted">LIVE APP</span>
       </div>
 

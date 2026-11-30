@@ -668,6 +668,22 @@ declare const process: {
   readonly env: Record<string, string | undefined>;
 };
 
+declare const EDGE_KV: {
+  get(key: string): Promise<string | null>;
+  getJson<T = unknown>(key: string): Promise<T | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string }): Promise<{ keys: Array<{ name: string; expiration?: number }> }>;
+};
+
+declare const EDGE_CACHE: {
+  match(request: Request | string): Promise<Response | undefined>;
+  put(request: Request | string, response: Response): Promise<void>;
+  delete(request: Request | string): Promise<boolean>;
+};
+
+declare function waitUntil(promise: Promise<unknown>): void;
+
 declare function __jsx(
   tag: string | ((props: Record<string, unknown>) => unknown),
   props: Record<string, unknown> | null,

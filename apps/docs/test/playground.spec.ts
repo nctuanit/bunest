@@ -552,9 +552,14 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     expect(assets.workerJs.length).toBeGreaterThan(20_000);
     expect(assets.css).toContain(".pg-workspace");
 
-    // Verify 0 static `node:*` imports in browser bundles
+    // Verify 0 static `node:*` imports in browser bundles and lazy edge chunks
     expect(assets.uiJs).not.toMatch(/from\s*["']node:/);
     expect(assets.workerJs).not.toMatch(/from\s*["']node:/);
+    expect(Object.keys(assets.pkgChunks).length).toBeGreaterThanOrEqual(11);
+    for (const [chunkId, chunkCode] of Object.entries(assets.pkgChunks)) {
+      expect(chunkCode.length, `chunk ${chunkId} empty`).toBeGreaterThan(200);
+      expect(chunkCode, `chunk ${chunkId} leaked node:*`).not.toMatch(/from\s*["']node:/);
+    }
 
     // Verify 0 external CDN URLs in rendered Playground HTML (100% self-hosted)
     const enHtml = renderPlaygroundHtml("/bunest", "en");
@@ -632,6 +637,26 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       btoa,
       queueMicrotask,
       structuredClone,
+      // Simulate browser Web Worker `importScripts("./pg-pkgs/<id>.js")` for on-demand lazy chunks
+      importScripts: (...urls: string[]) => {
+        for (const u of urls) {
+          const match = /pg-pkgs\/([a-z0-9-]+)\.js/i.exec(u);
+          const chunkId = match?.[1];
+          const code = chunkId ? assets.pkgChunks[chunkId] : undefined;
+          if (!code) {
+            throw new Error(`Missing lazy chunk for ${u}`);
+          }
+          const chunkRunner = new Function(
+            "globalThis",
+            "self",
+            "Bun",
+            "process",
+            "Buffer",
+            code,
+          );
+          chunkRunner(workerGlobal, workerGlobal, undefined, undefined, undefined);
+        }
+      },
       // Explicitly omit Bun, process, Buffer to mirror Chrome Web Worker!
       Bun: undefined,
       process: undefined,
@@ -644,35 +669,52 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     const runner = new Function(
       "globalThis",
       "self",
+      "importScripts",
       "Bun",
       "process",
       "Buffer",
       assets.workerJs,
     );
-    runner(workerGlobal, workerGlobal, undefined, undefined, undefined);
+    runner(
+      workerGlobal,
+      workerGlobal,
+      workerGlobal.importScripts,
+      undefined,
+      undefined,
+      undefined,
+    );
 
     const onmessage = workerGlobal.onmessage as
-      | ((ev: { data: unknown }) => Promise<void>)
+      | ((ev: { data: unknown; ports?: unknown[] }) => Promise<void>)
       | null;
     expect(typeof onmessage).toBe("function");
 
     let msgId = 0;
-    const send = (payload: Record<string, unknown>) =>
+    const send = (payload: Record<string, unknown>, ports?: unknown[]) =>
       new Promise<Record<string, unknown>>((resolve) => {
         const id = ++msgId;
         pending.set(id, (res) => resolve(res as Record<string, unknown>));
-        void onmessage!({ data: { ...payload, id } });
+        void onmessage!({ data: { ...payload, id }, ports });
       });
+
+    // 0. Verify WARM pre-warm handshake
+    const warmMsg = await send({ type: "WARM" });
+    expect(warmMsg.type).toBe("WARM_OK");
 
     // Execute every preset inside the Bun-free Chrome worker bundle!
     for (const preset of PLAYGROUND_PRESETS) {
-      const bootMsg = await send({ type: "BOOT", files: preset.files });
+      const bootMsg = await send({
+        type: "BOOT",
+        files: preset.files,
+        deferOpenApi: true,
+      });
       expect(bootMsg.type).toBe("BOOT_RESULT");
       const boot = bootMsg.result as {
         ok: boolean;
         code?: string;
         routes?: unknown[];
         openapi?: { openapi?: string } | null;
+        isolate?: { state?: string; snapshotHit?: boolean; deferredOpenApi?: boolean };
       };
 
       if (preset.id === "fail-fast-di") {
@@ -684,6 +726,7 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       } else {
         expect(boot.ok, `Preset ${preset.id} failed in Chrome worker sim`).toBe(true);
         expect((boot.routes ?? []).length).toBeGreaterThan(0);
+        expect(boot.isolate?.deferredOpenApi).toBe(true);
       }
 
       const firstScenario = preset.scenarios[0];
@@ -705,6 +748,68 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       }
     }
 
+    // Verify 0ms warm snapshot hit + lazy GET_OPENAPI RPC + EDGE_KV / caches.default
+    const oasPreset = getPresetById("single-decorator-openapi");
+    const firstBoot = await send({
+      type: "BOOT",
+      files: oasPreset.files,
+      deferOpenApi: true,
+    });
+    expect((firstBoot.result as { ok: boolean; openapi: unknown }).ok).toBe(true);
+    expect((firstBoot.result as { openapi: unknown }).openapi).toBeNull();
+
+    const snapHit = await send({
+      type: "BOOT",
+      files: oasPreset.files,
+      deferOpenApi: true,
+    });
+    const snapRes = snapHit.result as {
+      ok: boolean;
+      bootMs: number;
+      isolate?: { snapshotHit?: boolean };
+    };
+    expect(snapRes.ok).toBe(true);
+    expect(snapRes.bootMs).toBe(0);
+    expect(snapRes.isolate?.snapshotHit).toBe(true);
+
+    const lazyOas = await send({ type: "GET_OPENAPI" });
+    expect(lazyOas.type).toBe("OPENAPI_RESULT");
+    expect((lazyOas.openapi as { openapi?: string } | null)?.openapi).toMatch(/^3\.1/);
+
+    // Verify Cloudflare-Workers-style EDGE_KV & caches.default work inside user handlers
+    const edgeBoot = await send({
+      type: "BOOT",
+      files: [
+        {
+          path: "main.ts",
+          content: `
+            import { Controller, Get, Module } from "@bunest/core";
+            @Controller("/edge")
+            export class EdgeController {
+              @Get("/kv")
+              async kvTest() {
+                await EDGE_KV.put("region", "hcm-edge", { expirationTtl: 60 });
+                const val = await EDGE_KV.get("region");
+                return { val, hasCache: typeof caches?.default?.match === "function" };
+              }
+            }
+            @Module({ controllers: [EdgeController] })
+            export class AppModule {}
+          `,
+        },
+      ],
+    });
+    expect((edgeBoot.result as { ok: boolean }).ok).toBe(true);
+    const edgeReq = await send({
+      type: "REQUEST",
+      request: { method: "GET", path: "/edge/kv" },
+    });
+    const edgeBody = JSON.parse(
+      (edgeReq.result as { bodyText: string }).bodyText,
+    ) as { val: string; hasCache: boolean };
+    expect(edgeBody.val).toBe("hcm-edge");
+    expect(edgeBody.hasCache).toBe(true);
+
     await send({ type: "RESET" });
   });
 
@@ -712,7 +817,7 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     const server = createDocsServer({ port: 0, staticMode: false });
     try {
       const base = server.url.toString().replace(/\/$/, "");
-      const [enPg, viPg, uiJs, workerJs, css, monacoLoader, monacoMain, interLatin, interVi] = await Promise.all([
+      const [enPg, viPg, uiJs, workerJs, css, monacoLoader, monacoMain, interLatin, interVi, secChunk, gqlChunk] = await Promise.all([
         fetch(`${base}/playground`),
         fetch(`${base}/vi/playground`),
         fetch(`${base}/assets/playground.js`),
@@ -722,6 +827,8 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
         fetch(`${base}/assets/monaco/vs/editor/editor.main.js`),
         fetch(`${base}/assets/fonts/inter-latin-wght-normal.woff2`),
         fetch(`${base}/assets/fonts/inter-vietnamese-wght-normal.woff2`),
+        fetch(`${base}/assets/pg-pkgs/security.js`),
+        fetch(`${base}/assets/pg-pkgs/graphql.js`),
       ]);
       expect(enPg.status).toBe(200);
       const enHtml = await enPg.text();
@@ -742,6 +849,8 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       expect(interLatin.headers.get("content-type")).toBe("font/woff2");
       expect(interVi.status).toBe(200);
       expect(interVi.headers.get("content-type")).toBe("font/woff2");
+      expect(secChunk.status).toBe(200);
+      expect(gqlChunk.status).toBe(200);
     } finally {
       server.stop(true);
     }
@@ -754,6 +863,8 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       expect(await Bun.file(join(outDir, "vi", "playground", "index.html")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground-worker.js")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "pg-pkgs", "security.js")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "pg-pkgs", "graphql.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground.css")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "fonts", "inter-latin-wght-normal.woff2")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "fonts", "inter-vietnamese-wght-normal.woff2")).exists()).toBe(true);
