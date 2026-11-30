@@ -839,7 +839,8 @@ export class BunestMonacoEditor {
         theme: this.currentTheme === "dark" ? "bunest-dark" : "bunest-light",
         automaticLayout: true,
         fontFamily:
-          '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          '"JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", Menlo, Consolas, monospace',
+        fontLigatures: true,
         fontSize: 13.5,
         lineHeight: 22,
         tabSize: 2,

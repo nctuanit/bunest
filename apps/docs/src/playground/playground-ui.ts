@@ -460,6 +460,12 @@ function sampleBodyFromSchema(
     } catch {}
   };
   const quickPatchesBar = document.getElementById("pg-quick-patches")!;
+  const explorerToggleBtn = document.getElementById("pg-explorer-toggle") as HTMLButtonElement | null;
+  const explorerEl = document.getElementById("pg-explorer") as HTMLElement | null;
+  const explorerAddBtn = document.getElementById("pg-explorer-add") as HTMLButtonElement | null;
+  const fileTreeEl = document.getElementById("pg-file-tree") as HTMLElement | null;
+  const breadcrumbFileEl = document.getElementById("pg-bc-file") as HTMLElement | null;
+  const breadcrumbBadgeEl = document.getElementById("pg-bc-badge") as HTMLElement | null;
   const fileTabsEl = document.getElementById("pg-file-tabs")!;
   const editorHost = document.getElementById("pg-editor-host")!;
   const cursorPosEl = document.getElementById("pg-cursor-pos")!;
@@ -481,6 +487,9 @@ function sampleBodyFromSchema(
   const browserUrlForm = document.getElementById("pg-browser-url-form") as HTMLFormElement | null;
   const browserUrlInput = document.getElementById("pg-browser-url") as HTMLInputElement | null;
   const browserXrayPill = document.getElementById("pg-browser-xray-pill") as HTMLButtonElement | null;
+  const vpDesktopBtn = document.getElementById("pg-vp-desktop") as HTMLButtonElement | null;
+  const vpMobileBtn = document.getElementById("pg-vp-mobile") as HTMLButtonElement | null;
+  const previewStageEl = document.getElementById("pg-preview-stage") as HTMLElement | null;
   const previewIframe = document.getElementById("pg-preview-iframe") as HTMLIFrameElement | null;
 
   const tabButtons = Array.from(
@@ -1063,6 +1072,62 @@ function sampleBodyFromSchema(
     void bootCurrentProject(true, false);
   }
 
+  function promptNewFile(): void {
+    const promptMsg =
+      LANG === "vi"
+        ? "Nhập tên file (hỗ trợ .ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):"
+        : "Enter file name (.ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):";
+    const raw = window.prompt(promptMsg, "widget.tsx");
+    if (raw) createAndOpenFile(raw);
+  }
+
+  function deleteFileByPath(path: string): void {
+    if (!path || files.length <= 1) return;
+    files = files.filter((f) => f.path !== path);
+    if (activeFilePath === path) {
+      activeFilePath = files[0]!.path;
+    }
+    editorAdapter.syncFiles(files, activeFilePath);
+    renderFileTabs();
+    void bootCurrentProject(true, false);
+  }
+
+  function syncBreadcrumbs(): void {
+    if (breadcrumbFileEl) breadcrumbFileEl.textContent = activeFilePath;
+    if (breadcrumbBadgeEl) breadcrumbBadgeEl.textContent = activePreset.badge;
+  }
+
+  function renderFileTree(): void {
+    if (!fileTreeEl) return;
+    const canClose = files.length > 1;
+    fileTreeEl.innerHTML = files
+      .map((f) => {
+        const active = f.path === activeFilePath;
+        const badge = fileBadgeInfo(f.path);
+        return `<div class="pg-tree-item${active ? " is-active" : ""}" role="treeitem" aria-selected="${active ? "true" : "false"}" data-tree-select="${esc(f.path)}">
+          <span class="pg-file-ts-dot ${badge.cls}" aria-hidden="true">${badge.label}</span>
+          <span class="pg-tree-name" title="${esc(f.path)}">${esc(f.path)}</span>
+          ${canClose ? `<button type="button" class="pg-tree-del" data-tree-del="${esc(f.path)}" aria-label="Delete ${esc(f.path)}" title="Delete">&times;</button>` : ""}
+        </div>`;
+      })
+      .join("");
+
+    fileTreeEl.querySelectorAll("[data-tree-select]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const path = row.getAttribute("data-tree-select");
+        if (path) selectFile(path);
+      });
+    });
+
+    fileTreeEl.querySelectorAll("[data-tree-del]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const path = btn.getAttribute("data-tree-del");
+        if (path) deleteFileByPath(path);
+      });
+    });
+  }
+
   function renderFileTabs(): void {
     const tabsHtml = files
       .map((f) => {
@@ -1089,25 +1154,16 @@ function sampleBodyFromSchema(
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const path = btn.getAttribute("data-delete-file");
-        if (!path || files.length <= 1) return;
-        files = files.filter((f) => f.path !== path);
-        if (activeFilePath === path) {
-          activeFilePath = files[0]!.path;
-        }
-        editorAdapter.syncFiles(files, activeFilePath);
-        renderFileTabs();
-        void bootCurrentProject(true, false);
+        if (path) deleteFileByPath(path);
       });
     });
 
-    document.getElementById("pg-add-file-btn")?.addEventListener("click", () => {
-      const promptMsg =
-        LANG === "vi"
-          ? "Nhập tên file (hỗ trợ .ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):"
-          : "Enter file name (.ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):";
-      const raw = window.prompt(promptMsg, "widget.tsx");
-      if (raw) createAndOpenFile(raw);
-    });
+    document
+      .getElementById("pg-add-file-btn")
+      ?.addEventListener("click", promptNewFile);
+
+    renderFileTree();
+    syncBreadcrumbs();
   }
 
   function selectFile(path: string): void {
@@ -2027,8 +2083,7 @@ function sampleBodyFromSchema(
         const name = btn.getAttribute("data-create-ext");
         if (!name) return;
         createAndOpenFile(name);
-        if (extDrawerEl) extDrawerEl.hidden = true;
-        extToggleBtn?.setAttribute("aria-expanded", "false");
+        setExtensionsOpen(false);
       });
     });
 
@@ -2049,18 +2104,56 @@ function sampleBodyFromSchema(
     });
   }
 
+  // Explorer Sidebar Toggle (default collapsed on narrower viewports < 1280px)
+  const setExplorerOpen = (open: boolean): void => {
+    if (!explorerEl || !explorerToggleBtn) return;
+    explorerEl.classList.toggle("is-collapsed", !open);
+    explorerToggleBtn.classList.toggle("is-active", open);
+    explorerToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    editorAdapter.layout();
+  };
+  setExplorerOpen(window.innerWidth >= 1280);
+
+  explorerToggleBtn?.addEventListener("click", () => {
+    if (!explorerEl) return;
+    setExplorerOpen(explorerEl.classList.contains("is-collapsed"));
+  });
+
+  explorerAddBtn?.addEventListener("click", promptNewFile);
+
+  // Desktop / Mobile Preview Viewport Switch
+  const setPreviewViewport = (mode: "desktop" | "mobile"): void => {
+    const isMobile = mode === "mobile";
+    previewStageEl?.classList.toggle("is-mobile", isMobile);
+    vpDesktopBtn?.classList.toggle("is-active", !isMobile);
+    vpDesktopBtn?.setAttribute("aria-pressed", !isMobile ? "true" : "false");
+    vpMobileBtn?.classList.toggle("is-active", isMobile);
+    vpMobileBtn?.setAttribute("aria-pressed", isMobile ? "true" : "false");
+  };
+  vpDesktopBtn?.addEventListener("click", () => setPreviewViewport("desktop"));
+  vpMobileBtn?.addEventListener("click", () => setPreviewViewport("mobile"));
+
+  const setExtensionsOpen = (open: boolean): void => {
+    if (!extDrawerEl) return;
+    extDrawerEl.hidden = !open;
+    extToggleBtn?.classList.toggle("is-active", open);
+    extToggleBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) renderExtensionsDrawer();
+  };
+
   extToggleBtn?.addEventListener("click", () => {
     if (!extDrawerEl) return;
-    const willOpen = extDrawerEl.hidden;
-    extDrawerEl.hidden = !willOpen;
-    extToggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
-    if (willOpen) renderExtensionsDrawer();
+    setExtensionsOpen(Boolean(extDrawerEl.hidden));
   });
 
   extCloseBtn?.addEventListener("click", () => {
-    if (!extDrawerEl) return;
-    extDrawerEl.hidden = true;
-    extToggleBtn?.setAttribute("aria-expanded", "false");
+    setExtensionsOpen(false);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && extDrawerEl && !extDrawerEl.hidden) {
+      setExtensionsOpen(false);
+    }
   });
 
   runBtn.addEventListener("click", () => {
