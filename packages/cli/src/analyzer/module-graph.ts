@@ -705,6 +705,29 @@ function detectProviderCycles(
   return cycles;
 }
 
+function hasInternalClassMarkerProperty(cls: ClassDeclaration): boolean {
+  for (const prop of cls.getProperties()) {
+    if (!prop.isStatic()) continue;
+    const rawName = prop.getNameNode().getText().trim();
+    if (
+      !/^\[(?:\s*[A-Za-z_$][A-Za-z0-9_$.]*\.)?INTERNAL_CLASS_MARKER_SYMBOL\s*\]$/.test(
+        rawName,
+      )
+    ) {
+      continue;
+    }
+    const init = unwrapParensExpr(prop.getInitializer());
+    if (
+      init &&
+      (init.getKind() === SyntaxKind.TrueKeyword ||
+        init.getText().trim() === "true")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Extracts a static `@Module` / `@AutoModule` / `@Injectable` / `@Controller` / Repository
  * dependency graph across the workspace without executing user code.
@@ -724,7 +747,8 @@ export function buildStaticModuleGraph(
   const globalConfigurableBaseNames = new Set<string>();
   let hasAutoRegisteredRepositories = false;
 
-  const MARK_INTERNAL_RE = /\bDecoratorRegistry\.markInternal\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)/g;
+  const MARK_INTERNAL_RE =
+    /\bDecoratorRegistry\.markInternal\(\s*([^)]+)\)/g;
   const GLOBAL_CONFIGURABLE_RE =
     /\b(?:export\s+)?const\s*\{[^}]*\bConfigurableModuleClass(?:\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*))?[^}]*\}\s*=\s*new\s+ConfigurableModuleBuilder\b[\s\S]*?\.setExtras\(\s*\{[^}]*\bisGlobal\s*:\s*true\b/g;
 
@@ -736,7 +760,14 @@ export function buildStaticModuleGraph(
     const fullText = sf.getText();
     if (fullText.includes("markInternal")) {
       for (const m of fullText.matchAll(MARK_INTERNAL_RE)) {
-        if (m[1]) internalClassNames.add(m[1]);
+        const argList = m[1];
+        if (!argList) continue;
+        for (const rawArg of argList.split(",")) {
+          const trimmed = rawArg.trim();
+          if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(trimmed)) {
+            internalClassNames.add(trimmed);
+          }
+        }
       }
     }
     if (fullText.includes("ConfigurableModuleBuilder") && fullText.includes("isGlobal")) {
@@ -902,7 +933,9 @@ export function buildStaticModuleGraph(
           ),
           scope: extractInjectableScope(cls),
           ...(cls.isAbstract() ? { isAbstract: true } : {}),
-          ...(internalClassNames.has(name) ? { isInternal: true } : {}),
+          ...(internalClassNames.has(name) || hasInternalClassMarkerProperty(cls)
+            ? { isInternal: true }
+            : {}),
           sourceFile: filePath,
           location: nodeToLocation(cls.getNameNode() ?? cls),
           dependencies: extractConstructorDeps(

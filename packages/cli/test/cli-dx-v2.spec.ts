@@ -415,7 +415,8 @@ describe("Static DI Analyzer v2 (BUNEST008–011)", () => {
       "src/decorators.ts":
         DECORATORS_STUB +
         `
-        export const DecoratorRegistry = { markInternal(_cls: unknown) {} };
+        export const DecoratorRegistry = { markInternal(..._cls: unknown[]) {} };
+        export const INTERNAL_CLASS_MARKER_SYMBOL = Symbol.for("bunest.internal.class");
         export function Repository(_e?: unknown): ClassDecorator { return () => {}; }
         export class ConfigurableModuleBuilder<T = unknown> {
           setClassMethodName(_n: string) { return this; }
@@ -437,7 +438,13 @@ describe("Static DI Analyzer v2 (BUNEST008–011)", () => {
         export interface PipeOpts { strict?: boolean; }
       `,
       "src/internal-and-overloaded.ts": `
-        import { DecoratorRegistry, Inject, Injectable, Optional } from "./decorators";
+        import {
+          DecoratorRegistry,
+          INTERNAL_CLASS_MARKER_SYMBOL,
+          Inject,
+          Injectable,
+          Optional,
+        } from "./decorators";
         import type { InternalHost, PipeOpts, StorageLike } from "./contracts";
 
         export const PIPE_OPTS = Symbol("PIPE_OPTS");
@@ -446,7 +453,18 @@ describe("Static DI Analyzer v2 (BUNEST008–011)", () => {
         export class InternalLoader {
           constructor(private readonly host: InternalHost) {}
         }
-        DecoratorRegistry.markInternal(InternalLoader);
+
+        @Injectable()
+        export class InternalSiblingLoader {
+          constructor(private readonly host: InternalHost) {}
+        }
+        DecoratorRegistry.markInternal(InternalLoader, InternalSiblingLoader);
+
+        @Injectable()
+        export class InternalMarkerPipe {
+          static readonly [INTERNAL_CLASS_MARKER_SYMBOL] = true;
+          constructor(private readonly host: InternalHost) {}
+        }
 
         @Injectable()
         export class OverloadedPipe {
