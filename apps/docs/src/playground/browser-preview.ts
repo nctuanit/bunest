@@ -278,8 +278,13 @@ export function buildPreviewBridgeScript(channelToken: string): string {
 })();`);
 }
 
-function injectBridgeIntoHtml(html: string, channelToken: string): string {
-  const injection = `<base href="http://bunest.local/" />\n<script>${buildPreviewBridgeScript(channelToken)}</script>`;
+function injectBridgeIntoHtml(
+  html: string,
+  channelToken: string,
+  theme: "dark" | "light" = "dark",
+): string {
+  const themeInit = `try{document.documentElement.setAttribute("data-theme",${JSON.stringify(theme)});}catch(e){}`;
+  const injection = `<base href="http://bunest.local/" />\n<script>${themeInit}${buildPreviewBridgeScript(channelToken)}</script>`;
   if (/<head[^>]*>/i.test(html)) {
     return html.replace(/<head[^>]*>/i, (m) => `${m}\n${injection}`);
   }
@@ -339,7 +344,7 @@ export function buildPreviewSrcDoc(params: BuildPreviewDocParams): string {
     ct.includes("application/xhtml") ||
     (!ct && /^\s*(<!doctype\s+html|<html\b)/i.test(params.bodyText))
   ) {
-    return injectBridgeIntoHtml(params.bodyText, params.channelToken);
+    return injectBridgeIntoHtml(params.bodyText, params.channelToken, params.theme);
   }
 
   const isDark = params.theme === "dark";

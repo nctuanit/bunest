@@ -100,11 +100,11 @@ interface PgCopy {
 
 const COPY: Record<Lang, PgCopy> = {
   en: {
-    runBtn: "Run / Reboot",
-    running: "Booting…",
+    runBtn: "Run",
+    running: "Running…",
     resetBtn: "Reset",
-    shareBtn: "Share URL",
-    sharedBtn: "Link Copied!",
+    shareBtn: "Share",
+    sharedBtn: "Copied!",
     sendBtn: "Send",
     sending: "Sending…",
     newFilePrompt: "Enter file name (e.g. logger.guard.ts):",
@@ -152,11 +152,11 @@ const COPY: Record<Lang, PgCopy> = {
     initTimeLabel: "Init time",
   },
   vi: {
-    runBtn: "Chạy / Khởi động lại",
-    running: "Đang khởi động…",
+    runBtn: "Chạy",
+    running: "Đang chạy…",
     resetBtn: "Khôi phục",
-    shareBtn: "Chia sẻ URL",
-    sharedBtn: "Đã chép link!",
+    shareBtn: "Chia sẻ",
+    sharedBtn: "Đã chép!",
     sendBtn: "Gửi",
     sending: "Đang gửi…",
     newFilePrompt: "Nhập tên file mới (vd: logger.guard.ts):",
@@ -961,7 +961,7 @@ function sampleBodyFromSchema(
         const active = f.path === activeFilePath;
         const canClose = files.length > 1;
         return `<div class="pg-file-tab${active ? " is-active" : ""}" data-file-path="${esc(f.path)}">
-          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}">${esc(f.path)}</button>
+          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}"><span class="pg-file-ts-dot" aria-hidden="true">TS</span><span>${esc(f.path)}</span></button>
           ${canClose ? `<button type="button" class="pg-file-close" data-delete-file="${esc(f.path)}" aria-label="Close ${esc(f.path)}">&times;</button>` : ""}
         </div>`;
       })
@@ -1097,6 +1097,12 @@ function sampleBodyFromSchema(
     statusPill.innerHTML = `<span class="pg-status-dot"></span><span>${esc(text)}</span>`;
   }
 
+  const setButtonLabel = (btn: HTMLButtonElement, text: string): void => {
+    const span = btn.querySelector("span");
+    if (span) span.textContent = text;
+    else btn.textContent = text;
+  };
+
   async function bootCurrentProject(
     runLiveRefresh: boolean,
     fromLiveTyping = false,
@@ -1109,7 +1115,7 @@ function sampleBodyFromSchema(
     isBooting = true;
     stopReplay();
     runBtn.disabled = true;
-    runBtn.textContent = T.running;
+    setButtonLabel(runBtn, T.running);
     setStatus("booting", T.statusBooting);
 
     try {
@@ -1201,7 +1207,7 @@ function sampleBodyFromSchema(
     } finally {
       isBooting = false;
       runBtn.disabled = false;
-      runBtn.textContent = T.runBtn;
+      setButtonLabel(runBtn, T.runBtn);
       if (pendingReboot) {
         const autoRef = pendingRebootAutoRefresh;
         pendingReboot = false;
@@ -1328,7 +1334,8 @@ function sampleBodyFromSchema(
   }
 
   function renderPipelinePanel(): void {
-    const panel = tabPanels.get("pipeline");
+    const panel =
+      document.getElementById("pg-pipeline-content") ?? tabPanels.get("pipeline");
     if (!panel) return;
 
     if (!lastHttp) {
@@ -1846,10 +1853,10 @@ function sampleBodyFromSchema(
     try {
       await navigator.clipboard.writeText(url.toString());
     } catch {}
-    shareBtn.textContent = T.sharedBtn;
+    setButtonLabel(shareBtn, T.sharedBtn);
     shareBtn.classList.add("is-copied");
     setTimeout(() => {
-      shareBtn.textContent = T.shareBtn;
+      setButtonLabel(shareBtn, T.shareBtn);
       shareBtn.classList.remove("is-copied");
     }, 1800);
   });
