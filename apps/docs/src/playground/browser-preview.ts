@@ -344,8 +344,8 @@ export function buildPreviewSrcDoc(params: BuildPreviewDocParams): string {
   const isVi = params.lang === "vi";
   const bg = isDark ? "#282c34" : "#fafafa";
   const card = isDark ? "#21252b" : "#ffffff";
-  const border = isDark ? "#323842" : "#dbdbdc";
-  const text = isDark ? "#abb2bf" : "#383a42";
+  const border = isDark ? "rgba(255,255,255,0.08)" : "rgba(56,58,66,0.12)";
+  const text = isDark ? "#d7dae0" : "#383a42";
   const muted = isDark ? "#7f848e" : "#84868f";
   const tone =
     params.status >= 200 && params.status < 300
@@ -410,29 +410,29 @@ export function buildPreviewSrcDoc(params: BuildPreviewDocParams): string {
 <meta charset="utf-8" />
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 18px; background: ${bg}; color: ${text}; font: 13.5px/1.55 Inter, system-ui, -apple-system, sans-serif; }
+  body { margin: 0; padding: 20px; background: ${bg}; color: ${text}; font: 13px/1.55 "Inter", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, sans-serif; -webkit-font-smoothing: antialiased; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-  .status { padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 12px; color: #fff; background: ${tone}; }
-  .method { padding: 3px 8px; border-radius: 6px; font-weight: 700; font-size: 11.5px; background: ${isDark ? "rgba(97,175,239,.16)" : "rgba(64,120,242,.12)"}; color: ${isDark ? "#61afef" : "#4078f2"}; }
-  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: ${isDark ? "#d7dae0" : text}; }
-  .ct { margin-left: auto; font-size: 11.5px; color: ${muted}; font-family: ui-monospace, monospace; }
-  .card { background: ${card}; border: 1px solid ${border}; border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
-  .card-head { padding: 9px 14px; border-bottom: 1px solid ${border}; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: ${muted}; }
-  pre { margin: 0; padding: 14px; overflow: auto; font: 12.5px/1.6 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .status { padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 11.5px; color: ${isDark ? "#181a1f" : "#ffffff"}; background: ${tone}; font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace; }
+  .method { padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px; font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace; background: ${isDark ? "rgba(97,175,239,.15)" : "rgba(64,120,242,.12)"}; color: ${isDark ? "#61afef" : "#4078f2"}; }
+  .path { font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace; font-size: 12.5px; font-weight: 600; color: ${text}; }
+  .ct { margin-left: auto; font-size: 11px; color: ${muted}; font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .card { background: ${card}; border: 1px solid ${border}; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+  .card-head { padding: 8px 14px; border-bottom: 1px solid ${border}; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: ${muted}; }
+  pre { margin: 0; padding: 14px; overflow: auto; font: 12.5px/1.6 "JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace; }
   .jk { color: ${isDark ? "#e06c75" : "#e45649"}; }
   .js { color: ${isDark ? "#98c379" : "#50a14f"}; }
   .jn { color: ${isDark ? "#d19a66" : "#986801"}; }
   .jb { color: ${isDark ? "#c678dd" : "#a626a4"}; font-weight: 600; }
-  .route-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
-  .route-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; border: 1px solid ${border}; text-decoration: none; color: ${text}; font-size: 12px; transition: border-color .15s, transform .15s; }
-  .route-pill:hover { border-color: ${isDark ? "#61afef" : "#4078f2"}; transform: translateY(-1px); }
-  .route-pill .m { font-size: 10px; font-weight: 800; color: ${isDark ? "#98c379" : "#50a14f"}; }
+  .route-pills { display: flex; flex-wrap: wrap; gap: 7px; padding: 12px 14px; }
+  .route-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; border: 1px solid ${border}; background: ${bg}; text-decoration: none; color: ${text}; font-size: 12px; transition: border-color .14s; }
+  .route-pill:hover { border-color: ${isDark ? "#61afef" : "#4078f2"}; }
+  .route-pill .m { font-size: 10px; font-weight: 800; color: ${isDark ? "#98c379" : "#50a14f"}; font-family: ui-monospace, monospace; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 6px 14px; border-bottom: 1px solid ${border}; font-family: ui-monospace, monospace; }
+  th, td { text-align: left; padding: 6px 14px; border-bottom: 1px solid ${border}; font-family: "JetBrains Mono", ui-monospace, monospace; }
   th { color: ${muted}; width: 180px; font-weight: 600; }
   tr:last-child th, tr:last-child td { border-bottom: none; }
   .tip { padding: 10px 14px; border-radius: 9px; border: 1px dashed ${border}; color: ${muted}; font-size: 12px; }
-  .tip code { color: ${isDark ? "#e5c07b" : "#c18401"}; font-family: ui-monospace, monospace; }
+  .tip code { color: ${isDark ? "#e5c07b" : "#c18401"}; font-family: "JetBrains Mono", ui-monospace, monospace; }
 </style>
 </head>
 <body>

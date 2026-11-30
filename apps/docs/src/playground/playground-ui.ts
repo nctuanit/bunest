@@ -464,8 +464,7 @@ function sampleBodyFromSchema(
   const explorerEl = document.getElementById("pg-explorer") as HTMLElement | null;
   const explorerAddBtn = document.getElementById("pg-explorer-add") as HTMLButtonElement | null;
   const fileTreeEl = document.getElementById("pg-file-tree") as HTMLElement | null;
-  const breadcrumbFileEl = document.getElementById("pg-bc-file") as HTMLElement | null;
-  const breadcrumbBadgeEl = document.getElementById("pg-bc-badge") as HTMLElement | null;
+  const presetBadgeEl = document.getElementById("pg-bc-badge") as HTMLElement | null;
   const fileTabsEl = document.getElementById("pg-file-tabs")!;
   const editorHost = document.getElementById("pg-editor-host")!;
   const cursorPosEl = document.getElementById("pg-cursor-pos")!;
@@ -489,8 +488,23 @@ function sampleBodyFromSchema(
   const browserXrayPill = document.getElementById("pg-browser-xray-pill") as HTMLButtonElement | null;
   const vpDesktopBtn = document.getElementById("pg-vp-desktop") as HTMLButtonElement | null;
   const vpMobileBtn = document.getElementById("pg-vp-mobile") as HTMLButtonElement | null;
+  const expandPreviewBtn = document.getElementById("pg-expand-preview") as HTMLButtonElement | null;
+  const mobCodeBtn = document.getElementById("pg-mob-code") as HTMLButtonElement | null;
+  const mobPreviewBtn = document.getElementById("pg-mob-preview") as HTMLButtonElement | null;
+  const toastEl = document.getElementById("pg-toast") as HTMLElement | null;
   const previewStageEl = document.getElementById("pg-preview-stage") as HTMLElement | null;
   const previewIframe = document.getElementById("pg-preview-iframe") as HTMLIFrameElement | null;
+
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  const showToast = (msg: string): void => {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2000);
+  };
 
   const tabButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>("[data-pg-tab]"),
@@ -614,12 +628,20 @@ function sampleBodyFromSchema(
   });
 
   // -------------------------------------------------------------------------
-  // Split-pane Horizontal Resize Handle
+  // Split-pane Horizontal Resize Handle (persisted + double-click reset 50/50)
   // -------------------------------------------------------------------------
   const splitEl = document.getElementById("pg-split");
   const dividerEl = document.getElementById("pg-divider");
   if (splitEl && dividerEl) {
+    try {
+      const savedSplit = Number(localStorage.getItem("bunest-pg-split"));
+      if (Number.isFinite(savedSplit) && savedSplit >= 28 && savedSplit <= 72) {
+        splitEl.style.setProperty("--pg-left-col", `${savedSplit.toFixed(1)}%`);
+      }
+    } catch {}
+
     let dragging = false;
+    let lastPct = 50;
     dividerEl.addEventListener("pointerdown", (e) => {
       dragging = true;
       dividerEl.setPointerCapture(e.pointerId);
@@ -628,17 +650,29 @@ function sampleBodyFromSchema(
     dividerEl.addEventListener("pointermove", (e) => {
       if (!dragging) return;
       const rect = splitEl.getBoundingClientRect();
-      const pct = Math.min(72, Math.max(28, ((e.clientX - rect.left) / rect.width) * 100));
-      splitEl.style.setProperty("--pg-left-col", `${pct.toFixed(1)}%`);
+      lastPct = Math.min(72, Math.max(28, ((e.clientX - rect.left) / rect.width) * 100));
+      splitEl.style.setProperty("--pg-left-col", `${lastPct.toFixed(1)}%`);
       editorAdapter.layout();
     });
     const endDrag = () => {
+      if (!dragging) return;
       dragging = false;
       document.body.classList.remove("pg-resizing");
+      try {
+        localStorage.setItem("bunest-pg-split", lastPct.toFixed(1));
+      } catch {}
       editorAdapter.layout();
     };
     dividerEl.addEventListener("pointerup", endDrag);
     dividerEl.addEventListener("pointercancel", endDrag);
+    dividerEl.addEventListener("dblclick", () => {
+      lastPct = 50;
+      splitEl.style.setProperty("--pg-left-col", "50%");
+      try {
+        localStorage.removeItem("bunest-pg-split");
+      } catch {}
+      editorAdapter.layout();
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -661,7 +695,8 @@ function sampleBodyFromSchema(
     if (!browserXrayPill) return;
     browserXrayPill.hidden = false;
     browserXrayPill.className = `pg-browser-xray-pill ${statusClass(status)}`;
-    browserXrayPill.textContent = `${method} ${path} → ${status} • ${durationMs}ms • X-Ray →`;
+    browserXrayPill.textContent = `${status} · ${durationMs}ms · X-Ray`;
+    browserXrayPill.title = `${method} ${path} → ${status} (${durationMs}ms) — Open 11-Stage Pipeline X-Ray`;
   }
 
   function renderPreviewIframeFromResponse(res: {
@@ -1001,8 +1036,7 @@ function sampleBodyFromSchema(
   // -------------------------------------------------------------------------
   function renderPresetOptions(): void {
     presetSelect.innerHTML = PLAYGROUND_PRESETS.map(
-      (p) =>
-        `<option value="${esc(p.id)}">${esc(p.title[LANG])} (${esc(p.badge)})</option>`,
+      (p) => `<option value="${esc(p.id)}">${esc(p.title[LANG])}</option>`,
     ).join("");
   }
 
@@ -1093,8 +1127,7 @@ function sampleBodyFromSchema(
   }
 
   function syncBreadcrumbs(): void {
-    if (breadcrumbFileEl) breadcrumbFileEl.textContent = activeFilePath;
-    if (breadcrumbBadgeEl) breadcrumbBadgeEl.textContent = activePreset.badge;
+    if (presetBadgeEl) presetBadgeEl.textContent = activePreset.badge;
   }
 
   function renderFileTree(): void {
@@ -1286,7 +1319,7 @@ function sampleBodyFromSchema(
         editorAdapter.setDiagnostics([]);
         setStatus(
           "ready",
-          `${liveMode ? "Live" : T.statusReady} • ${msg.result.bootMs}ms • ${msg.result.routes.length} routes`,
+          `${msg.result.bootMs}ms · ${msg.result.routes.length} routes`,
         );
         compileMetaEl.textContent = `TS ${msg.result.transpileMs}ms • Boot ${msg.result.bootMs}ms`;
         renderDiGraphPanel();
@@ -1975,6 +2008,7 @@ function sampleBodyFromSchema(
 
   formatBtn?.addEventListener("click", () => {
     editorAdapter.formatDocument();
+    showToast(LANG === "vi" ? "Đã định dạng code" : "Document formatted");
   });
 
   // -------------------------------------------------------------------------
@@ -2104,22 +2138,58 @@ function sampleBodyFromSchema(
     });
   }
 
-  // Explorer Sidebar Toggle (default collapsed on narrower viewports < 1280px)
-  const setExplorerOpen = (open: boolean): void => {
+  // Explorer Sidebar Toggle (persisted; default collapsed below 1600px so Monaco has maximum width)
+  const setExplorerOpen = (open: boolean, persist = false): void => {
     if (!explorerEl || !explorerToggleBtn) return;
     explorerEl.classList.toggle("is-collapsed", !open);
     explorerToggleBtn.classList.toggle("is-active", open);
     explorerToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    if (persist) {
+      try {
+        localStorage.setItem("bunest-pg-explorer", open ? "1" : "0");
+      } catch {}
+    }
     editorAdapter.layout();
   };
-  setExplorerOpen(window.innerWidth >= 1280);
+  let initialExplorerOpen = window.innerWidth >= 1600;
+  try {
+    const savedExp = localStorage.getItem("bunest-pg-explorer");
+    if (savedExp === "1") initialExplorerOpen = true;
+    else if (savedExp === "0") initialExplorerOpen = false;
+  } catch {}
+  setExplorerOpen(initialExplorerOpen, false);
 
   explorerToggleBtn?.addEventListener("click", () => {
     if (!explorerEl) return;
-    setExplorerOpen(explorerEl.classList.contains("is-collapsed"));
+    setExplorerOpen(explorerEl.classList.contains("is-collapsed"), true);
   });
 
   explorerAddBtn?.addEventListener("click", promptNewFile);
+
+  // Expand / Restore Right Pane Fullscreen Toggle
+  const setPreviewExpanded = (expanded: boolean): void => {
+    splitEl?.classList.toggle("is-preview-expanded", expanded);
+    expandPreviewBtn?.classList.toggle("is-active", expanded);
+    expandPreviewBtn?.setAttribute("aria-pressed", expanded ? "true" : "false");
+    if (!expanded) editorAdapter.layout();
+  };
+  expandPreviewBtn?.addEventListener("click", () => {
+    if (!splitEl) return;
+    setPreviewExpanded(!splitEl.classList.contains("is-preview-expanded"));
+  });
+
+  // Mobile Code / Preview View Switcher (< 900px)
+  const setMobilePane = (mode: "code" | "preview"): void => {
+    const isPrev = mode === "preview";
+    splitEl?.classList.toggle("is-mob-preview", isPrev);
+    mobCodeBtn?.classList.toggle("is-active", !isPrev);
+    mobCodeBtn?.setAttribute("aria-selected", !isPrev ? "true" : "false");
+    mobPreviewBtn?.classList.toggle("is-active", isPrev);
+    mobPreviewBtn?.setAttribute("aria-selected", isPrev ? "true" : "false");
+    if (!isPrev) editorAdapter.layout();
+  };
+  mobCodeBtn?.addEventListener("click", () => setMobilePane("code"));
+  mobPreviewBtn?.addEventListener("click", () => setMobilePane("preview"));
 
   // Desktop / Mobile Preview Viewport Switch
   const setPreviewViewport = (mode: "desktop" | "mobile"): void => {
@@ -2151,8 +2221,11 @@ function sampleBodyFromSchema(
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && extDrawerEl && !extDrawerEl.hidden) {
+    if (e.key !== "Escape") return;
+    if (extDrawerEl && !extDrawerEl.hidden) {
       setExtensionsOpen(false);
+    } else if (splitEl?.classList.contains("is-preview-expanded")) {
+      setPreviewExpanded(false);
     }
   });
 
@@ -2166,6 +2239,7 @@ function sampleBodyFromSchema(
     url.hash = "";
     history.replaceState({}, "", url.toString());
     loadPreset(activePreset);
+    showToast(LANG === "vi" ? "Đã khôi phục mã nguồn mẫu" : "Preset reset to default");
   });
 
   shareBtn.addEventListener("click", async () => {
@@ -2188,12 +2262,11 @@ function sampleBodyFromSchema(
     try {
       await navigator.clipboard.writeText(url.toString());
     } catch {}
-    setButtonLabel(shareBtn, T.sharedBtn);
     shareBtn.classList.add("is-copied");
+    showToast(LANG === "vi" ? "Đã sao chép link chia sẻ!" : "Share URL copied to clipboard!");
     setTimeout(() => {
-      setButtonLabel(shareBtn, T.shareBtn);
       shareBtn.classList.remove("is-copied");
-    }, 1800);
+    }, 1600);
   });
 
   sendBtn.addEventListener("click", () => void sendCurrentRequest());
