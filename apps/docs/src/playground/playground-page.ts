@@ -57,10 +57,11 @@ export function renderPlaygroundHtml(
     (function() {
       try {
         var saved = localStorage.getItem('bunest-docs-theme');
-        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var theme = saved || (prefersDark ? 'dark' : 'light');
+        var theme = saved || 'dark';
         document.documentElement.setAttribute('data-theme', theme);
-      } catch (e) {}
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
     })();
   </script>
   <link rel="stylesheet" href="${assetUrl("/assets/styles.css")}" />

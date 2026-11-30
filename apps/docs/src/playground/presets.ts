@@ -264,7 +264,7 @@ export class AppController {
     const html = renderTaskBoardHtml({
       title: "Bunest Live Task Studio",
       subtitle: "Real @bunest/core + ValidationPipe running in your browser",
-      accent: "#e0234e",
+      accent: "#61afef",
     });
     return new Response(html, {
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -399,8 +399,8 @@ export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
     "<!DOCTYPE html>",
     '<html lang="en"><head><meta charset="utf-8" />',
     "<style>",
-    ":root { --acc: " + opts.accent + "; --bg: #f8fafc; --bg-glow: rgba(224,35,78,.07); --card: #ffffff; --line: #e2e8f0; --fg: #0f172a; --mut: #64748b; --shadow: 0 2px 10px rgba(15,23,42,.05); }",
-    "[data-theme='dark'] { --bg: #0b0f17; --bg-glow: rgba(224,35,78,.14); --card: #121826; --line: rgba(148,163,184,.16); --fg: #eef2f8; --mut: #8b9bb4; --shadow: 0 6px 20px rgba(0,0,0,.28); }",
+    ":root { --acc: " + opts.accent + "; --bg: #fafafa; --bg-glow: rgba(64,120,242,.08); --card: #ffffff; --line: #dbdbdc; --fg: #383a42; --mut: #84868f; --shadow: 0 2px 10px rgba(56,58,66,.06); }",
+    "[data-theme='dark'] { --bg: #282c34; --bg-glow: rgba(97,175,239,.13); --card: #21252b; --line: #323842; --fg: #d7dae0; --mut: #7f848e; --shadow: 0 6px 20px rgba(0,0,0,.24); }",
     "* { box-sizing: border-box; }",
     "body { margin: 0; padding: 24px 20px; min-height: 100vh; background: radial-gradient(640px 260px at 50% -60px, var(--bg-glow), transparent 70%), var(--bg); color: var(--fg); font: 14px/1.5 Inter, system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }",
     ".wrap { max-width: 620px; margin: 0 auto; }",
@@ -418,7 +418,7 @@ export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
     "input:focus, select:focus { border-color: var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent); }",
     "button { border: 0; border-radius: 10px; padding: 9px 15px; font: inherit; font-weight: 600; cursor: pointer; transition: filter .15s, transform .1s, border-color .15s; }",
     "button:active { transform: scale(.98); }",
-    ".btn-primary { background: linear-gradient(135deg, var(--acc), #ff4b72); color: #fff; box-shadow: 0 3px 12px color-mix(in srgb, var(--acc) 32%, transparent); }",
+    ".btn-primary { background: linear-gradient(135deg, var(--acc), #528bff); color: #fff; box-shadow: 0 3px 12px color-mix(in srgb, var(--acc) 30%, transparent); }",
     ".btn-primary:hover { filter: brightness(1.06); }",
     ".btn-ghost { background: var(--card); color: var(--mut); border: 1px solid var(--line); padding: 6px 11px; font-size: 12px; }",
     ".btn-ghost:hover { color: var(--fg); border-color: var(--acc); }",
@@ -720,12 +720,12 @@ export class AppController {
 }
 
 [data-theme="dark"] {
-  --bg: #0b0f17;
-  --card: #121826;
-  --line: rgba(148, 163, 184, 0.18);
-  --fg: #eef2f8;
-  --mut: #8b9bb4;
-  --acc: #ff3864;
+  --bg: #282c34;
+  --card: #21252b;
+  --line: #323842;
+  --fg: #d7dae0;
+  --mut: #7f848e;
+  --acc: #61afef;
 }
 
 * { box-sizing: border-box; }
@@ -819,7 +819,7 @@ h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
   border: 0;
   border-radius: 8px;
   padding: 7px 13px;
-  background: linear-gradient(135deg, var(--acc), #ff577d);
+  background: linear-gradient(135deg, var(--acc), #528bff);
   color: #fff;
   font: inherit;
   font-size: 12.5px;
@@ -842,14 +842,14 @@ h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
   word-break: break-all;
 }
 
-[data-theme="dark"] .out { background: #080b11; }
+[data-theme="dark"] .out { background: #1b1f27; }
 `,
       },
       {
         path: "theme.json",
         content: `{
   "version": "TS 5.9 + TSX",
-  "accent": "#e0234e",
+  "accent": "#61afef",
   "tagline": "Edit app.tsx, styles.css, theme.json, or .env and watch live reload!"
 }
 `,

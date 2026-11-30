@@ -294,13 +294,6 @@ function injectBridgeIntoHtml(
   return `<!DOCTYPE html><html><head><meta charset="utf-8" />${injection}</head><body>${html}</body></html>`;
 }
 
-function statusTone(status: number): string {
-  if (status >= 200 && status < 300) return "#10b981";
-  if (status >= 300 && status < 400) return "#38bdf8";
-  if (status >= 400 && status < 500) return "#f59e0b";
-  return "#f43f5e";
-}
-
 function highlightJsonHtml(raw: string): string {
   let pretty = raw;
   try {
@@ -349,12 +342,19 @@ export function buildPreviewSrcDoc(params: BuildPreviewDocParams): string {
 
   const isDark = params.theme === "dark";
   const isVi = params.lang === "vi";
-  const bg = isDark ? "#0d111a" : "#f8fafc";
-  const card = isDark ? "#131926" : "#ffffff";
-  const border = isDark ? "#232e44" : "#e2e8f0";
-  const text = isDark ? "#e6edf3" : "#0f172a";
-  const muted = isDark ? "#8b98b1" : "#64748b";
-  const tone = statusTone(params.status);
+  const bg = isDark ? "#282c34" : "#fafafa";
+  const card = isDark ? "#21252b" : "#ffffff";
+  const border = isDark ? "#323842" : "#dbdbdc";
+  const text = isDark ? "#abb2bf" : "#383a42";
+  const muted = isDark ? "#7f848e" : "#84868f";
+  const tone =
+    params.status >= 200 && params.status < 300
+      ? isDark ? "#98c379" : "#50a14f"
+      : params.status >= 300 && params.status < 400
+        ? isDark ? "#61afef" : "#4078f2"
+        : params.status >= 400 && params.status < 500
+          ? isDark ? "#e5c07b" : "#c18401"
+          : isDark ? "#e06c75" : "#e45649";
 
   // 2. SVG preview
   if (ct.includes("image/svg+xml")) {
@@ -413,26 +413,26 @@ export function buildPreviewSrcDoc(params: BuildPreviewDocParams): string {
   body { margin: 0; padding: 18px; background: ${bg}; color: ${text}; font: 13.5px/1.55 Inter, system-ui, -apple-system, sans-serif; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
   .status { padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 12px; color: #fff; background: ${tone}; }
-  .method { padding: 3px 8px; border-radius: 6px; font-weight: 700; font-size: 11.5px; background: rgba(224,35,78,.14); color: #f43f6b; }
-  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: ${text}; }
+  .method { padding: 3px 8px; border-radius: 6px; font-weight: 700; font-size: 11.5px; background: ${isDark ? "rgba(97,175,239,.16)" : "rgba(64,120,242,.12)"}; color: ${isDark ? "#61afef" : "#4078f2"}; }
+  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: ${isDark ? "#d7dae0" : text}; }
   .ct { margin-left: auto; font-size: 11.5px; color: ${muted}; font-family: ui-monospace, monospace; }
-  .card { background: ${card}; border: 1px solid ${border}; border-radius: 12px; overflow: hidden; margin-bottom: 14px; }
-  .card-head { padding: 9px 14px; border-bottom: 1px solid ${border}; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: ${muted}; }
+  .card { background: ${card}; border: 1px solid ${border}; border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+  .card-head { padding: 9px 14px; border-bottom: 1px solid ${border}; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: ${muted}; }
   pre { margin: 0; padding: 14px; overflow: auto; font: 12.5px/1.6 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .jk { color: ${isDark ? "#79c0ff" : "#0369a1"}; }
-  .js { color: ${isDark ? "#7ee787" : "#047857"}; }
-  .jn { color: ${isDark ? "#fbbf24" : "#b45309"}; }
-  .jb { color: ${isDark ? "#ff7b72" : "#c81643"}; font-weight: 600; }
+  .jk { color: ${isDark ? "#e06c75" : "#e45649"}; }
+  .js { color: ${isDark ? "#98c379" : "#50a14f"}; }
+  .jn { color: ${isDark ? "#d19a66" : "#986801"}; }
+  .jb { color: ${isDark ? "#c678dd" : "#a626a4"}; font-weight: 600; }
   .route-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
-  .route-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid ${border}; text-decoration: none; color: ${text}; font-size: 12px; transition: border-color .15s, transform .15s; }
-  .route-pill:hover { border-color: #e0234e; transform: translateY(-1px); }
-  .route-pill .m { font-size: 10px; font-weight: 800; color: #10b981; }
+  .route-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; border: 1px solid ${border}; text-decoration: none; color: ${text}; font-size: 12px; transition: border-color .15s, transform .15s; }
+  .route-pill:hover { border-color: ${isDark ? "#61afef" : "#4078f2"}; transform: translateY(-1px); }
+  .route-pill .m { font-size: 10px; font-weight: 800; color: ${isDark ? "#98c379" : "#50a14f"}; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 6px 14px; border-bottom: 1px solid ${border}; font-family: ui-monospace, monospace; }
   th { color: ${muted}; width: 180px; font-weight: 600; }
   tr:last-child th, tr:last-child td { border-bottom: none; }
-  .tip { padding: 10px 14px; border-radius: 10px; border: 1px dashed ${border}; color: ${muted}; font-size: 12px; }
-  .tip code { color: ${isDark ? "#fda4af" : "#be123c"}; font-family: ui-monospace, monospace; }
+  .tip { padding: 10px 14px; border-radius: 9px; border: 1px dashed ${border}; color: ${muted}; font-size: 12px; }
+  .tip code { color: ${isDark ? "#e5c07b" : "#c18401"}; font-family: ui-monospace, monospace; }
 </style>
 </head>
 <body>
@@ -464,11 +464,11 @@ export function buildPreviewErrorSrcDoc(params: {
   readonly lang: "en" | "vi";
 }): string {
   const isDark = params.theme === "dark";
-  const bg = isDark ? "#0d111a" : "#fff7f8";
-  const card = isDark ? "#1a1219" : "#ffffff";
-  const border = isDark ? "#5c2033" : "#fecdd3";
-  const text = isDark ? "#f8fafc" : "#1e293b";
-  const muted = isDark ? "#cbd5e1" : "#475569";
+  const bg = isDark ? "#282c34" : "#fafafa";
+  const card = isDark ? "#21252b" : "#ffffff";
+  const border = isDark ? "rgba(224,108,117,0.42)" : "rgba(228,86,73,0.38)";
+  const text = isDark ? "#d7dae0" : "#383a42";
+  const muted = isDark ? "#abb2bf" : "#585b66";
   const fixesHtml =
     params.fixes && params.fixes.length > 0
       ? `<ul>${params.fixes.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>`
@@ -479,10 +479,10 @@ export function buildPreviewErrorSrcDoc(params: {
 <head><meta charset="utf-8" />
 <style>
   body { margin: 0; padding: 24px; background: ${bg}; color: ${text}; font: 13.5px/1.6 Inter, system-ui, sans-serif; }
-  .box { max-width: 680px; margin: 12px auto; padding: 20px; border-radius: 14px; background: ${card}; border: 1px solid ${border}; }
-  .code { display: inline-block; padding: 3px 9px; border-radius: 6px; background: #e0234e; color: #fff; font: 700 12px ui-monospace, monospace; margin-bottom: 10px; }
-  h2 { margin: 0 0 8px; font-size: 16px; color: #f43f5e; }
-  pre { margin: 0 0 12px; padding: 12px; border-radius: 8px; background: ${isDark ? "#0b0e16" : "#f8fafc"}; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, monospace; }
+  .box { max-width: 680px; margin: 12px auto; padding: 20px; border-radius: 12px; background: ${card}; border: 1px solid ${border}; }
+  .code { display: inline-block; padding: 3px 9px; border-radius: 6px; background: #e06c75; color: #1b1f27; font: 700 12px ui-monospace, monospace; margin-bottom: 10px; }
+  h2 { margin: 0 0 8px; font-size: 16px; color: ${isDark ? "#e06c75" : "#e45649"}; }
+  pre { margin: 0 0 12px; padding: 12px; border-radius: 8px; background: ${isDark ? "#1b1f27" : "#f4f4f6"}; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, monospace; }
   ul { margin: 8px 0 0; padding-left: 18px; color: ${muted}; }
   li { margin-bottom: 4px; }
 </style></head>
