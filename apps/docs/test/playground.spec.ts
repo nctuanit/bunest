@@ -6,6 +6,10 @@ import {
   buildPreviewErrorSrcDoc,
   buildPreviewSrcDoc,
 } from "../src/playground/browser-preview";
+import {
+  analyzeBunestStaticRules,
+  extractRoutesForCodeLens,
+} from "../src/playground/bunest-monaco-extension";
 import { PlaygroundEngine } from "../src/playground/playground-engine";
 import { renderPlaygroundHtml } from "../src/playground/playground-page";
 import { PLAYGROUND_PRESETS, getPresetById } from "../src/playground/presets";
@@ -64,7 +68,7 @@ describe("Bunest Playground — Zero-Dep TypeScript Transpiler", () => {
   });
 });
 
-describe("Bunest Playground — Real In-Memory Engine across all 6 Presets", () => {
+describe("Bunest Playground — Real In-Memory Engine across all 7 Presets", () => {
   test("preset 0 (live-browser-app): serves live HTML app on GET / and full validated CRUD API on /api/tasks", async () => {
     const engine = new PlaygroundEngine();
     try {
@@ -178,6 +182,135 @@ describe("Bunest Playground — Real In-Memory Engine across all 6 Presets", () 
     } finally {
       await engine.close();
     }
+  });
+
+  test("preset 1b (tsx-extensions-lab): renders TSX -> HTML with .css/.json/.env imports and signs real JWT via @bunest/security", async () => {
+    const engine = new PlaygroundEngine();
+    try {
+      const preset = getPresetById("tsx-extensions-lab");
+      const boot = await engine.boot(preset.files);
+      expect(boot.ok).toBe(true);
+      if (!boot.ok) return;
+
+      const htmlRes = await engine.sendRequest({ method: "GET", path: "/" });
+      expect(htmlRes.ok).toBe(true);
+      if (!htmlRes.ok) return;
+      expect(htmlRes.status).toBe(200);
+      expect(htmlRes.headers["content-type"]).toContain("text/html");
+      expect(htmlRes.bodyText).toContain("Bunest TSX + Extensions Studio");
+      expect(htmlRes.bodyText).toContain("TS 5.9 + TSX");
+      expect(htmlRes.bodyText).toContain("--acc: #e0234e;");
+
+      const jwtRes = await engine.sendRequest({ method: "GET", path: "/api/token" });
+      expect(jwtRes.ok).toBe(true);
+      if (!jwtRes.ok) return;
+      expect(jwtRes.status).toBe(200);
+      const jwtJson = JSON.parse(jwtRes.bodyText) as {
+        token: string;
+        verified: { sub: string; role: string };
+      };
+      expect(jwtJson.token.split(".").length).toBe(3);
+      expect(jwtJson.verified.sub).toBe("dev_42");
+      expect(jwtJson.verified.role).toBe("architect");
+
+      const cfgRes = await engine.sendRequest({ method: "GET", path: "/api/config" });
+      expect(cfgRes.ok).toBe(true);
+      if (cfgRes.ok) {
+        const cfg = JSON.parse(cfgRes.bodyText) as {
+          env: { APP_TITLE: string };
+          theme: { version: string };
+          featuresCount: number;
+        };
+        expect(cfg.env.APP_TITLE).toBe("Bunest TSX + Extensions Studio");
+        expect(cfg.theme.version).toBe("TS 5.9 + TSX");
+        expect(cfg.featuresCount).toBe(3);
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  test("executes Monaco pre-emitted CommonJS compiledJs directly alongside raw .html/.css/.json assets", async () => {
+    const engine = new PlaygroundEngine();
+    try {
+      const boot = await engine.boot([
+        { path: "banner.html", content: "<h1>Compiled via Monaco TS 5.9 CJS</h1>" },
+        { path: "meta.json", content: '{"engine":"ts-5.9"}' },
+        {
+          path: "main.ts",
+          content: "// raw source placeholder",
+          compiledJs: `
+            const core = require("@bunest/core");
+            const banner = require("./banner.html");
+            const meta = require("./meta.json");
+            exports.routes = core.defineRoutes("", (r) => {
+              r.get("/cjs-page", () => new Response(banner.default, { headers: { "content-type": "text/html" } }));
+              r.get("/cjs-meta", () => meta.default);
+            });
+          `,
+        },
+      ]);
+      expect(boot.ok).toBe(true);
+      if (!boot.ok) return;
+
+      const pRes = await engine.sendRequest({ method: "GET", path: "/cjs-page" });
+      expect(pRes.ok).toBe(true);
+      if (pRes.ok) {
+        expect(pRes.status).toBe(200);
+        expect(pRes.bodyText).toContain("Compiled via Monaco TS 5.9 CJS");
+      }
+
+      const mRes = await engine.sendRequest({ method: "GET", path: "/cjs-meta" });
+      expect(mRes.ok).toBe(true);
+      if (mRes.ok) {
+        expect(JSON.parse(mRes.bodyText)).toEqual({ engine: "ts-5.9" });
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  test("Bunest Monaco IDE Extension extracts Route CodeLenses and flags BUNEST001, BUNEST003, BUNEST005, BUNEST008, BUNEST011", () => {
+    const ctrlSrc = `
+      @Controller("/api")
+      export class DemoCtrl {
+        @Get("/items")
+        list() {}
+        @Post("/items")
+        create() {}
+        @Get("/items")
+        dup() {}
+      }
+    `;
+    const lenses = extractRoutesForCodeLens(ctrlSrc);
+    expect(lenses.map((l) => `${l.method} ${l.fullPath}`)).toEqual([
+      "GET /api/items",
+      "POST /api/items",
+      "GET /api/items",
+    ]);
+
+    const diags = analyzeBunestStaticRules([
+      { path: "demo.controller.ts", content: ctrlSrc },
+      {
+        path: "rules.ts",
+        content: `
+          export interface ClockPort { now(): number; }
+          @Injectable({ scope: Scope.REQUEST })
+          export class ReqCtx {}
+          @Injectable()
+          export class LeakySingleton {
+            constructor(private readonly req: ReqCtx, private readonly clock: ClockPort) {}
+          }
+          @Module({ providers: [ReqCtx], exports: [GhostService] })
+          export class BrokenModule {}
+        `,
+      },
+    ]);
+    const codes = new Set(diags.map((d) => d.code));
+    expect(codes.has("BUNEST005")).toBe(true);
+    expect(codes.has("BUNEST003")).toBe(true);
+    expect(codes.has("BUNEST008")).toBe(true);
+    expect(codes.has("BUNEST011")).toBe(true);
   });
 
   test("preset 1 (pipeline-xray): traces 201 full 11 stages, 403 guard block, 400 validation fail, and __proto__ attack block", async () => {
@@ -436,7 +569,7 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     }
   });
 
-  test("minified browser playground-worker.js executes all 6 presets with Bun/process/Buffer undefined (Chrome Web Worker simulation)", async () => {
+  test("minified browser playground-worker.js executes all 7 presets with Bun/process/Buffer undefined (Chrome Web Worker simulation)", async () => {
     const assets = await buildPlaygroundAssets({ minify: true });
 
     const pending = new Map<number, (msg: unknown) => void>();

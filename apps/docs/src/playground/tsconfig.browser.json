@@ -8,6 +8,7 @@
   "include": [
     "./browser-preview.ts",
     "./bunest-dts.ts",
+    "./bunest-monaco-extension.ts",
     "./code-editor.ts",
     "./monaco-editor.ts",
     "./playground-ui.ts",

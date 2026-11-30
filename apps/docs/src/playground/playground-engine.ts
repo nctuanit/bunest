@@ -2,22 +2,30 @@
  * Core Bunest Interactive Playground runtime engine.
  *
  * Runs completely in-memory (both inside a browser Web Worker and directly in
- * `bun test`) against real `@bunest/core`, `@bunest/validation`, `@bunest/swagger`,
- * `@bunest/observability/devtools`, `@bunest/cache`, and `@bunest/messaging`.
+ * `bun test`) against 14 real `@bunest/*` packages, full Microsoft TypeScript 5.9
+ * emit (including JSX/TSX -> HTML), and multi-extension assets (.html/.css/.json/.env/.sql).
  */
+import * as BunestAi from "@bunest/ai";
 import * as BunestCache from "@bunest/cache";
 import * as BunestCore from "@bunest/core";
 import * as BunestCoreCommon from "@bunest/core/common";
 import * as BunestCoreHttp from "@bunest/core/http";
 import * as BunestCoreServerless from "@bunest/core/serverless";
+import * as BunestGraphql from "@bunest/graphql";
+import * as BunestMail from "@bunest/mail";
 import * as BunestMessaging from "@bunest/messaging";
 import * as BunestMessagingCqrs from "@bunest/messaging/cqrs";
 import * as BunestMessagingEvents from "@bunest/messaging/events";
 import * as BunestObservability from "@bunest/observability";
 import * as BunestDevtools from "@bunest/observability/devtools";
+import * as BunestResilience from "@bunest/resilience";
+import * as BunestSecurity from "@bunest/security";
+import * as BunestStorage from "@bunest/storage";
 import * as BunestSwagger from "@bunest/swagger";
+import * as BunestTesting from "@bunest/testing";
 import * as BunestValidation from "@bunest/validation";
 import * as BunestValidationSchema from "@bunest/validation/schema";
+import * as BunestWorkflows from "@bunest/workflows";
 import {
   parseTypeScript,
   type RawCallExpression,
@@ -28,6 +36,15 @@ import {
   type RawTypeReference,
 } from "../../../../packages/cli/src/ast/parser";
 import { SyntaxKind } from "../../../../packages/cli/src/ast/syntax-kind";
+import {
+  JsxFragment,
+  classifyFileExtension,
+  createJsxElement,
+  createRawHtmlVNode,
+  isJsxVNode,
+  jsxVNodeToResponse,
+  parseDotEnv,
+} from "./jsx-runtime";
 import type {
   PlaygroundBootResult,
   PlaygroundConsoleEntry,
@@ -97,11 +114,16 @@ function formatLogArg(arg: unknown): string {
 }
 
 function normalizeVirtualPath(rawPath: string): string {
-  let clean = rawPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
-  if (!clean.endsWith(".ts") && !clean.endsWith(".js")) {
-    clean = `${clean}.ts`;
+  const clean = rawPath
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/+/, "");
+  const baseName = clean.split("/").pop() ?? clean;
+  // Preserve dot-files like `.env` and any file that already carries an extension
+  if (baseName.startsWith(".") || baseName.includes(".")) {
+    return clean;
   }
-  return clean;
+  return `${clean}.ts`;
 }
 
 function resolveRelativeVirtualPath(
@@ -122,9 +144,16 @@ function resolveRelativeVirtualPath(
   const candidates = [
     base,
     `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.mts`,
     `${base}.js`,
+    `${base}.jsx`,
+    `${base}.mjs`,
+    `${base}.json`,
     `${base}/index.ts`,
+    `${base}/index.tsx`,
     `${base}/index.js`,
+    `${base}/index.jsx`,
   ];
   for (const cand of candidates) {
     if (fileMap.has(cand)) return cand;
@@ -178,6 +207,7 @@ function buildPartialAstGraph(
   >();
 
   for (const file of files) {
+    if (classifyFileExtension(file.path) !== "code") continue;
     let ast;
     try {
       ast = parseTypeScript(file.content, file.path);
@@ -406,6 +436,7 @@ export class PlaygroundEngine {
   private activeTraceEvents: BunestCore.PipelineStageEvent[] = [];
   private activeLogSink: PlaygroundConsoleEntry[] = [];
   private logSeq = 0;
+  private injectedEnvKeys: string[] = [];
 
   private pushLog(
     level: PlaygroundConsoleEntry["level"],
@@ -489,17 +520,93 @@ export class PlaygroundEngine {
         ),
     };
 
-    // 1. Normalize & transpile all project files
+    // 1. Normalize, inject .env files, and prepare code & asset modules
     const transpileStart = nowMs();
+    if (typeof process !== "undefined" && process.env) {
+      for (const prevKey of this.injectedEnvKeys) {
+        delete process.env[prevKey];
+      }
+      this.injectedEnvKeys = [];
+    }
+
     const normalizedFiles = files.map((f) => ({
       path: normalizeVirtualPath(f.path),
       content: f.content,
+      compiledJs: f.compiledJs,
+      kind: classifyFileExtension(normalizeVirtualPath(f.path)),
     }));
     const rawFileMap = new Map<string, string>();
-    const compiledFileMap = new Map<string, string>();
+    const assetModuleMap = new Map<string, Record<string, unknown>>();
+    const compiledFileMap = new Map<
+      string,
+      { readonly code: string; readonly format: "cjs" | "esm-compat" }
+    >();
+    let hasJsxFiles = false;
 
     for (const f of normalizedFiles) {
       rawFileMap.set(f.path, f.content);
+
+      if (f.kind === "env") {
+        const parsedEnv = parseDotEnv(f.content);
+        if (typeof process !== "undefined" && process.env) {
+          for (const [k, v] of Object.entries(parsedEnv)) {
+            process.env[k] = v;
+            this.injectedEnvKeys.push(k);
+          }
+        }
+        assetModuleMap.set(f.path, {
+          __esModule: true,
+          default: parsedEnv,
+          ...parsedEnv,
+        });
+        continue;
+      }
+
+      if (f.kind === "json") {
+        try {
+          const parsed = JSON.parse(f.content) as unknown;
+          const modObj: Record<string, unknown> = {
+            __esModule: true,
+            default: parsed,
+          };
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            Object.assign(modObj, parsed);
+          }
+          assetModuleMap.set(f.path, modObj);
+        } catch (jsonErr) {
+          return {
+            ok: false,
+            phase: "transpile",
+            name: "SyntaxError",
+            message: `Invalid JSON in ${f.path}: ${jsonErr instanceof Error ? jsonErr.message : String(jsonErr)}`,
+            file: f.path,
+            line: 1,
+            column: 1,
+            logs,
+          };
+        }
+        continue;
+      }
+
+      if (f.kind === "text") {
+        assetModuleMap.set(f.path, {
+          __esModule: true,
+          default: f.content,
+          content: f.content,
+        });
+        continue;
+      }
+
+      if (/\.[jt]sx$/i.test(f.path)) {
+        hasJsxFiles = true;
+      }
+
+      // Prefer official Microsoft TypeScript 5.9 emit when supplied by Monaco Editor
+      if (typeof f.compiledJs === "string" && f.compiledJs.length > 0) {
+        compiledFileMap.set(f.path, { code: f.compiledJs, format: "cjs" });
+        continue;
+      }
+
       const res = transpileTypeScriptModule(f.content, f.path);
       if (res.diagnostics.length > 0) {
         const first = res.diagnostics[0]!;
@@ -514,11 +621,11 @@ export class PlaygroundEngine {
           logs,
         };
       }
-      compiledFileMap.set(f.path, res.code);
+      compiledFileMap.set(f.path, { code: res.code, format: "esm-compat" });
     }
     const transpileMs = roundMs(nowMs() - transpileStart);
 
-    // 2. Build sandboxed @bunest/* virtual module registry
+    // 2. Build sandboxed @bunest/* virtual module registry (14 browser-clean packages)
     let capturedAppFromFactory: BunestCore.BunestApplication | null = null;
     const wrapAppForSandbox = (
       app: BunestCore.BunestApplication,
@@ -572,6 +679,28 @@ export class PlaygroundEngine {
       },
     };
 
+    const jsxModuleExports: Record<string, unknown> = {
+      __esModule: true,
+      createElement: createJsxElement,
+      h: createJsxElement,
+      Fragment: JsxFragment,
+      raw: createRawHtmlVNode,
+      renderToHtml: (node: unknown) =>
+        isJsxVNode(node) ? node.html : String(node ?? ""),
+      toHtmlResponse: (node: unknown) =>
+        isJsxVNode(node)
+          ? jsxVNodeToResponse(node)
+          : new Response(String(node ?? ""), {
+              headers: { "content-type": "text/html; charset=utf-8" },
+            }),
+      default: {
+        createElement: createJsxElement,
+        h: createJsxElement,
+        Fragment: JsxFragment,
+        raw: createRawHtmlVNode,
+      },
+    };
+
     const packageRegistry: Record<string, Record<string, unknown>> = {
       "@bunest/core": { ...BunestCore, BunestFactory: sandboxFactory },
       "@bunest/core/common": BunestCoreCommon,
@@ -586,6 +715,16 @@ export class PlaygroundEngine {
       "@bunest/messaging": BunestMessaging,
       "@bunest/messaging/events": BunestMessagingEvents,
       "@bunest/messaging/cqrs": BunestMessagingCqrs,
+      "@bunest/security": BunestSecurity,
+      "@bunest/resilience": BunestResilience,
+      "@bunest/graphql": BunestGraphql,
+      "@bunest/mail": BunestMail,
+      "@bunest/storage": BunestStorage,
+      "@bunest/workflows": BunestWorkflows,
+      "@bunest/ai": BunestAi,
+      "@bunest/testing": BunestTesting,
+      "bunest/jsx": jsxModuleExports,
+      react: jsxModuleExports,
     };
 
     // 3. Evaluate virtual modules cleanly with circular-import-safe module cache
@@ -594,22 +733,29 @@ export class PlaygroundEngine {
       const existing = evaluatedCache.get(filePath);
       if (existing) return existing;
 
-      const jsCode = compiledFileMap.get(filePath);
-      if (jsCode === undefined) {
+      const assetMod = assetModuleMap.get(filePath);
+      if (assetMod) {
+        evaluatedCache.set(filePath, assetMod);
+        return assetMod;
+      }
+
+      const compiled = compiledFileMap.get(filePath);
+      if (!compiled) {
         throw new Error(`Module not found: "${filePath}"`);
       }
 
       const exportsObj: Record<string, unknown> = {};
+      const moduleObj = { exports: exportsObj };
       evaluatedCache.set(filePath, exportsObj);
 
       const __export = (name: string, value: unknown): void => {
-        exportsObj[name] = value;
+        moduleObj.exports[name] = value;
       };
       const __exportStar = (sourceMod: Record<string, unknown>): void => {
         if (!sourceMod || typeof sourceMod !== "object") return;
         for (const key of Object.keys(sourceMod)) {
           if (key !== "default") {
-            exportsObj[key] = sourceMod[key];
+            moduleObj.exports[key] = sourceMod[key];
           }
         }
       };
@@ -634,12 +780,76 @@ export class PlaygroundEngine {
         );
       };
 
-      const wrappedSource = `"use strict";\n${TS_DECORATOR_HELPERS}\n${jsCode}\n//# sourceURL=${filePath}`;
+      if (compiled.format === "cjs") {
+        // Real Microsoft TypeScript 5.9 CommonJS emit
+        const wrappedCjs = `"use strict";\n${compiled.code}\n//# sourceURL=${filePath}`;
+        let fnCjs: (
+          exports: Record<string, unknown>,
+          require: (spec: string) => Record<string, unknown>,
+          module: { exports: Record<string, unknown> },
+          console: typeof userConsole,
+          __jsx: typeof createJsxElement,
+          __Fragment: typeof JsxFragment,
+          h: typeof createJsxElement,
+        ) => void;
+        try {
+          fnCjs = new Function(
+            "exports",
+            "require",
+            "module",
+            "console",
+            "__jsx",
+            "__Fragment",
+            "h",
+            wrappedCjs,
+          ) as typeof fnCjs;
+        } catch (syntaxErr) {
+          const err = syntaxErr as Error;
+          const loc = extractLineColFromStack(err.stack, normalizedFiles);
+          throw Object.assign(
+            new Error(`Compile error in ${filePath}: ${err.message}`),
+            {
+              __phase: "transpile",
+              __file: loc.file ?? filePath,
+              __line: loc.line,
+              __column: loc.column,
+            },
+          );
+        }
+        try {
+          fnCjs(
+            exportsObj,
+            __require,
+            moduleObj,
+            userConsole,
+            createJsxElement,
+            JsxFragment,
+            createJsxElement,
+          );
+        } catch (evalErr) {
+          const err =
+            evalErr instanceof Error ? evalErr : new Error(String(evalErr));
+          const loc = extractLineColFromStack(err.stack, normalizedFiles);
+          throw Object.assign(err, {
+            __phase: (err as { __phase?: string }).__phase ?? "evaluate",
+            __file: (err as { __file?: string }).__file ?? loc.file ?? filePath,
+            __line: (err as { __line?: number }).__line ?? loc.line,
+            __column: (err as { __column?: number }).__column ?? loc.column,
+          });
+        }
+        evaluatedCache.set(filePath, moduleObj.exports);
+        return moduleObj.exports;
+      }
+
+      const wrappedSource = `"use strict";\n${TS_DECORATOR_HELPERS}\n${compiled.code}\n//# sourceURL=${filePath}`;
       let fn: (
         __require: (spec: string) => Record<string, unknown>,
         __export: (name: string, val: unknown) => void,
         __exportStar: (mod: Record<string, unknown>) => void,
         console: typeof userConsole,
+        __jsx: typeof createJsxElement,
+        __Fragment: typeof JsxFragment,
+        h: typeof createJsxElement,
       ) => void;
       try {
         fn = new Function(
@@ -647,6 +857,9 @@ export class PlaygroundEngine {
           "__export",
           "__exportStar",
           "console",
+          "__jsx",
+          "__Fragment",
+          "h",
           wrappedSource,
         ) as typeof fn;
       } catch (syntaxErr) {
@@ -664,7 +877,15 @@ export class PlaygroundEngine {
       }
 
       try {
-        fn(__require, __export, __exportStar, userConsole);
+        fn(
+          __require,
+          __export,
+          __exportStar,
+          userConsole,
+          createJsxElement,
+          JsxFragment,
+          createJsxElement,
+        );
       } catch (evalErr) {
         const err = evalErr instanceof Error ? evalErr : new Error(String(evalErr));
         const loc = extractLineColFromStack(err.stack, normalizedFiles);
@@ -676,20 +897,20 @@ export class PlaygroundEngine {
         });
       }
 
-      return exportsObj;
+      return moduleObj.exports;
     };
 
     const bootStart = nowMs();
     try {
-      // Evaluate entry candidates first (main.ts / app.module.ts / all files)
+      // Evaluate entry candidates first (main.ts(x) / app.module.ts(x) / all code files)
       const allExports = new Map<string, Record<string, unknown>>();
       const orderedPaths = [...compiledFileMap.keys()].sort((a, b) => {
         const rank = (p: string): number =>
-          p === "main.ts"
+          /^main\.[jt]sx?$/.test(p)
             ? 0
-            : p === "app.module.ts"
+            : /^app\.module\.[jt]sx?$/.test(p)
               ? 1
-              : p.endsWith(".module.ts")
+              : /\.module\.[jt]sx?$/.test(p)
                 ? 2
                 : 3;
         return rank(a) - rank(b);
@@ -702,7 +923,11 @@ export class PlaygroundEngine {
       // 4. Locate Bunest entry point: bootstrap() -> app instance -> FunctionalRouteGroup -> AppModule
       let app: BunestCore.BunestApplication | null = capturedAppFromFactory;
 
-      const mainExports = allExports.get("main.ts");
+      const mainExports =
+        allExports.get("main.ts") ??
+        allExports.get("main.tsx") ??
+        allExports.get("main.js") ??
+        allExports.get("main.jsx");
       if (!app && mainExports) {
         if (typeof mainExports.bootstrap === "function") {
           const maybeApp = await (mainExports.bootstrap as () => unknown)();
@@ -729,14 +954,15 @@ export class PlaygroundEngine {
         }
       }
 
-      // Check for `@Module()` class (prefer `AppModule` or default export in `app.module.ts`)
+      // Check for `@Module()` class (prefer `AppModule` or default export in `app.module.ts(x)`)
       if (!app) {
         let rootModule: BunestCore.Type<unknown> | undefined;
         let configureFn:
           | ((app: BunestCore.BunestApplication) => unknown)
           | undefined;
 
-        const appModExports = allExports.get("app.module.ts");
+        const appModExports =
+          allExports.get("app.module.ts") ?? allExports.get("app.module.tsx");
         if (appModExports) {
           if (typeof appModExports.AppModule === "function") {
             rootModule = appModExports.AppModule as BunestCore.Type<unknown>;
@@ -779,6 +1005,19 @@ export class PlaygroundEngine {
         if (configureFn) {
           await configureFn(app);
         }
+      }
+
+      // Auto-convert JSX/TSX VNodes returned from controller handlers into text/html Responses
+      if (hasJsxFiles) {
+        app.useGlobalInterceptors({
+          async intercept(_ctx, next) {
+            const result = await next.handle();
+            if (isJsxVNode(result)) {
+              return jsxVNodeToResponse(result);
+            }
+            return result;
+          },
+        });
       }
 
       // 5. Attach live 11-stage PipelineTraceHook BEFORE init() compiles routes!

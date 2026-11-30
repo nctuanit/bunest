@@ -170,6 +170,8 @@ export interface PlaygroundOpenApiDocument {
 export interface PlaygroundFile {
   readonly path: string;
   readonly content: string;
+  /** Optional pre-emitted CommonJS JS produced by Monaco's official TypeScript 5.9 compiler. */
+  readonly compiledJs?: string;
 }
 
 export interface PlaygroundConsoleEntry {

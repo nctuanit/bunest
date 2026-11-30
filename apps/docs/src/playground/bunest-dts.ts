@@ -9,6 +9,68 @@ declare global {
   interface ResponseConstructor {
     json(data: unknown, init?: ResponseInit): Response;
   }
+
+  const process: {
+    env: Record<string, string | undefined>;
+    cwd(): string;
+  };
+
+  interface BunestJsxElement {
+    readonly html: string;
+    toString(): string;
+  }
+
+  function __jsx(
+    type: unknown,
+    props?: Record<string, unknown> | null,
+    ...children: unknown[]
+  ): BunestJsxElement;
+  const __Fragment: symbol;
+  function h(
+    type: unknown,
+    props?: Record<string, unknown> | null,
+    ...children: unknown[]
+  ): BunestJsxElement;
+
+  namespace JSX {
+    type Element = BunestJsxElement;
+    interface ElementChildrenAttribute {
+      children: {};
+    }
+    interface IntrinsicElements {
+      [elemName: string]: Record<string, any>;
+    }
+  }
+}
+
+declare module "*.html" { const content: string; export default content; }
+declare module "*.htm" { const content: string; export default content; }
+declare module "*.css" { const content: string; export default content; }
+declare module "*.scss" { const content: string; export default content; }
+declare module "*.svg" { const content: string; export default content; }
+declare module "*.sql" { const content: string; export default content; }
+declare module "*.md" { const content: string; export default content; }
+declare module "*.txt" { const content: string; export default content; }
+declare module "*.yaml" { const content: string; export default content; }
+declare module "*.yml" { const content: string; export default content; }
+declare module "*.xml" { const content: string; export default content; }
+declare module "*.graphql" { const content: string; export default content; }
+declare module "*.gql" { const content: string; export default content; }
+declare module "*.json" { const data: any; export default data; }
+declare module "*.env" { const env: Record<string, string>; export default env; }
+
+declare module "bunest/jsx" {
+  export function h(
+    type: unknown,
+    props?: Record<string, unknown> | null,
+    ...children: unknown[]
+  ): BunestJsxElement;
+  export const createElement: typeof h;
+  export const Fragment: symbol;
+  /** Embeds raw trusted HTML inside a TSX tree. */
+  export function raw(html: string): BunestJsxElement;
+  export function renderToHtml(node: unknown): string;
+  export function toHtmlResponse(node: unknown): Response;
 }
 
 declare module "@bunest/core" {
@@ -484,6 +546,121 @@ declare module "@bunest/messaging" {
   export function OnEvent(event: string | symbol): MethodDecorator;
   export class EventEmitterModule {
     static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+}
+
+declare module "@bunest/security" {
+  import type { CanActivate, DynamicModule } from "@bunest/core";
+  export class JwtService {
+    constructor(options?: { secret?: string; expiresIn?: string | number });
+    sign(payload: Record<string, unknown>, options?: Record<string, unknown>): Promise<string>;
+    verify<T = Record<string, unknown>>(token: string, options?: Record<string, unknown>): Promise<T>;
+    decode<T = Record<string, unknown>>(token: string): T | null;
+  }
+  export class JwtModule {
+    static register(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class ThrottlerModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class ThrottlerGuard implements CanActivate {
+    canActivate(context: unknown): boolean | Promise<boolean>;
+  }
+  export function Throttle(options: Record<string, unknown>): ClassDecorator & MethodDecorator;
+  export function SkipThrottle(skip?: boolean): ClassDecorator & MethodDecorator;
+  export function Roles(...roles: string[]): ClassDecorator & MethodDecorator;
+  export function Public(): ClassDecorator & MethodDecorator;
+}
+
+declare module "@bunest/resilience" {
+  import type { DynamicModule } from "@bunest/core";
+  export class ResilienceModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export function Retry(options?: { maxAttempts?: number; delayMs?: number }): MethodDecorator;
+  export function Timeout(ms: number): MethodDecorator;
+  export function CircuitBreaker(options?: Record<string, unknown>): MethodDecorator;
+  export function Idempotent(options?: Record<string, unknown>): MethodDecorator;
+}
+
+declare module "@bunest/graphql" {
+  import type { DynamicModule, Type } from "@bunest/core";
+  export class GraphQLModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export function Resolver(of?: () => Type): ClassDecorator;
+  export function ObjectType(name?: string): ClassDecorator;
+  export function InputType(name?: string): ClassDecorator;
+  export function Field(typeFn?: () => unknown, options?: Record<string, unknown>): PropertyDecorator & MethodDecorator;
+  export function Query(typeFn: () => unknown, options?: Record<string, unknown>): MethodDecorator;
+  export function Mutation(typeFn: () => unknown, options?: Record<string, unknown>): MethodDecorator;
+  export function Args(name?: string, options?: Record<string, unknown>): ParameterDecorator;
+  export const Int: unique symbol;
+  export const Float: unique symbol;
+  export const ID: unique symbol;
+}
+
+declare module "@bunest/observability" {
+  import type { DynamicModule } from "@bunest/core";
+  export function Span(options?: string | { name?: string; kind?: string }): ClassDecorator & MethodDecorator;
+  export class HealthModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class MetricsModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+}
+
+declare module "@bunest/mail" {
+  import type { DynamicModule } from "@bunest/core";
+  export class MailModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class MailerService {
+    sendMail(options: { to: string; subject: string; text?: string; html?: string }): Promise<unknown>;
+  }
+}
+
+declare module "@bunest/storage" {
+  import type { DynamicModule } from "@bunest/core";
+  export class StorageModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class StorageService {
+    put(key: string, body: string | Uint8Array): Promise<void>;
+    get(key: string): Promise<Uint8Array | null>;
+    delete(key: string): Promise<void>;
+  }
+}
+
+declare module "@bunest/workflows" {
+  import type { DynamicModule } from "@bunest/core";
+  export class WorkflowsModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export function Workflow(name?: string): ClassDecorator;
+  export function Step(name?: string): MethodDecorator;
+}
+
+declare module "@bunest/ai" {
+  import type { DynamicModule } from "@bunest/core";
+  export class AiModule {
+    static forRoot(options?: Record<string, unknown>): DynamicModule;
+  }
+  export class FakeModel {
+    constructor(options?: Record<string, unknown>);
+  }
+  export class AiService {
+    generateText(options: Record<string, unknown>): Promise<{ text: string }>;
+  }
+}
+
+declare module "@bunest/testing" {
+  import type { BunestApplication, ModuleMetadata } from "@bunest/core";
+  export class Test {
+    static createTestingModule(metadata: ModuleMetadata): {
+      compile(): Promise<{ createBunestApplication(): Promise<BunestApplication>; get<T>(token: unknown): T }>;
+    };
   }
 }
 `;

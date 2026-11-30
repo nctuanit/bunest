@@ -18,6 +18,7 @@ import {
 import {
   BunestMonacoEditor,
   type MonacoDiagnosticInput,
+  type MonacoExtensionSettings,
 } from "./monaco-editor";
 import {
   PLAYGROUND_PRESETS,
@@ -428,6 +429,36 @@ function sampleBodyFromSchema(
   const runBtn = document.getElementById("pg-run-btn") as HTMLButtonElement;
   const resetBtn = document.getElementById("pg-reset-btn") as HTMLButtonElement;
   const shareBtn = document.getElementById("pg-share-btn") as HTMLButtonElement;
+  const extToggleBtn = document.getElementById("pg-ext-toggle") as HTMLButtonElement | null;
+  const extDrawerEl = document.getElementById("pg-ext-drawer") as HTMLElement | null;
+  const extCloseBtn = document.getElementById("pg-ext-close") as HTMLButtonElement | null;
+  const extBodyEl = document.getElementById("pg-ext-body") as HTMLElement | null;
+
+  // Persisted IDE Extension Settings
+  const DEFAULT_EXT_SETTINGS: MonacoExtensionSettings = {
+    bunestExtension: true,
+    codeLens: true,
+    officialTsEmit: true,
+    minimap: false,
+    wordWrap: false,
+    stickyScroll: false,
+    inlayHints: false,
+  };
+  let extSettings: MonacoExtensionSettings = { ...DEFAULT_EXT_SETTINGS };
+  try {
+    const savedExt = localStorage.getItem("bunest-pg-extensions");
+    if (savedExt) {
+      extSettings = {
+        ...DEFAULT_EXT_SETTINGS,
+        ...(JSON.parse(savedExt) as Partial<MonacoExtensionSettings>),
+      };
+    }
+  } catch {}
+  const persistExtSettings = (): void => {
+    try {
+      localStorage.setItem("bunest-pg-extensions", JSON.stringify(extSettings));
+    } catch {}
+  };
   const quickPatchesBar = document.getElementById("pg-quick-patches")!;
   const fileTabsEl = document.getElementById("pg-file-tabs")!;
   const editorHost = document.getElementById("pg-editor-host")!;
@@ -533,6 +564,7 @@ function sampleBodyFromSchema(
     container: editorHost,
     basePath: BASE_PATH,
     theme: getCurrentTheme(),
+    extensionSettings: extSettings,
     onChange: handleEditorContentChange,
     onCursorChange: (line, column) => {
       cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
@@ -544,6 +576,16 @@ function sampleBodyFromSchema(
       renderFileTabs();
       monacoEditor?.switchFile(filePath, true);
       if (line) monacoEditor?.revealLine(filePath, line, col ?? 1);
+    },
+    onCodeLensAction: (action, method, fullPath) => {
+      if (action === "browser") {
+        setActiveTab("preview");
+        void navigateBrowserPreview(fullPath, true, "GET");
+        return;
+      }
+      applyRequestInput({ method, path: fullPath });
+      setActiveTab("pipeline");
+      void sendCurrentRequest();
     },
     onError: (err) => {
       console.warn("[Bunest Playground] Monaco fallback activated:", err.message);
@@ -955,19 +997,86 @@ function sampleBodyFromSchema(
     ).join("");
   }
 
+  function fileBadgeInfo(path: string): { label: string; cls: string } {
+    const lower = path.toLowerCase();
+    const base = lower.split("/").pop() ?? lower;
+    if (base === ".env" || base.startsWith(".env.") || lower.endsWith(".env")) {
+      return { label: "EV", cls: "ext-env" };
+    }
+    if (lower.endsWith(".tsx")) return { label: "TX", cls: "ext-tsx" };
+    if (lower.endsWith(".ts") || lower.endsWith(".mts")) return { label: "TS", cls: "ext-ts" };
+    if (lower.endsWith(".jsx") || lower.endsWith(".js") || lower.endsWith(".mjs")) {
+      return { label: "JS", cls: "ext-js" };
+    }
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) return { label: "HT", cls: "ext-html" };
+    if (lower.endsWith(".css") || lower.endsWith(".scss")) return { label: "CS", cls: "ext-css" };
+    if (lower.endsWith(".json")) return { label: "{}", cls: "ext-json" };
+    if (lower.endsWith(".sql")) return { label: "SQ", cls: "ext-sql" };
+    if (lower.endsWith(".md") || lower.endsWith(".mdx")) return { label: "MD", cls: "ext-md" };
+    if (lower.endsWith(".gql") || lower.endsWith(".graphql")) return { label: "GQ", cls: "ext-gql" };
+    return { label: "TX", cls: "ext-ts" };
+  }
+
+  function starterContentForFile(path: string): string {
+    const lower = path.toLowerCase();
+    const base = lower.split("/").pop() ?? lower;
+    if (base === ".env" || base.startsWith(".env.") || lower.endsWith(".env")) {
+      return `# Loaded automatically into process.env\nAPP_NAME=My Bunest App\nAPI_VERSION=v1\n`;
+    }
+    if (lower.endsWith(".tsx")) {
+      return `import { Controller, Get } from "@bunest/core";\n\nexport function Banner(props: { title: string }) {\n  return (\n    <section style={{ padding: "20px", fontFamily: "system-ui" }}>\n      <h2>{props.title}</h2>\n      <p>Rendered live from TSX inside Bunest!</p>\n    </section>\n  );\n}\n\n@Controller("/tsx")\nexport class TsxController {\n  @Get("/")\n  index() {\n    return <Banner title="Hello Bunest TSX!" />;\n  }\n}\n`;
+    }
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+      return `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <title>Bunest Page</title>\n</head>\n<body>\n  <h1>Hello from index.html</h1>\n</body>\n</html>\n`;
+    }
+    if (lower.endsWith(".css") || lower.endsWith(".scss")) {
+      return `:root {\n  --accent: #e0234e;\n}\n\nbody {\n  font-family: system-ui, sans-serif;\n  margin: 0;\n  padding: 20px;\n}\n`;
+    }
+    if (lower.endsWith(".json")) {
+      return `{\n  "name": "bunest-demo",\n  "features": ["monaco", "tsx", "live-preview"]\n}\n`;
+    }
+    if (lower.endsWith(".sql")) {
+      return `SELECT id, title, completed\nFROM todos\nWHERE completed = false\nORDER BY id DESC;\n`;
+    }
+    if (lower.endsWith(".md")) {
+      return `# Notes\n\nImport this file in TypeScript via \`import notes from "./${path}";\`.\n`;
+    }
+    if (lower.endsWith(".graphql") || lower.endsWith(".gql")) {
+      return `type Query {\n  hello(name: String): String!\n}\n`;
+    }
+    return `import { Injectable } from "@bunest/core";\n\n@Injectable()\nexport class CustomService {\n  ping() {\n    return { ok: true };\n  }\n}\n`;
+  }
+
+  function createAndOpenFile(rawName: string): void {
+    const clean = rawName.trim().replace(/^\/+/, "");
+    if (!clean) return;
+    const base = clean.split("/").pop() ?? clean;
+    const finalPath = base.startsWith(".") || base.includes(".") ? clean : `${clean}.ts`;
+    if (files.some((f) => f.path === finalPath)) {
+      selectFile(finalPath);
+      return;
+    }
+    files = [...files, { path: finalPath, content: starterContentForFile(finalPath) }];
+    activeFilePath = finalPath;
+    editorAdapter.syncFiles(files, finalPath);
+    renderFileTabs();
+    void bootCurrentProject(true, false);
+  }
+
   function renderFileTabs(): void {
     const tabsHtml = files
       .map((f) => {
         const active = f.path === activeFilePath;
         const canClose = files.length > 1;
+        const badge = fileBadgeInfo(f.path);
         return `<div class="pg-file-tab${active ? " is-active" : ""}" data-file-path="${esc(f.path)}">
-          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}"><span class="pg-file-ts-dot" aria-hidden="true">TS</span><span>${esc(f.path)}</span></button>
+          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}"><span class="pg-file-ts-dot ${badge.cls}" aria-hidden="true">${badge.label}</span><span>${esc(f.path)}</span></button>
           ${canClose ? `<button type="button" class="pg-file-close" data-delete-file="${esc(f.path)}" aria-label="Close ${esc(f.path)}">&times;</button>` : ""}
         </div>`;
       })
       .join("");
 
-    fileTabsEl.innerHTML = `${tabsHtml}<button type="button" class="pg-file-add" id="pg-add-file-btn" title="Add TypeScript file">+</button>`;
+    fileTabsEl.innerHTML = `${tabsHtml}<button type="button" class="pg-file-add" id="pg-add-file-btn" title="${LANG === "vi" ? "Thêm file (.ts, .tsx, .html, .css, .json, .env, .sql...)" : "Add file (.ts, .tsx, .html, .css, .json, .env, .sql...)"}">+</button>`;
 
     fileTabsEl.querySelectorAll("[data-select-file]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -992,25 +1101,12 @@ function sampleBodyFromSchema(
     });
 
     document.getElementById("pg-add-file-btn")?.addEventListener("click", () => {
-      const raw = window.prompt(T.newFilePrompt, "custom.service.ts");
-      if (!raw) return;
-      const clean = raw.trim().replace(/^\/+/, "");
-      if (!clean) return;
-      const finalPath = clean.endsWith(".ts") ? clean : `${clean}.ts`;
-      if (files.some((f) => f.path === finalPath)) {
-        selectFile(finalPath);
-        return;
-      }
-      files = [
-        ...files,
-        {
-          path: finalPath,
-          content: `import { Injectable } from "@bunest/core";\n\n@Injectable()\nexport class CustomService {\n  ping() {\n    return { ok: true };\n  }\n}\n`,
-        },
-      ];
-      activeFilePath = finalPath;
-      editorAdapter.syncFiles(files, finalPath);
-      renderFileTabs();
+      const promptMsg =
+        LANG === "vi"
+          ? "Nhập tên file (hỗ trợ .ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):"
+          : "Enter file name (.ts, .tsx, .js, .html, .css, .json, .env, .sql, .md, .gql):";
+      const raw = window.prompt(promptMsg, "widget.tsx");
+      if (raw) createAndOpenFile(raw);
     });
   }
 
@@ -1119,7 +1215,11 @@ function sampleBodyFromSchema(
     setStatus("booting", T.statusBooting);
 
     try {
-      const msg = await callWorker({ type: "BOOT", files });
+      // Emit full TypeScript 5.9 + TSX via Monaco's official compiler when active
+      const filesToBoot = monacoEditor
+        ? await monacoEditor.emitFilesWithTypeScript(files)
+        : files;
+      const msg = await callWorker({ type: "BOOT", files: filesToBoot });
       if (msg.type !== "BOOT_RESULT") return;
       lastBoot = msg.result;
 
@@ -1819,6 +1919,148 @@ function sampleBodyFromSchema(
 
   formatBtn?.addEventListener("click", () => {
     editorAdapter.formatDocument();
+  });
+
+  // -------------------------------------------------------------------------
+  // Extensions, File Templates & 14 @bunest/* Runtime Packages Drawer
+  // -------------------------------------------------------------------------
+  const RUNTIME_PACKAGES: ReadonlyArray<{
+    readonly pkg: string;
+    readonly desc: { en: string; vi: string };
+    readonly sample: string;
+  }> = [
+    { pkg: "@bunest/core", desc: { en: "DI, @Controller, 11-Stage Pipeline, defineRoutes", vi: "DI, @Controller, Pipeline 11 bước, defineRoutes" }, sample: 'import { Controller, Get, Injectable, Module } from "@bunest/core";' },
+    { pkg: "@bunest/validation", desc: { en: "@Prop single-decorator DTO & ValidationPipe", vi: "DTO 1 decorator @Prop & ValidationPipe" }, sample: 'import { Prop, ValidationPipe } from "@bunest/validation";' },
+    { pkg: "@bunest/swagger", desc: { en: "Auto OpenAPI 3.1 DocumentBuilder & SwaggerModule", vi: "Tự sinh tài liệu OpenAPI 3.1 trực tiếp" }, sample: 'import { DocumentBuilder, SwaggerModule } from "@bunest/swagger";' },
+    { pkg: "@bunest/security", desc: { en: "JwtService, ThrottlerModule, @Roles, @Public", vi: "JwtService, ThrottlerModule, @Roles, @Public" }, sample: 'import { JwtService, Roles } from "@bunest/security";' },
+    { pkg: "@bunest/resilience", desc: { en: "@Retry, @Timeout, @CircuitBreaker, @Idempotent", vi: "@Retry, @Timeout, @CircuitBreaker, @Idempotent" }, sample: 'import { Retry, Timeout } from "@bunest/resilience";' },
+    { pkg: "@bunest/graphql", desc: { en: "Code-first @Resolver, @ObjectType, @Query", vi: "GraphQL code-first @Resolver, @ObjectType, @Query" }, sample: 'import { Resolver, Query, ObjectType, Field } from "@bunest/graphql";' },
+    { pkg: "@bunest/observability", desc: { en: "DevtoolsService, @Span tracing, Health & Metrics", vi: "DevtoolsService, @Span tracing, Health & Metrics" }, sample: 'import { Span } from "@bunest/observability";' },
+    { pkg: "@bunest/cache", desc: { en: "CacheModule & in-memory CacheManager", vi: "CacheModule & CacheManager trong bộ nhớ" }, sample: 'import { CacheModule, CacheManager } from "@bunest/cache";' },
+    { pkg: "@bunest/messaging", desc: { en: "EventEmitter2, @OnEvent, CQRS CommandBus", vi: "EventEmitter2, @OnEvent, CQRS CommandBus" }, sample: 'import { EventEmitterModule, OnEvent } from "@bunest/messaging";' },
+    { pkg: "@bunest/mail", desc: { en: "MailerService with in-memory preview transport", vi: "MailerService chạy thử trong bộ nhớ" }, sample: 'import { MailModule, MailerService } from "@bunest/mail";' },
+    { pkg: "@bunest/storage", desc: { en: "StorageService & MemoryStorageDriver", vi: "StorageService & MemoryStorageDriver" }, sample: 'import { StorageModule, StorageService } from "@bunest/storage";' },
+    { pkg: "@bunest/workflows", desc: { en: "Durable @Workflow & @Step orchestrator", vi: "Durable @Workflow & @Step" }, sample: 'import { WorkflowsModule, Workflow, Step } from "@bunest/workflows";' },
+    { pkg: "@bunest/ai", desc: { en: "AiModule, FakeModel & agent tools", vi: "AiModule, FakeModel & agent tools" }, sample: 'import { AiModule, FakeModel } from "@bunest/ai";' },
+    { pkg: "@bunest/testing", desc: { en: "Test.createTestingModule utilities", vi: "Tiện ích kiểm thử Test.createTestingModule" }, sample: 'import { Test } from "@bunest/testing";' },
+    { pkg: "bunest/jsx", desc: { en: "Zero-dep JSX/TSX -> HTML runtime (h, raw, Fragment)", vi: "Runtime JSX/TSX -> HTML không phụ thuộc ngoài" }, sample: 'import { raw, renderToHtml } from "bunest/jsx";' },
+  ];
+
+  const FILE_EXT_TEMPLATES: ReadonlyArray<{ readonly label: string; readonly name: string; readonly cls: string }> = [
+    { label: ".tsx", name: "page.tsx", cls: "ext-tsx" },
+    { label: ".ts", name: "feature.service.ts", cls: "ext-ts" },
+    { label: ".html", name: "page.html", cls: "ext-html" },
+    { label: ".css", name: "extra.css", cls: "ext-css" },
+    { label: ".json", name: "config.json", cls: "ext-json" },
+    { label: ".env", name: ".env", cls: "ext-env" },
+    { label: ".sql", name: "queries.sql", cls: "ext-sql" },
+    { label: ".md", name: "README.md", cls: "ext-md" },
+    { label: ".gql", name: "schema.gql", cls: "ext-gql" },
+  ];
+
+  function renderExtensionsDrawer(): void {
+    if (!extBodyEl) return;
+    const isVi = LANG === "vi";
+    const toggleItem = (
+      key: keyof MonacoExtensionSettings,
+      title: string,
+      desc: string,
+    ): string => {
+      const checked = extSettings[key];
+      return `<label class="pg-ext-row">
+        <div class="pg-ext-info">
+          <strong>${esc(title)}</strong>
+          <span>${esc(desc)}</span>
+        </div>
+        <input type="checkbox" class="pg-ext-check" data-ext-key="${key}"${checked ? " checked" : ""} />
+      </label>`;
+    };
+
+    const ideSection = `<div class="pg-ext-section">
+      <div class="pg-ext-sec-title">${isVi ? "Bunest IDE & Trình biên dịch" : "Bunest IDE & Compiler Extensions"}</div>
+      ${toggleItem("bunestExtension", "Bunest Language Extension", isVi ? "Chẩn đoán tĩnh BUNEST001–011, Quick Fix 💡, Hover ADR-008 & Snippets" : "Live BUNEST001–011 rules, Quick Fixes 💡, ADR-008 Hover & Snippets")}
+      ${toggleItem("codeLens", "Route CodeLens", isVi ? "Nút ▶ Send / Open Browser / X-Ray ngay trên mỗi @Get/@Post" : "Inline ▶ Send / Open Browser / X-Ray actions above @Get/@Post")}
+      ${toggleItem("officialTsEmit", "TypeScript 5.9 + TSX Compiler", isVi ? "Biên dịch mọi cú pháp TS 5.9, satisfies, const enum, decorators & TSX" : "Official Microsoft TS 5.9 emit: satisfies, const enum, decorators & TSX")}
+    </div>`;
+
+    const editorSection = `<div class="pg-ext-section">
+      <div class="pg-ext-sec-title">${isVi ? "Tiện ích Monaco Editor" : "Monaco Editor Power-Ups"}</div>
+      ${toggleItem("minimap", "Minimap", isVi ? "Bản đồ thu nhỏ code bên phải" : "Overview minimap scrollbar")}
+      ${toggleItem("wordWrap", "Word Wrap", isVi ? "Tự động xuống dòng dài" : "Soft-wrap long lines")}
+      ${toggleItem("stickyScroll", "Sticky Scroll", isVi ? "Ghim tên class/hàm trên đầu khi cuộn" : "Pin enclosing class/method header while scrolling")}
+      ${toggleItem("inlayHints", "Inlay Type Hints", isVi ? "Hiển thị gợi ý kiểu tham số nội tuyến" : "Inline TypeScript type & parameter hints")}
+    </div>`;
+
+    const fileSection = `<div class="pg-ext-section">
+      <div class="pg-ext-sec-title">${isVi ? "Tạo nhanh file theo đuôi mở rộng" : "Quick-Add Any File Extension"}</div>
+      <div class="pg-ext-chips">
+        ${FILE_EXT_TEMPLATES.map((t) => `<button type="button" class="pg-ext-file-chip" data-create-ext="${esc(t.name)}"><span class="pg-file-ts-dot ${t.cls}">${esc(t.label.replace(".", "").slice(0, 2).toUpperCase())}</span><span>+ ${esc(t.label)}</span></button>`).join("")}
+      </div>
+    </div>`;
+
+    const pkgSection = `<div class="pg-ext-section">
+      <div class="pg-ext-sec-title">${isVi ? "14 Gói @bunest/* & JSX có sẵn trong Sandbox" : "14 Built-in @bunest/* Packages & JSX Runtime"}</div>
+      <div class="pg-pkg-list">
+        ${RUNTIME_PACKAGES.map((p) => `<div class="pg-pkg-item">
+          <div class="pg-pkg-meta"><code>${esc(p.pkg)}</code><span>${esc(p.desc[LANG])}</span></div>
+          <button type="button" class="pg-btn pg-btn-xs" data-copy-import="${esc(p.sample)}">${isVi ? "Chép import" : "Copy import"}</button>
+        </div>`).join("")}
+      </div>
+    </div>`;
+
+    extBodyEl.innerHTML = `${ideSection}${editorSection}${fileSection}${pkgSection}`;
+
+    extBodyEl.querySelectorAll<HTMLInputElement>("[data-ext-key]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const key = cb.getAttribute("data-ext-key") as keyof MonacoExtensionSettings;
+        extSettings = { ...extSettings, [key]: cb.checked };
+        persistExtSettings();
+        monacoEditor?.updateExtensionSettings(extSettings);
+        if (key === "officialTsEmit") {
+          void bootCurrentProject(true, false);
+        }
+      });
+    });
+
+    extBodyEl.querySelectorAll<HTMLButtonElement>("[data-create-ext]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.getAttribute("data-create-ext");
+        if (!name) return;
+        createAndOpenFile(name);
+        if (extDrawerEl) extDrawerEl.hidden = true;
+        extToggleBtn?.setAttribute("aria-expanded", "false");
+      });
+    });
+
+    extBodyEl.querySelectorAll<HTMLButtonElement>("[data-copy-import]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const snippet = btn.getAttribute("data-copy-import") ?? "";
+        try {
+          await navigator.clipboard.writeText(snippet);
+          const prev = btn.textContent;
+          btn.textContent = T.copiedJson;
+          btn.classList.add("is-copied");
+          setTimeout(() => {
+            btn.textContent = prev;
+            btn.classList.remove("is-copied");
+          }, 1400);
+        } catch {}
+      });
+    });
+  }
+
+  extToggleBtn?.addEventListener("click", () => {
+    if (!extDrawerEl) return;
+    const willOpen = extDrawerEl.hidden;
+    extDrawerEl.hidden = !willOpen;
+    extToggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    if (willOpen) renderExtensionsDrawer();
+  });
+
+  extCloseBtn?.addEventListener("click", () => {
+    if (!extDrawerEl) return;
+    extDrawerEl.hidden = true;
+    extToggleBtn?.setAttribute("aria-expanded", "false");
   });
 
   runBtn.addEventListener("click", () => {

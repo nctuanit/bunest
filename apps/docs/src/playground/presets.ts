@@ -589,6 +589,324 @@ export function configureApp(app: BunestApplication) {
     ],
   },
   {
+    id: "tsx-extensions-lab",
+    title: {
+      en: "Full Syntax & Extensions (TSX + CSS + JSON + .env)",
+      vi: "Đa Cú Pháp & Extensions (TSX + CSS + JSON + .env)",
+    },
+    subtitle: {
+      en: "Server-rendered TSX components, TypeScript 5 satisfies, .css/.json/.env imports, and @bunest/security JWT.",
+      vi: "Viết component TSX render thẳng HTML, dùng satisfies TS 5, import .css/.json/.env và ký JWT bằng @bunest/security.",
+    },
+    badge: "TSX + EXT",
+    defaultTab: "preview",
+    files: [
+      {
+        path: "app.tsx",
+        content: `import { Controller, Get } from "@bunest/core";
+import { JwtService } from "@bunest/security";
+import css from "./styles.css";
+import theme from "./theme.json";
+
+interface FeatureItem {
+  readonly badge: string;
+  readonly title: string;
+  readonly detail: string;
+}
+
+const FEATURES = [
+  { badge: "TS 5.9", title: "Full TypeScript Syntax", detail: "satisfies, generics, decorators, namespaces & TSX" },
+  { badge: "ASSETS", title: "Multi-Extension Imports", detail: "Direct import of styles.css, theme.json & .env" },
+  { badge: "JWT", title: "@bunest/security Ready", detail: "Real HS256 JWT signing & verification in browser" },
+] as const satisfies readonly FeatureItem[];
+
+function FeatureCard(props: { item: FeatureItem }) {
+  return (
+    <article className="card">
+      <span className="tag">{props.item.badge}</span>
+      <h3>{props.item.title}</h3>
+      <p>{props.item.detail}</p>
+    </article>
+  );
+}
+
+@Controller("/", { tag: "tsx-studio" })
+export class AppController {
+  constructor(private readonly jwt: JwtService) {}
+
+  @Get("/", { summary: "Render live TSX page with imported CSS, JSON & .env" })
+  home() {
+    const appTitle = process.env.APP_TITLE ?? "Bunest TSX Studio";
+    const envBadge = process.env.FEATURE_BADGE ?? "TS 5.9 + Extensions";
+
+    return (
+      <html lang="en">
+        <head>
+          <meta charSet="utf-8" />
+          <style>{css}</style>
+        </head>
+        <body>
+          <main className="page">
+            <header className="head">
+              <div>
+                <span className="eyebrow">{envBadge}</span>
+                <h1>{appTitle}</h1>
+                <p className="lead">{theme.tagline}</p>
+              </div>
+              <span className="chip" style={{ borderColor: theme.accent, color: theme.accent }}>
+                {theme.version}
+              </span>
+            </header>
+
+            <section className="grid">
+              {FEATURES.map((item) => (
+                <FeatureCard item={item} />
+              ))}
+            </section>
+
+            <section className="panel">
+              <div className="panel-row">
+                <strong>Live @bunest/security JWT Demo</strong>
+                <div className="btn-row">
+                  <button id="btn-jwt" type="button" className="btn">Sign Live JWT</button>
+                  <a href="/api/config" className="link">Inspect /api/config &rarr;</a>
+                </div>
+              </div>
+              <pre id="jwt-out" className="out">Click "Sign Live JWT" to call GET /api/token through Bunest...</pre>
+            </section>
+          </main>
+          <script>
+            {"document.getElementById('btn-jwt').addEventListener('click', async function() { const r = await fetch('/api/token'); const j = await r.json(); document.getElementById('jwt-out').textContent = JSON.stringify(j, null, 2); });"}
+          </script>
+        </body>
+      </html>
+    );
+  }
+
+  @Get("/api/token", { summary: "Sign & verify a real JWT using @bunest/security" })
+  async signDemoToken() {
+    const token = await this.jwt.sign({
+      sub: "dev_42",
+      role: "architect",
+      studio: process.env.APP_TITLE ?? "Bunest TSX Studio",
+    });
+    const verified = await this.jwt.verify(token);
+    return { token, verified };
+  }
+
+  @Get("/api/config", { summary: "Inspect imported theme.json & .env variables" })
+  getConfig() {
+    return {
+      env: {
+        APP_TITLE: process.env.APP_TITLE,
+        FEATURE_BADGE: process.env.FEATURE_BADGE,
+      },
+      theme,
+      featuresCount: FEATURES.length,
+    };
+  }
+}
+`,
+      },
+      {
+        path: "styles.css",
+        content: `:root {
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --line: #e2e8f0;
+  --fg: #0f172a;
+  --mut: #64748b;
+  --acc: #e0234e;
+}
+
+[data-theme="dark"] {
+  --bg: #0b0f17;
+  --card: #121826;
+  --line: rgba(148, 163, 184, 0.18);
+  --fg: #eef2f8;
+  --mut: #8b9bb4;
+  --acc: #ff3864;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 24px 20px;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.55 Inter, system-ui, -apple-system, sans-serif;
+}
+
+.page { max-width: 680px; margin: 0 auto; }
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--acc);
+}
+
+h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
+.lead { margin: 4px 0 0; color: var(--mut); font-size: 13px; }
+
+.chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--acc);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.card {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(224, 35, 78, 0.14);
+  color: var(--acc);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.card h3 { margin: 8px 0 4px; font-size: 14px; }
+.card p { margin: 0; color: var(--mut); font-size: 12.5px; }
+
+.panel {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.btn-row { display: flex; align-items: center; gap: 10px; }
+
+.btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 13px;
+  background: linear-gradient(135deg, var(--acc), #ff577d);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.link { color: var(--acc); font-size: 12px; font-weight: 600; text-decoration: none; }
+.link:hover { text-decoration: underline; }
+
+.out {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--line);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+[data-theme="dark"] .out { background: #080b11; }
+`,
+      },
+      {
+        path: "theme.json",
+        content: `{
+  "version": "TS 5.9 + TSX",
+  "accent": "#e0234e",
+  "tagline": "Edit app.tsx, styles.css, theme.json, or .env and watch live reload!"
+}
+`,
+      },
+      {
+        path: ".env",
+        content: `# Auto-loaded into process.env before Bunest boots!
+APP_TITLE=Bunest TSX + Extensions Studio
+FEATURE_BADGE=TS 5.9 • TSX • CSS • JSON • .ENV
+JWT_SECRET=bunest-playground-demo-secret-key
+`,
+      },
+      {
+        path: "app.module.ts",
+        content: `import { Module } from "@bunest/core";
+import { JwtService } from "@bunest/security";
+import { AppController } from "./app";
+
+@Module({
+  controllers: [AppController],
+  providers: [
+    {
+      provide: JwtService,
+      useFactory: () =>
+        new JwtService({
+          secret: process.env.JWT_SECRET ?? "bunest-demo-secret",
+          expiresIn: "1h",
+        }),
+    },
+  ],
+})
+export class AppModule {}
+`,
+      },
+    ],
+    scenarios: [
+      {
+        id: "open-app",
+        label: { en: "GET / (Live TSX Page)", vi: "GET / (Trang TSX Live)" },
+        badge: "ok",
+        request: { method: "GET", path: "/" },
+      },
+      {
+        id: "sign-jwt",
+        label: { en: "GET /api/token (JWT)", vi: "GET /api/token (Ký JWT)" },
+        badge: "ok",
+        request: { method: "GET", path: "/api/token" },
+      },
+      {
+        id: "get-config",
+        label: { en: "GET /api/config (JSON+.env)", vi: "GET /api/config (JSON+.env)" },
+        badge: "ok",
+        request: { method: "GET", path: "/api/config" },
+      },
+    ],
+  },
+  {
     id: "pipeline-xray",
     title: {
       en: "11-Stage Execution Pipeline X-Ray",

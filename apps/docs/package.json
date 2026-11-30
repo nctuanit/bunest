@@ -16,13 +16,21 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@bunest/ai": "workspace:*",
     "@bunest/cache": "workspace:*",
     "@bunest/cli": "workspace:*",
     "@bunest/core": "workspace:*",
+    "@bunest/graphql": "workspace:*",
+    "@bunest/mail": "workspace:*",
     "@bunest/messaging": "workspace:*",
     "@bunest/observability": "workspace:*",
+    "@bunest/resilience": "workspace:*",
+    "@bunest/security": "workspace:*",
+    "@bunest/storage": "workspace:*",
     "@bunest/swagger": "workspace:*",
+    "@bunest/testing": "workspace:*",
     "@bunest/validation": "workspace:*",
+    "@bunest/workflows": "workspace:*",
     "monaco-editor": "^0.58.0"
   }
 }

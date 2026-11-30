@@ -104,6 +104,10 @@ export function renderPlaygroundHtml(
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             <span>${escapeHtml(shareLabel)}</span>
           </button>
+          <button type="button" id="pg-ext-toggle" class="pg-btn pg-btn-ghost" aria-expanded="false" aria-controls="pg-ext-drawer" title="${isVi ? "Quản lý Extensions, file mẫu & 14 gói @bunest/*" : "Manage IDE Extensions, file templates & 14 @bunest/* packages"}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+            <span>Extensions</span>
+          </button>
           <button type="button" id="pg-reset-btn" class="pg-icon-action" title="${escapeHtml(resetLabel)}" aria-label="${escapeHtml(resetLabel)}">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           </button>
@@ -149,7 +153,7 @@ export function renderPlaygroundHtml(
         <div id="pg-error-drawer" class="pg-error-drawer" hidden></div>
         <footer class="pg-editor-footer">
           <span class="pg-footer-item" id="pg-cursor-pos">Ln 1, Col 1</span>
-          <span class="pg-footer-item pg-footer-hint">Monaco TS &bull; @bunest/* &bull; Ctrl+S</span>
+          <span class="pg-footer-item pg-footer-hint">TS 5.9 + TSX + Bunest Ext &bull; Ctrl+S</span>
           <span class="pg-footer-item pg-footer-meta" id="pg-compile-meta">v${escapeHtml(BUNEST_VERSION)}</span>
         </footer>
       </section>
@@ -256,6 +260,18 @@ export function renderPlaygroundHtml(
         </div>
       </section>
     </div>
+
+    <!-- Slide-over Extensions, File Templates & @bunest/* Packages Drawer -->
+    <aside id="pg-ext-drawer" class="pg-ext-drawer" hidden aria-label="Playground Extensions and Packages">
+      <div class="pg-ext-head">
+        <div>
+          <strong>${isVi ? "Extensions & Gói Mở Rộng" : "Extensions & Runtime Packages"}</strong>
+          <span>${isVi ? "Cú pháp TS 5.9 / TSX, Bunest IDE & 14 gói @bunest/*" : "TS 5.9 / TSX syntax, Bunest IDE & 14 @bunest/* packages"}</span>
+        </div>
+        <button type="button" id="pg-ext-close" class="pg-icon-action" aria-label="Close Extensions">&times;</button>
+      </div>
+      <div id="pg-ext-body" class="pg-ext-body"></div>
+    </aside>
   </div>
 
   <script type="module" src="${assetUrl("/assets/playground.js")}"></script>

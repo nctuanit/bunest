@@ -37,6 +37,14 @@ const WORKSPACE_SRC_MAP: Readonly<Record<string, string>> = {
   "@bunest/messaging": join(PACKAGES_DIR, "messaging/src/index.ts"),
   "@bunest/messaging/events": join(PACKAGES_DIR, "messaging/src/events/index.ts"),
   "@bunest/messaging/cqrs": join(PACKAGES_DIR, "messaging/src/cqrs/index.ts"),
+  "@bunest/security": join(PACKAGES_DIR, "security/src/index.ts"),
+  "@bunest/resilience": join(PACKAGES_DIR, "resilience/src/index.ts"),
+  "@bunest/graphql": join(PACKAGES_DIR, "graphql/src/index.ts"),
+  "@bunest/mail": join(PACKAGES_DIR, "mail/src/index.ts"),
+  "@bunest/storage": join(PACKAGES_DIR, "storage/src/index.ts"),
+  "@bunest/workflows": join(PACKAGES_DIR, "workflows/src/index.ts"),
+  "@bunest/ai": join(PACKAGES_DIR, "ai/src/index.ts"),
+  "@bunest/testing": join(PACKAGES_DIR, "testing/src/index.ts"),
 };
 
 /**

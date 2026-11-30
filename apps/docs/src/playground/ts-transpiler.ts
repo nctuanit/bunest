@@ -42,6 +42,7 @@ import {
   type RawVariableStatement,
 } from "../../../../packages/cli/src/ast/parser";
 import { SyntaxKind } from "../../../../packages/cli/src/ast/syntax-kind";
+import { lowerJsxToCreateElement } from "./jsx-lowerer";
 
 export interface TranspileDiagnostic {
   readonly file: string;
@@ -387,9 +388,12 @@ function __metadata(metadataKey, metadataValue) {
 `;
 
 export function transpileTypeScriptModule(
-  source: string,
+  rawSource: string,
   filePath = "module.ts",
 ): TranspileResult {
+  const source = /\.[jt]sx$/i.test(filePath)
+    ? lowerJsxToCreateElement(rawSource)
+    : rawSource;
   const { tokens, lineStarts } = lexTypeScript(source);
   const diagnostics = checkBalancedDelimiters(tokens, lineStarts, filePath);
   if (diagnostics.length > 0) {
