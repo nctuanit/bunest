@@ -227,8 +227,8 @@ export const PLAYGROUND_PRESETS: readonly PlaygroundPreset[] = [
   {
     id: "live-browser-app",
     title: {
-      en: "Live Full-Stack Web App (Browser Demo)",
-      vi: "Web App Full-Stack Trực Tiếp (Browser Demo)",
+      en: "Full-Stack Task App",
+      vi: "Web App Full-Stack (Task Studio)",
     },
     subtitle: {
       en: "Edit Bunest controllers, DTO validation, or HTML UI live in Monaco and interact with the running app in the embedded browser.",
@@ -239,17 +239,8 @@ export const PLAYGROUND_PRESETS: readonly PlaygroundPreset[] = [
     files: [
       {
         path: "app.controller.ts",
-        content: `import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpStatus,
-  Param,
-  ParseIntPipe,
-  Patch,
-  Post,
-} from "@bunest/core";
+        content: `import { Controller, Get, Post, Patch, Delete } from "@bunest/core";
+import { Body, Param, ParseIntPipe, HttpStatus } from "@bunest/core";
 import { CreateTaskDto } from "./create-task.dto";
 import { TasksService } from "./tasks.service";
 import { renderTaskBoardHtml } from "./ui.template";
@@ -260,11 +251,11 @@ export class AppController {
 
   @Get("/", { summary: "Render interactive Task Studio UI" })
   home(): Response {
-    // Live-code right here! Change title or accent color and watch the browser update:
+    // Edit title or accent color for instant browser reload
     const html = renderTaskBoardHtml({
       title: "Bunest Live Task Studio",
-      subtitle: "Real @bunest/core + ValidationPipe running in your browser",
-      accent: "#61afef",
+      subtitle: "@bunest/core + ValidationPipe in your browser",
+      accent: "#528bff",
     });
     return new Response(html, {
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -346,9 +337,9 @@ export interface BoardTask {
 export class TasksService {
   private seq = 3;
   private items: BoardTask[] = [
-    { id: 1, title: "Edit app.controller.ts in Monaco for instant reload", priority: "high", done: true },
-    { id: 2, title: "Click 'Test 400 Validation' to inspect ValidationPipe", priority: "high", done: false },
-    { id: 3, title: "Open Pipeline X-Ray tab after clicking any button", priority: "normal", done: false },
+    { id: 1, title: "Edit app.controller.ts for instant reload", priority: "high", done: true },
+    { id: 2, title: "Click 'Test 400 validation' to test ValidationPipe", priority: "high", done: false },
+    { id: 3, title: "Open Pipeline tab after clicking any action", priority: "normal", done: false },
   ];
 
   findAll(): BoardTask[] {
@@ -399,113 +390,97 @@ export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
     "<!DOCTYPE html>",
     '<html lang="en"><head><meta charset="utf-8" />',
     "<style>",
-    ":root { --acc: " + opts.accent + "; --ok: #50a14f; --err: #e45649; --bg: #fafafa; --bg-glow: rgba(64,120,242,.09); --card: #ffffff; --card-2: #f3f4f7; --line: rgba(56,58,66,.12); --fg: #383a42; --mut: #84868f; --shadow: 0 2px 10px rgba(30,35,50,.05); }",
-    "[data-theme='dark'] { --ok: #98c379; --err: #e06c75; --bg: #282c34; --bg-glow: rgba(97,175,239,.13); --card: #21252b; --card-2: #2c313c; --line: rgba(255,255,255,.08); --fg: #d7dae0; --mut: #7f848e; --shadow: 0 6px 20px rgba(0,0,0,.22); }",
+    ":root { --acc: " + opts.accent + "; --ok: #50a14f; --chk-fg: #ffffff; --err: #c93c37; --bg: #ffffff; --surface: #f8f9fb; --line: rgba(56,58,66,.1); --fg: #2b2d36; --mut: #7a7d87; }",
+    "[data-theme='dark'] { --ok: #98c379; --chk-fg: #1b1f27; --err: #e06c75; --bg: #23272e; --surface: #282c34; --line: rgba(255,255,255,.07); --fg: #d7dae0; --mut: #7f848e; }",
     "* { box-sizing: border-box; }",
-    "body { margin: 0; padding: 22px 18px 28px; min-height: 100vh; background: radial-gradient(560px 220px at 50% -40px, var(--bg-glow), transparent 72%), var(--bg); color: var(--fg); font: 13.5px/1.5 'Inter', 'Segoe UI Variable', -apple-system, BlinkMacSystemFont, sans-serif; -webkit-font-smoothing: antialiased; }",
-    ".wrap { max-width: 580px; margin: 0 auto; }",
-    ".hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }",
-    "h1 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.025em; }",
-    ".sub { margin: 3px 0 0; color: var(--mut); font-size: 12.5px; }",
-    ".pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 13%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 34%, transparent); color: var(--ok); font-size: 10px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }",
-    ".pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }",
-    ".summary { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; box-shadow: var(--shadow); }",
-    ".stats { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }",
-    ".stat-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }",
-    ".stat { display: inline-flex; align-items: baseline; gap: 6px; }",
-    ".stat span { font-size: 11px; font-weight: 600; color: var(--mut); }",
-    ".stat strong { font-size: 16px; font-weight: 750; color: var(--fg); font-variant-numeric: tabular-nums; }",
-    ".pct { font-size: 11.5px; font-weight: 700; color: var(--acc); font-family: ui-monospace, Menlo, Consolas, monospace; }",
-    ".prog { height: 5px; border-radius: 999px; background: var(--card-2); overflow: hidden; }",
-    ".prog > span { display: block; height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, var(--acc), var(--ok)); transition: width .28s ease; }",
-    ".composer { display: flex; gap: 6px; padding: 5px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); margin-bottom: 10px; transition: border-color .15s, box-shadow .15s; }",
-    ".composer:focus-within { border-color: var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent); }",
-    "input, select { background: transparent; color: var(--fg); border: 0; border-radius: 8px; padding: 7px 10px; font: inherit; outline: none; }",
-    "input { flex: 1; min-width: 0; }",
-    "select { background: var(--card-2); font-size: 12px; font-weight: 600; cursor: pointer; }",
-    "select option { background: var(--card); color: var(--fg); }",
-    "button { border: 0; border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; transition: filter .14s, transform .1s, border-color .14s, background .14s; }",
-    "button:active { transform: scale(.98); }",
-    ".btn-primary { background: #528bff; color: #fff; box-shadow: 0 2px 8px rgba(82,139,255,.28), inset 0 1px 0 rgba(255,255,255,.18); }",
-    ".btn-primary:hover { background: var(--acc); }",
-    ".btn-ghost { background: var(--card); color: var(--mut); border: 1px solid var(--line); padding: 5px 10px; font-size: 11.5px; }",
-    ".btn-ghost:hover { color: var(--fg); border-color: var(--acc); }",
-    ".actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 12px; }",
-    ".actions a { color: var(--acc); font-size: 12px; font-weight: 600; text-decoration: none; margin-left: auto; }",
-    ".actions a:hover { text-decoration: underline; }",
-    ".alert { display: none; margin-bottom: 12px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--err) 11%, transparent); border: 1px solid color-mix(in srgb, var(--err) 36%, transparent); color: var(--err); font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; }",
+    "body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font: 13.5px/1.5 'Inter', 'Segoe UI Variable', -apple-system, BlinkMacSystemFont, sans-serif; -webkit-font-smoothing: antialiased; }",
+    ".wrap { max-width: 520px; margin: 0 auto; padding: 28px 24px; }",
+    ".head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }",
+    "h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.02em; color: var(--fg); }",
+    ".count { font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }",
+    ".sub { margin: 4px 0 14px; color: var(--mut); font-size: 12.5px; line-height: 1.45; }",
+    ".prog { height: 2px; border-radius: 999px; background: var(--line); overflow: hidden; margin-bottom: 20px; }",
+    ".prog > span { display: block; height: 100%; width: 0%; background: var(--acc); transition: width .24s ease; }",
+    ".composer { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 14px; transition: border-color .15s; }",
+    ".composer:focus-within { border-color: color-mix(in srgb, var(--acc) 60%, var(--line)); }",
+    "input, select { background: transparent; color: var(--fg); border: 0; font: inherit; outline: none; }",
+    "input { flex: 1; min-width: 0; font-size: 13px; padding: 5px 0; }",
+    "input::placeholder { color: var(--mut); opacity: .85; }",
+    "select { color: var(--mut); font-size: 12px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }",
+    "select:hover, select:focus { color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent); }",
+    "select option { background: var(--surface); color: var(--fg); }",
+    "button { border: 0; font: inherit; cursor: pointer; }",
+    ".btn-add { height: 28px; padding: 0 13px; border-radius: 6px; background: var(--acc); color: #ffffff; font-size: 12.5px; font-weight: 600; transition: filter .14s; }",
+    ".btn-add:hover { filter: brightness(1.07); }",
+    ".alert { display: none; margin-bottom: 12px; padding: 8px 11px; border-radius: 8px; background: color-mix(in srgb, var(--err) 9%, transparent); border: 1px solid color-mix(in srgb, var(--err) 28%, transparent); color: var(--err); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.45; }",
     ".alert.show { display: block; }",
-    ".list { display: flex; flex-direction: column; gap: 7px; }",
-    ".item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); transition: border-color .15s, background .15s; }",
-    ".item:hover { border-color: color-mix(in srgb, var(--acc) 38%, var(--line)); }",
+    ".list { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }",
+    ".item { display: flex; align-items: center; gap: 11px; padding: 11px 14px; transition: background .12s; }",
+    ".item + .item { border-top: 1px solid var(--line); }",
+    ".item:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); }",
     ".item.done .title { text-decoration: line-through; color: var(--mut); }",
-    ".chk-btn { width: 20px; height: 20px; padding: 0; border-radius: 6px; border: 1.5px solid var(--mut); background: transparent; color: transparent; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex-shrink: 0; }",
+    ".chk-btn { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--mut) 65%, transparent); background: transparent; color: transparent; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; line-height: 1; flex-shrink: 0; transition: border-color .15s, background .15s, color .15s; }",
     ".chk-btn:hover { border-color: var(--acc); }",
-    ".item.done .chk-btn { border-color: var(--ok); background: var(--ok); color: #181a1f; }",
-    ".title { flex: 1; font-size: 13px; font-weight: 500; min-width: 0; }",
-    ".prio { font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; }",
-    ".prio-high { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }",
-    ".prio-normal { background: color-mix(in srgb, var(--acc) 15%, transparent); color: var(--acc); }",
-    ".prio-low { background: var(--card-2); color: var(--mut); }",
-    ".del { background: transparent; color: var(--mut); padding: 2px 6px; font-size: 15px; opacity: .45; }",
-    ".item:hover .del { opacity: 1; }",
-    ".del:hover { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }",
-    ".foot { margin-top: 14px; padding: 8px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--mut); font-family: ui-monospace, Menlo, Consolas, monospace; }",
-    ".foot strong { color: var(--ok); font-weight: 700; }",
+    ".item.done .chk-btn { border-color: var(--ok); background: var(--ok); color: var(--chk-fg); }",
+    ".title { flex: 1; min-width: 0; font-size: 13px; font-weight: 450; color: var(--fg); line-height: 1.4; }",
+    ".dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }",
+    ".dot-high { background: #e06c75; }",
+    ".dot-normal { background: #61afef; }",
+    ".dot-low { background: var(--mut); opacity: .55; }",
+    ".del { width: 22px; height: 22px; padding: 0; border-radius: 5px; background: transparent; color: var(--mut); font-size: 15px; line-height: 1; opacity: 0; display: inline-flex; align-items: center; justify-content: center; transition: opacity .12s, color .12s, background .12s; }",
+    ".item:hover .del, .del:focus-visible { opacity: .85; }",
+    ".del:hover { opacity: 1; color: var(--err); background: color-mix(in srgb, var(--err) 11%, transparent); }",
+    ".empty { padding: 20px 14px; text-align: center; color: var(--mut); font-size: 12.5px; }",
+    ".foot { margin-top: 14px; padding: 2px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--mut); }",
+    ".foot-links { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }",
+    ".link-btn, .link-a { background: transparent; padding: 0; color: var(--mut); font-size: 11.5px; text-decoration: none; transition: color .14s; }",
+    ".link-btn:hover, .link-a:hover { color: var(--fg); }",
+    ".sep { opacity: .45; }",
+    ".meta { font-size: 11px; color: var(--mut); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }",
     "</style></head><body>",
     '<div class="wrap">',
-    '  <div class="hero">',
-    "    <div><h1>" + opts.title + '</h1><p class="sub">' + opts.subtitle + "</p></div>",
-    '    <span class="pill"><span class="pill-dot"></span>LIVE BUNEST</span>',
+    '  <div class="head">',
+    "    <h1>" + opts.title + "</h1>",
+    '    <span id="st-summary" class="count">1 / 3 done</span>',
     "  </div>",
-    '  <div class="summary">',
-    '    <div class="stats">',
-    '      <div class="stat-group">',
-    '        <div class="stat"><strong id="st-total">-</strong><span>Total</span></div>',
-    '        <div class="stat"><strong id="st-open">-</strong><span>Open</span></div>',
-    '        <div class="stat"><strong id="st-done">-</strong><span>Done</span></div>',
-    "      </div>",
-    '      <span id="st-pct" class="pct">0%</span>',
-    "    </div>",
-    '    <div class="prog"><span id="st-bar"></span></div>',
-    "  </div>",
+    '  <p class="sub">' + opts.subtitle + "</p>",
+    '  <div class="prog"><span id="st-bar"></span></div>',
     '  <form id="add-form" class="composer">',
-    '    <input id="task-title" name="title" placeholder="Add a new task (min 2 chars)..." autocomplete="off" />',
-    '    <select id="task-prio" name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select>',
-    '    <button type="submit" class="btn-primary">Add</button>',
+    '    <input id="task-title" name="title" placeholder="Add a task..." autocomplete="off" />',
+    '    <select id="task-prio" name="priority" aria-label="Priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select>',
+    '    <button type="submit" class="btn-add">Add</button>',
     "  </form>",
-    '  <div class="actions">',
-    '    <button type="button" id="btn-bad" class="btn-ghost">Test 400 Validation</button>',
-    '    <button type="button" id="btn-reload" class="btn-ghost">Reload /api/tasks</button>',
-    '    <a href="/api/tasks">Inspect JSON API &rarr;</a>',
-    "  </div>",
     '  <div id="err-box" class="alert"></div>',
     '  <div id="task-list" class="list"></div>',
-    '  <div class="foot"><span>API Bridge</span><span id="api-meta">Connecting...</span></div>',
+    '  <div class="foot">',
+    '    <div class="foot-links">',
+    '      <button type="button" id="btn-bad" class="link-btn">Test 400 validation</button>',
+    '      <span class="sep">&middot;</span>',
+    '      <a href="/api/tasks" class="link-a">Inspect JSON</a>',
+    "    </div>",
+    '    <span id="api-meta" class="meta">GET /api/tasks &middot; 200</span>',
+    "  </div>",
     "</div>",
     "<script>",
     "const listEl = document.getElementById('task-list');",
     "const errBox = document.getElementById('err-box');",
     "const apiMeta = document.getElementById('api-meta');",
+    "function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }",
     "function showErr(msg) { errBox.textContent = msg; errBox.classList.toggle('show', Boolean(msg)); }",
-    "function setMeta(method, path, status, ms) { apiMeta.innerHTML = '<strong>' + status + '</strong> ' + method + ' ' + path + ' &middot; ' + ms + 'ms'; }",
+    "function setMeta(method, path, status) { apiMeta.textContent = method + ' ' + path + ' \\u00b7 ' + status; }",
     "async function refresh() {",
-    "  const t0 = performance.now();",
     "  const res = await fetch('/api/tasks');",
-    "  const ms = Math.max(1, Math.round(performance.now() - t0));",
     "  const data = await res.json();",
-    "  setMeta('GET', '/api/tasks', res.status, ms);",
-    "  document.getElementById('st-total').textContent = data.stats.total;",
-    "  document.getElementById('st-open').textContent = data.stats.open;",
-    "  document.getElementById('st-done').textContent = data.stats.done;",
+    "  setMeta('GET', '/api/tasks', res.status);",
+    "  document.getElementById('st-summary').textContent = data.stats.done + ' / ' + data.stats.total + ' done';",
     "  const pct = data.stats.total ? Math.round((data.stats.done / data.stats.total) * 100) : 0;",
-    "  document.getElementById('st-pct').textContent = pct + '%';",
     "  document.getElementById('st-bar').style.width = pct + '%';",
+    "  if (!data.tasks.length) { listEl.innerHTML = '<div class=\\"empty\\">All clear. Add a task above.</div>'; return; }",
     "  listEl.innerHTML = data.tasks.map(function(t) {",
     "    return '<div class=\\"item' + (t.done ? ' done' : '') + '\\">' +",
     "      '<button type=\\"button\\" class=\\"chk-btn\\" data-toggle=\\"' + t.id + '\\" aria-label=\\"Toggle task\\">' + (t.done ? '&#10003;' : '') + '</button>' +",
-    "      '<span class=\\"title\\">' + t.title.replace(/</g, '&lt;') + '</span>' +",
-    "      '<span class=\\"prio prio-' + t.priority + '\\">' + t.priority + '</span>' +",
+    "      '<span class=\\"title\\">' + esc(t.title) + '</span>' +",
+    "      '<span class=\\"dot dot-' + t.priority + '\\" title=\\"Priority: ' + t.priority + '\\"></span>' +",
     "      '<button type=\\"button\\" class=\\"del\\" data-del=\\"' + t.id + '\\" aria-label=\\"Delete task\\">&times;</button>' +",
     "      '</div>';",
     "  }).join('');",
@@ -515,13 +490,12 @@ export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
     "  showErr('');",
     "  const input = document.getElementById('task-title');",
     "  const prio = document.getElementById('task-prio').value;",
-    "  const t0 = performance.now();",
     "  const res = await fetch('/api/tasks', {",
     "    method: 'POST',",
     "    headers: { 'content-type': 'application/json' },",
     "    body: JSON.stringify({ title: input.value, priority: prio })",
     "  });",
-    "  setMeta('POST', '/api/tasks', res.status, Math.max(1, Math.round(performance.now() - t0)));",
+    "  setMeta('POST', '/api/tasks', res.status);",
     "  if (!res.ok) {",
     "    const err = await res.json().catch(function() { return { message: res.statusText }; });",
     "    showErr('HTTP ' + res.status + ' ValidationPipe: ' + JSON.stringify(err.message || err));",
@@ -531,29 +505,25 @@ export function renderTaskBoardHtml(opts: TaskBoardTemplateOptions): string {
     "  await refresh();",
     "});",
     "document.getElementById('btn-bad').addEventListener('click', async function() {",
-    "  const t0 = performance.now();",
     "  const res = await fetch('/api/tasks', {",
     "    method: 'POST',",
     "    headers: { 'content-type': 'application/json' },",
     "    body: JSON.stringify({ title: 'A', role: 'admin' })",
     "  });",
-    "  setMeta('POST', '/api/tasks', res.status, Math.max(1, Math.round(performance.now() - t0)));",
+    "  setMeta('POST', '/api/tasks', res.status);",
     "  const err = await res.json();",
     "  showErr('Blocked by ValidationPipe (HTTP ' + res.status + '): ' + JSON.stringify(err.message || err));",
     "});",
-    "document.getElementById('btn-reload').addEventListener('click', function() { showErr(''); refresh(); });",
     "listEl.addEventListener('click', async function(e) {",
     "  const t = e.target.closest('button');",
     "  if (!t || !t.dataset) return;",
     "  if (t.dataset.toggle) {",
-    "    const t0 = performance.now();",
     "    const res = await fetch('/api/tasks/' + t.dataset.toggle + '/toggle', { method: 'PATCH' });",
-    "    setMeta('PATCH', '/api/tasks/' + t.dataset.toggle + '/toggle', res.status, Math.max(1, Math.round(performance.now() - t0)));",
+    "    setMeta('PATCH', '/api/tasks/' + t.dataset.toggle + '/toggle', res.status);",
     "    await refresh();",
     "  } else if (t.dataset.del) {",
-    "    const t0 = performance.now();",
     "    const res = await fetch('/api/tasks/' + t.dataset.del, { method: 'DELETE' });",
-    "    setMeta('DELETE', '/api/tasks/' + t.dataset.del, res.status, Math.max(1, Math.round(performance.now() - t0)));",
+    "    setMeta('DELETE', '/api/tasks/' + t.dataset.del, res.status);",
     "    await refresh();",
     "  }",
     "});",
@@ -627,8 +597,8 @@ export function configureApp(app: BunestApplication) {
   {
     id: "tsx-extensions-lab",
     title: {
-      en: "Full Syntax & Extensions (TSX + CSS + JSON + .env)",
-      vi: "Đa Cú Pháp & Extensions (TSX + CSS + JSON + .env)",
+      en: "TSX + CSS / JSON / .env",
+      vi: "TSX + CSS / JSON / .env",
     },
     subtitle: {
       en: "Server-rendered TSX components, TypeScript 5 satisfies, .css/.json/.env imports, and @bunest/security JWT.",
@@ -747,18 +717,18 @@ export class AppController {
       {
         path: "styles.css",
         content: `:root {
-  --bg: #f8fafc;
-  --card: #ffffff;
-  --line: #e2e8f0;
-  --fg: #0f172a;
-  --mut: #64748b;
+  --bg: #ffffff;
+  --card: #f8f9fb;
+  --line: rgba(56, 58, 66, 0.1);
+  --fg: #2b2d36;
+  --mut: #7a7d87;
   --acc: #e0234e;
 }
 
 [data-theme="dark"] {
-  --bg: #282c34;
-  --card: #21252b;
-  --line: #323842;
+  --bg: #23272e;
+  --card: #282c34;
+  --line: rgba(255, 255, 255, 0.07);
   --fg: #d7dae0;
   --mut: #7f848e;
   --acc: #61afef;
@@ -768,14 +738,15 @@ export class AppController {
 
 body {
   margin: 0;
-  padding: 24px 20px;
+  padding: 26px 22px;
   min-height: 100vh;
   background: var(--bg);
   color: var(--fg);
-  font: 14px/1.55 Inter, system-ui, -apple-system, sans-serif;
+  font: 13.5px/1.55 Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.page { max-width: 680px; margin: 0 auto; }
+.page { max-width: 600px; margin: 0 auto; }
 
 .head {
   display: flex;
@@ -788,54 +759,54 @@ body {
 .eyebrow {
   display: inline-block;
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--acc);
+  color: var(--mut);
 }
 
-h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
-.lead { margin: 4px 0 0; color: var(--mut); font-size: 13px; }
+h1 { margin: 4px 0 0; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+.lead { margin: 4px 0 0; color: var(--mut); font-size: 12.5px; }
 
 .chip {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--acc);
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .card {
-  padding: 14px;
-  border-radius: 12px;
+  padding: 13px 14px;
+  border-radius: 9px;
   background: var(--card);
   border: 1px solid var(--line);
 }
 
 .tag {
   display: inline-block;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgba(224, 35, 78, 0.14);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--acc) 13%, transparent);
   color: var(--acc);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
-.card h3 { margin: 8px 0 4px; font-size: 14px; }
-.card p { margin: 0; color: var(--mut); font-size: 12.5px; }
+.card h3 { margin: 8px 0 4px; font-size: 13.5px; font-weight: 600; }
+.card p { margin: 0; color: var(--mut); font-size: 12px; line-height: 1.45; }
 
 .panel {
   padding: 14px;
-  border-radius: 12px;
+  border-radius: 9px;
   background: var(--card);
   border: 1px solid var(--line);
 }
@@ -847,30 +818,33 @@ h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
+  font-size: 13px;
 }
 
 .btn-row { display: flex; align-items: center; gap: 10px; }
 
 .btn {
   border: 0;
-  border-radius: 8px;
-  padding: 7px 13px;
-  background: linear-gradient(135deg, var(--acc), #528bff);
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: #528bff;
   color: #fff;
   font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.link { color: var(--acc); font-size: 12px; font-weight: 600; text-decoration: none; }
-.link:hover { text-decoration: underline; }
+.btn:hover { filter: brightness(1.07); }
+
+.link { color: var(--mut); font-size: 12px; text-decoration: none; }
+.link:hover { color: var(--fg); }
 
 .out {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.06);
+  border-radius: 7px;
+  background: rgba(56, 58, 66, 0.04);
   border: 1px solid var(--line);
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow: auto;
@@ -878,7 +852,7 @@ h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.025em; }
   word-break: break-all;
 }
 
-[data-theme="dark"] .out { background: #1b1f27; }
+[data-theme="dark"] .out { background: #1e2228; }
 `,
       },
       {
@@ -945,8 +919,8 @@ export class AppModule {}
   {
     id: "pipeline-xray",
     title: {
-      en: "11-Stage Execution Pipeline X-Ray",
-      vi: "X-Ray Pipeline Thực Thi 11 Bước",
+      en: "11-Stage Pipeline X-Ray",
+      vi: "Pipeline X-Ray (11 bước)",
     },
     subtitle: {
       en: "Watch Middleware → Guards → Promise Onion Interceptors → Pipes → Handler → Exception Filters run live.",
@@ -1340,8 +1314,8 @@ export class AppModule {}
   {
     id: "single-decorator-openapi",
     title: {
-      en: "Single-Decorator @Prop & Live OpenAPI 3.1",
-      vi: "Single-Decorator @Prop & Live OpenAPI 3.1",
+      en: "@Prop & Live OpenAPI 3.1",
+      vi: "@Prop & Live OpenAPI 3.1",
     },
     subtitle: {
       en: "Edit @Controller options or @Prop constraints and watch both runtime validation & OpenAPI 3.1 update live.",
@@ -1529,8 +1503,8 @@ export function configureApp(app: BunestApplication) {
   {
     id: "fail-fast-di",
     title: {
-      en: "Strict DI & Fail-Fast Lab (ADR-012)",
-      vi: "Phòng Thí Nghiệm DI & Fail-Fast (ADR-012)",
+      en: "Fail-Fast DI Lab (ADR-012)",
+      vi: "Fail-Fast DI Lab (ADR-012)",
     },
     subtitle: {
       en: "Trigger real ScopeLeakException (BUNEST_E003), private module encapsulation (BUNEST_E001), and cycle checks at bootstrap.",
@@ -1573,8 +1547,8 @@ export function configureApp(app: BunestApplication) {
   {
     id: "functional-routes",
     title: {
-      en: "Functional Routes & Hybrid Router Lanes",
-      vi: "Functional Routes & Làn Hybrid Router",
+      en: "Functional Routes (ADR-011)",
+      vi: "Functional Routes (ADR-011)",
     },
     subtitle: {
       en: "Zero-decorator defineRoutes() API comparing Fast Path (Native Zig) vs Fallback Radix routes.",

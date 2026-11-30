@@ -44,7 +44,12 @@ import type {
 import { decodeShareState, encodeShareState } from "./share-codec";
 
 type Lang = "en" | "vi";
-type TabId = "preview" | "pipeline" | "graph" | "routes" | "openapi" | "console";
+type TabId = "preview" | "pipeline" | "inspect" | "console";
+type InspectSubTabId = "graph" | "routes" | "openapi";
+
+function isInspectSubTab(tab: string): tab is InspectSubTabId {
+  return tab === "graph" || tab === "routes" || tab === "openapi";
+}
 
 interface PgCopy {
   readonly runBtn: string;
@@ -390,6 +395,7 @@ function sampleBodyFromSchema(
   let files: PlaygroundFile[] = [];
   let activeFilePath = "";
   let activeTab: TabId = "preview";
+  let activeInspectSubTab: InspectSubTabId = "graph";
   let lastBoot: PlaygroundBootResult | null = null;
   let lastHttp: PlaygroundRequestResponse | null = null;
   let selectedStageNum: string = "01";
@@ -421,23 +427,25 @@ function sampleBodyFromSchema(
   } | null = null;
 
   // DOM References
-  const presetSelect = document.getElementById("pg-preset-select") as HTMLSelectElement;
-  const presetDescEl = document.getElementById("pg-preset-desc")!;
-  const statusPill = document.getElementById("pg-status-pill")!;
+  const presetSelect = document.getElementById("pg-preset-select") as HTMLSelectElement | null;
+  const presetDescEl = document.getElementById("pg-preset-desc");
+  const statusPill = document.getElementById("pg-status-pill");
   const liveToggleBtn = document.getElementById("pg-live-toggle") as HTMLButtonElement | null;
   const formatBtn = document.getElementById("pg-format-btn") as HTMLButtonElement | null;
-  const runBtn = document.getElementById("pg-run-btn") as HTMLButtonElement;
-  const resetBtn = document.getElementById("pg-reset-btn") as HTMLButtonElement;
-  const shareBtn = document.getElementById("pg-share-btn") as HTMLButtonElement;
+  const runBtn = document.getElementById("pg-run-btn") as HTMLButtonElement | null;
+  const resetBtn = document.getElementById("pg-reset-btn") as HTMLButtonElement | null;
+  const shareBtn = document.getElementById("pg-share-btn") as HTMLButtonElement | null;
   const extToggleBtn = document.getElementById("pg-ext-toggle") as HTMLButtonElement | null;
   const extDrawerEl = document.getElementById("pg-ext-drawer") as HTMLElement | null;
+  const drawerBackdropEl = document.getElementById("pg-drawer-backdrop") as HTMLElement | null;
   const extCloseBtn = document.getElementById("pg-ext-close") as HTMLButtonElement | null;
   const extBodyEl = document.getElementById("pg-ext-body") as HTMLElement | null;
 
-  // Persisted IDE Extension Settings
+  // Persisted IDE Extension Settings (v2 defaults codeLens to false for zero-clutter editing)
+  const EXT_STORAGE_KEY = "bunest-pg-extensions-v2";
   const DEFAULT_EXT_SETTINGS: MonacoExtensionSettings = {
     bunestExtension: true,
-    codeLens: true,
+    codeLens: false,
     officialTsEmit: true,
     minimap: false,
     wordWrap: false,
@@ -446,7 +454,7 @@ function sampleBodyFromSchema(
   };
   let extSettings: MonacoExtensionSettings = { ...DEFAULT_EXT_SETTINGS };
   try {
-    const savedExt = localStorage.getItem("bunest-pg-extensions");
+    const savedExt = localStorage.getItem(EXT_STORAGE_KEY);
     if (savedExt) {
       extSettings = {
         ...DEFAULT_EXT_SETTINGS,
@@ -456,22 +464,22 @@ function sampleBodyFromSchema(
   } catch {}
   const persistExtSettings = (): void => {
     try {
-      localStorage.setItem("bunest-pg-extensions", JSON.stringify(extSettings));
+      localStorage.setItem(EXT_STORAGE_KEY, JSON.stringify(extSettings));
     } catch {}
   };
-  const quickPatchesBar = document.getElementById("pg-quick-patches")!;
+  const quickPatchesBar = document.getElementById("pg-quick-patches");
   const explorerToggleBtn = document.getElementById("pg-explorer-toggle") as HTMLButtonElement | null;
   const explorerEl = document.getElementById("pg-explorer") as HTMLElement | null;
   const explorerAddBtn = document.getElementById("pg-explorer-add") as HTMLButtonElement | null;
   const fileTreeEl = document.getElementById("pg-file-tree") as HTMLElement | null;
   const presetBadgeEl = document.getElementById("pg-bc-badge") as HTMLElement | null;
-  const fileTabsEl = document.getElementById("pg-file-tabs")!;
+  const fileTabsEl = document.getElementById("pg-file-tabs");
   const editorHost = document.getElementById("pg-editor-host")!;
-  const cursorPosEl = document.getElementById("pg-cursor-pos")!;
-  const compileMetaEl = document.getElementById("pg-compile-meta")!;
-  const errorDrawerEl = document.getElementById("pg-error-drawer")!;
+  const cursorPosEl = document.getElementById("pg-cursor-pos");
+  const compileMetaEl = document.getElementById("pg-compile-meta");
+  const errorDrawerEl = document.getElementById("pg-error-drawer");
 
-  const scenariosBar = document.getElementById("pg-scenarios")!;
+  const scenariosBar = document.getElementById("pg-scenarios");
   const methodSelect = document.getElementById("pg-http-method") as HTMLSelectElement;
   const pathInput = document.getElementById("pg-http-path") as HTMLInputElement;
   const sendBtn = document.getElementById("pg-http-send") as HTMLButtonElement;
@@ -486,8 +494,7 @@ function sampleBodyFromSchema(
   const browserUrlForm = document.getElementById("pg-browser-url-form") as HTMLFormElement | null;
   const browserUrlInput = document.getElementById("pg-browser-url") as HTMLInputElement | null;
   const browserXrayPill = document.getElementById("pg-browser-xray-pill") as HTMLButtonElement | null;
-  const vpDesktopBtn = document.getElementById("pg-vp-desktop") as HTMLButtonElement | null;
-  const vpMobileBtn = document.getElementById("pg-vp-mobile") as HTMLButtonElement | null;
+  const vpToggleBtn = document.getElementById("pg-vp-toggle") as HTMLButtonElement | null;
   const expandPreviewBtn = document.getElementById("pg-expand-preview") as HTMLButtonElement | null;
   const mobCodeBtn = document.getElementById("pg-mob-code") as HTMLButtonElement | null;
   const mobPreviewBtn = document.getElementById("pg-mob-preview") as HTMLButtonElement | null;
@@ -510,9 +517,18 @@ function sampleBodyFromSchema(
     document.querySelectorAll<HTMLButtonElement>("[data-pg-tab]"),
   );
   const tabPanels = new Map<TabId, HTMLElement>();
-  for (const id of ["preview", "pipeline", "graph", "routes", "openapi", "console"] as TabId[]) {
+  for (const id of ["preview", "pipeline", "inspect", "console"] as TabId[]) {
     const el = document.getElementById(`pg-panel-${id}`);
     if (el) tabPanels.set(id, el);
+  }
+
+  const subTabButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-pg-subtab]"),
+  );
+  const subTabPanels = new Map<InspectSubTabId, HTMLElement>();
+  for (const id of ["graph", "routes", "openapi"] as InspectSubTabId[]) {
+    const el = document.getElementById(`pg-panel-${id}`);
+    if (el) subTabPanels.set(id, el);
   }
 
   // Self-hosted Monaco Editor with automatic lightweight fallback if AMD load fails
@@ -590,7 +606,7 @@ function sampleBodyFromSchema(
     extensionSettings: extSettings,
     onChange: handleEditorContentChange,
     onCursorChange: (line, column) => {
-      cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
+      if (cursorPosEl) cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
     },
     onRunShortcut: handleEditorRunShortcut,
     onNavigateFile: (filePath, line, col) => {
@@ -619,7 +635,7 @@ function sampleBodyFromSchema(
         onChange: (nextVal) => handleEditorContentChange(activeFilePath, nextVal),
         onRunShortcut: handleEditorRunShortcut,
         onCursorChange: ({ line, column }) => {
-          cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
+          if (cursorPosEl) cursorPosEl.textContent = `Ln ${line}, Col ${column}`;
         },
       });
       const cur = files.find((f) => f.path === activeFilePath) ?? files[0];
@@ -679,8 +695,13 @@ function sampleBodyFromSchema(
   // Live Browser Preview Controller (Embedded iframe + Worker Network Bridge)
   // -------------------------------------------------------------------------
   function syncBrowserNavButtons(): void {
-    if (browserBackBtn) browserBackBtn.disabled = browserHistoryIdx <= 0;
+    const hasHistory = browserHistory.length > 1;
+    if (browserBackBtn) {
+      browserBackBtn.hidden = !hasHistory;
+      browserBackBtn.disabled = browserHistoryIdx <= 0;
+    }
     if (browserFwdBtn) {
+      browserFwdBtn.hidden = !hasHistory;
       browserFwdBtn.disabled = browserHistoryIdx >= browserHistory.length - 1;
     }
     if (browserUrlInput) browserUrlInput.value = browserCurrentPath;
@@ -695,8 +716,8 @@ function sampleBodyFromSchema(
     if (!browserXrayPill) return;
     browserXrayPill.hidden = false;
     browserXrayPill.className = `pg-browser-xray-pill ${statusClass(status)}`;
-    browserXrayPill.textContent = `${status} · ${durationMs}ms · X-Ray`;
-    browserXrayPill.title = `${method} ${path} → ${status} (${durationMs}ms) — Open 11-Stage Pipeline X-Ray`;
+    browserXrayPill.textContent = `${status} · ${durationMs}ms →`;
+    browserXrayPill.title = `${method} ${path} → ${status} (${durationMs}ms) — Open Pipeline X-Ray`;
   }
 
   function renderPreviewIframeFromResponse(res: {
@@ -987,19 +1008,38 @@ function sampleBodyFromSchema(
   });
 
   // -------------------------------------------------------------------------
-  // Tabs & Navigation Helpers
+  // Tabs & Navigation Helpers (4 Top-Level Tabs + 3 Inspect Sub-Tabs)
   // -------------------------------------------------------------------------
-  function setActiveTab(tab: TabId): void {
-    activeTab = tab;
+  function setInspectSubTab(subTab: InspectSubTabId): void {
+    activeInspectSubTab = subTab;
+    subTabButtons.forEach((btn) => {
+      const match = btn.getAttribute("data-pg-subtab") === subTab;
+      btn.classList.toggle("is-active", match);
+      btn.setAttribute("aria-selected", match ? "true" : "false");
+    });
+    for (const [id, panel] of subTabPanels.entries()) {
+      panel.hidden = id !== subTab;
+    }
+  }
+
+  function setActiveTab(tab: TabId | InspectSubTabId): void {
+    const topTab: TabId = isInspectSubTab(tab) ? "inspect" : tab;
+    if (isInspectSubTab(tab)) {
+      setInspectSubTab(tab);
+    }
+    activeTab = topTab;
     tabButtons.forEach((btn) => {
-      const match = btn.getAttribute("data-pg-tab") === tab;
+      const match = btn.getAttribute("data-pg-tab") === topTab;
       btn.classList.toggle("is-active", match);
       btn.setAttribute("aria-selected", match ? "true" : "false");
     });
     for (const [id, panel] of tabPanels.entries()) {
-      panel.hidden = id !== tab;
+      panel.hidden = id !== topTab;
     }
-    if (tab === "preview" && lastBoot?.ok && !lastPreviewResponse) {
+    if (topTab === "inspect") {
+      setInspectSubTab(activeInspectSubTab);
+    }
+    if (topTab === "preview" && lastBoot?.ok && !lastPreviewResponse) {
       const initialPath = resolveInitialPreviewPath(lastBoot.routes);
       browserHistory = [initialPath];
       browserHistoryIdx = 0;
@@ -1009,8 +1049,17 @@ function sampleBodyFromSchema(
 
   tabButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-pg-tab") as TabId | null;
+      const tab = btn.getAttribute("data-pg-tab") as TabId | InspectSubTabId | null;
       if (tab) setActiveTab(tab);
+    });
+  });
+
+  subTabButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sub = btn.getAttribute("data-pg-subtab");
+      if (sub && isInspectSubTab(sub)) {
+        setInspectSubTab(sub);
+      }
     });
   });
 
@@ -1022,42 +1071,59 @@ function sampleBodyFromSchema(
           0,
         )
       : 0;
-    const setBadge = (tab: TabId, count: number | string) => {
-      const badge = document.querySelector(`[data-pg-tab-count="${tab}"]`);
-      if (badge) badge.textContent = String(count);
+    const setBadge = (
+      tab: "routes" | "openapi" | "console",
+      count: number,
+      hideWhenZero = false,
+    ) => {
+      const badge = document.querySelector<HTMLElement>(
+        `[data-pg-tab-count="${tab}"]`,
+      );
+      if (!badge) return;
+      badge.textContent = String(count);
+      if (hideWhenZero) {
+        badge.hidden = count === 0;
+      }
     };
     setBadge("routes", routesCount);
     setBadge("openapi", opsCount);
-    setBadge("console", consoleEntries.length);
+    setBadge("console", consoleEntries.length, true);
   }
 
   // -------------------------------------------------------------------------
   // File Tabs & Presets Rendering
   // -------------------------------------------------------------------------
   function renderPresetOptions(): void {
+    if (!presetSelect) return;
     presetSelect.innerHTML = PLAYGROUND_PRESETS.map(
       (p) => `<option value="${esc(p.id)}">${esc(p.title[LANG])}</option>`,
     ).join("");
   }
 
-  function fileBadgeInfo(path: string): { label: string; cls: string } {
+  function fileBadgeInfo(path: string): {
+    label: string;
+    cls: string;
+    isPlainTs: boolean;
+  } {
     const lower = path.toLowerCase();
     const base = lower.split("/").pop() ?? lower;
     if (base === ".env" || base.startsWith(".env.") || lower.endsWith(".env")) {
-      return { label: "EV", cls: "ext-env" };
+      return { label: "EV", cls: "ext-env", isPlainTs: false };
     }
-    if (lower.endsWith(".tsx")) return { label: "TX", cls: "ext-tsx" };
-    if (lower.endsWith(".ts") || lower.endsWith(".mts")) return { label: "TS", cls: "ext-ts" };
-    if (lower.endsWith(".jsx") || lower.endsWith(".js") || lower.endsWith(".mjs")) {
-      return { label: "JS", cls: "ext-js" };
+    if (lower.endsWith(".tsx")) return { label: "TX", cls: "ext-tsx", isPlainTs: false };
+    if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) {
+      return { label: "TS", cls: "ext-ts", isPlainTs: true };
     }
-    if (lower.endsWith(".html") || lower.endsWith(".htm")) return { label: "HT", cls: "ext-html" };
-    if (lower.endsWith(".css") || lower.endsWith(".scss")) return { label: "CS", cls: "ext-css" };
-    if (lower.endsWith(".json")) return { label: "{}", cls: "ext-json" };
-    if (lower.endsWith(".sql")) return { label: "SQ", cls: "ext-sql" };
-    if (lower.endsWith(".md") || lower.endsWith(".mdx")) return { label: "MD", cls: "ext-md" };
-    if (lower.endsWith(".gql") || lower.endsWith(".graphql")) return { label: "GQ", cls: "ext-gql" };
-    return { label: "TX", cls: "ext-ts" };
+    if (lower.endsWith(".jsx") || lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+      return { label: "JS", cls: "ext-js", isPlainTs: false };
+    }
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) return { label: "HT", cls: "ext-html", isPlainTs: false };
+    if (lower.endsWith(".css") || lower.endsWith(".scss")) return { label: "CS", cls: "ext-css", isPlainTs: false };
+    if (lower.endsWith(".json")) return { label: "{}", cls: "ext-json", isPlainTs: false };
+    if (lower.endsWith(".sql")) return { label: "SQ", cls: "ext-sql", isPlainTs: false };
+    if (lower.endsWith(".md") || lower.endsWith(".mdx")) return { label: "MD", cls: "ext-md", isPlainTs: false };
+    if (lower.endsWith(".gql") || lower.endsWith(".graphql")) return { label: "GQ", cls: "ext-gql", isPlainTs: false };
+    return { label: "TX", cls: "ext-ts", isPlainTs: true };
   }
 
   function starterContentForFile(path: string): string {
@@ -1162,13 +1228,17 @@ function sampleBodyFromSchema(
   }
 
   function renderFileTabs(): void {
+    if (!fileTabsEl) return;
     const tabsHtml = files
       .map((f) => {
         const active = f.path === activeFilePath;
         const canClose = files.length > 1;
         const badge = fileBadgeInfo(f.path);
+        const dotHtml = badge.isPlainTs
+          ? ""
+          : `<span class="pg-file-dot ${badge.cls}" aria-hidden="true"></span>`;
         return `<div class="pg-file-tab${active ? " is-active" : ""}" data-file-path="${esc(f.path)}">
-          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}"><span class="pg-file-ts-dot ${badge.cls}" aria-hidden="true">${badge.label}</span><span>${esc(f.path)}</span></button>
+          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}">${dotHtml}<span>${esc(f.path)}</span></button>
           ${canClose ? `<button type="button" class="pg-file-close" data-delete-file="${esc(f.path)}" aria-label="Close ${esc(f.path)}">&times;</button>` : ""}
         </div>`;
       })
@@ -1208,6 +1278,7 @@ function sampleBodyFromSchema(
   }
 
   function renderQuickPatches(): void {
+    if (!quickPatchesBar) return;
     const patches = activePreset.quickPatches;
     if (!patches || patches.length === 0) {
       quickPatchesBar.hidden = true;
@@ -1237,6 +1308,7 @@ function sampleBodyFromSchema(
   }
 
   function renderScenarios(): void {
+    if (!scenariosBar) return;
     scenariosBar.innerHTML = activePreset.scenarios
       .map(
         (s) =>
@@ -1277,12 +1349,19 @@ function sampleBodyFromSchema(
   // -------------------------------------------------------------------------
   // Boot & Request Execution (with Live Coding Auto-Refresh)
   // -------------------------------------------------------------------------
-  function setStatus(kind: "booting" | "ready" | "error", text: string): void {
+  function setStatus(
+    kind: "booting" | "ready" | "error",
+    text: string,
+    title?: string,
+  ): void {
+    if (!statusPill) return;
     statusPill.className = `pg-status-pill is-${kind}`;
-    statusPill.innerHTML = `<span class="pg-status-dot"></span><span>${esc(text)}</span>`;
+    statusPill.innerHTML = `<span>${esc(text)}</span>`;
+    if (title !== undefined) statusPill.title = title;
   }
 
-  const setButtonLabel = (btn: HTMLButtonElement, text: string): void => {
+  const setButtonLabel = (btn: HTMLButtonElement | null, text: string): void => {
+    if (!btn) return;
     const span = btn.querySelector("span");
     if (span) span.textContent = text;
     else btn.textContent = text;
@@ -1299,9 +1378,9 @@ function sampleBodyFromSchema(
     }
     isBooting = true;
     stopReplay();
-    runBtn.disabled = true;
+    if (runBtn) runBtn.disabled = true;
     setButtonLabel(runBtn, T.running);
-    setStatus("booting", T.statusBooting);
+    setStatus("booting", "…", T.statusBooting);
 
     try {
       // Emit full TypeScript 5.9 + TSX via Monaco's official compiler when active
@@ -1314,14 +1393,19 @@ function sampleBodyFromSchema(
 
       if (msg.result.ok) {
         consoleEntries = [...msg.result.logs];
-        errorDrawerEl.hidden = true;
-        errorDrawerEl.innerHTML = "";
+        if (errorDrawerEl) {
+          errorDrawerEl.hidden = true;
+          errorDrawerEl.innerHTML = "";
+        }
         editorAdapter.setDiagnostics([]);
         setStatus(
           "ready",
-          `${msg.result.bootMs}ms · ${msg.result.routes.length} routes`,
+          `${msg.result.bootMs}ms`,
+          `${T.statusReady} — ${msg.result.bootMs}ms (${msg.result.routes.length} routes)`,
         );
-        compileMetaEl.textContent = `TS ${msg.result.transpileMs}ms • Boot ${msg.result.bootMs}ms`;
+        if (compileMetaEl) {
+          compileMetaEl.textContent = `TS ${msg.result.transpileMs}ms · Boot ${msg.result.bootMs}ms`;
+        }
         renderDiGraphPanel();
         renderRoutesPanel();
         renderOpenApiPanel();
@@ -1346,9 +1430,11 @@ function sampleBodyFromSchema(
       } else {
         const bootErr = msg.result;
         consoleEntries = [...bootErr.logs];
-        const codeLabel = bootErr.code ? `${bootErr.code} • ` : "";
-        setStatus("error", `${T.statusError}: ${codeLabel}${bootErr.name}`);
-        compileMetaEl.textContent = bootErr.phase.toUpperCase();
+        const codeLabel = bootErr.code ? `${bootErr.code} · ` : "";
+        setStatus("error", `${codeLabel}${bootErr.name}`, bootErr.message);
+        if (compileMetaEl) {
+          compileMetaEl.textContent = bootErr.phase.toUpperCase();
+        }
         if (bootErr.file && bootErr.line) {
           editorAdapter.setDiagnostics([
             {
@@ -1390,12 +1476,12 @@ function sampleBodyFromSchema(
         message,
         logs: consoleEntries,
       };
-      setStatus("error", T.statusError);
+      setStatus("error", T.statusError, message);
       renderErrorDrawer(lastBoot);
       renderPreviewError(lastBoot);
     } finally {
       isBooting = false;
-      runBtn.disabled = false;
+      if (runBtn) runBtn.disabled = false;
       setButtonLabel(runBtn, T.runBtn);
       if (pendingReboot) {
         const autoRef = pendingRebootAutoRefresh;
@@ -1473,6 +1559,7 @@ function sampleBodyFromSchema(
   // Error Drawer (BUNEST_E* Catalog + Actionable Fixes)
   // -------------------------------------------------------------------------
   function renderErrorDrawer(err: Extract<PlaygroundBootResult, { ok: false }>): void {
+    if (!errorDrawerEl) return;
     const locBadge =
       err.file && err.line
         ? `<button type="button" class="pg-err-loc pg-err-loc-btn" data-jump-error>${esc(err.file)}:${err.line}${err.column ? `:${err.column}` : ""}</button>`
@@ -1650,7 +1737,7 @@ function sampleBodyFromSchema(
   // Tab 2: Live DI & Module Graph (+ Fail-Fast Error Graph)
   // -------------------------------------------------------------------------
   function renderDiGraphPanel(): void {
-    const panel = tabPanels.get("graph");
+    const panel = subTabPanels.get("graph");
     if (!panel) return;
 
     if (!lastBoot) {
@@ -1724,7 +1811,7 @@ function sampleBodyFromSchema(
   // Tab 3: Compiled Route Table & Hybrid Router Inspector (ADR-011)
   // -------------------------------------------------------------------------
   function renderRoutesPanel(): void {
-    const panel = tabPanels.get("routes");
+    const panel = subTabPanels.get("routes");
     if (!panel) return;
 
     if (!lastBoot?.ok || lastBoot.routes.length === 0) {
@@ -1813,7 +1900,7 @@ function sampleBodyFromSchema(
   // Tab 4: Live OpenAPI 3.1 Spec Viewer (Real @bunest/swagger)
   // -------------------------------------------------------------------------
   function renderOpenApiPanel(): void {
-    const panel = tabPanels.get("openapi");
+    const panel = subTabPanels.get("openapi");
     if (!panel) return;
 
     const doc = lastBoot?.ok ? lastBoot.openapi : null;
@@ -1958,8 +2045,8 @@ function sampleBodyFromSchema(
   // -------------------------------------------------------------------------
   function loadPreset(preset: PlaygroundPreset, customFiles?: readonly PlaygroundFile[], customActive?: string, customReq?: PlaygroundHttpRequestInput): void {
     activePreset = preset;
-    presetSelect.value = preset.id;
-    presetDescEl.textContent = preset.subtitle[LANG];
+    if (presetSelect) presetSelect.value = preset.id;
+    if (presetDescEl) presetDescEl.textContent = preset.subtitle[LANG];
     files = (customFiles ?? preset.files).map((f) => ({ ...f }));
     activeFilePath =
       customActive && files.some((f) => f.path === customActive)
@@ -1967,12 +2054,14 @@ function sampleBodyFromSchema(
         : files[0]!.path;
     lastHttp = null;
     lastPreviewResponse = null;
+    consoleEntries = [];
     selectedGraphNodeId = null;
     browserHistory = ["/"];
     browserHistoryIdx = 0;
     browserCurrentPath = "/";
     if (browserXrayPill) browserXrayPill.hidden = true;
     syncBrowserNavButtons();
+    updateTabCounters();
 
     editorAdapter.syncFiles(files, activeFilePath);
     renderFileTabs();
@@ -1988,7 +2077,7 @@ function sampleBodyFromSchema(
   }
 
   // Event wiring
-  presetSelect.addEventListener("change", () => {
+  presetSelect?.addEventListener("change", () => {
     const next = getPresetById(presetSelect.value);
     const url = new URL(window.location.href);
     url.searchParams.set("preset", next.id);
@@ -2008,6 +2097,7 @@ function sampleBodyFromSchema(
 
   formatBtn?.addEventListener("click", () => {
     editorAdapter.formatDocument();
+    setExtensionsOpen(false);
     showToast(LANG === "vi" ? "Đã định dạng code" : "Document formatted");
   });
 
@@ -2068,8 +2158,8 @@ function sampleBodyFromSchema(
 
     const ideSection = `<div class="pg-ext-section">
       <div class="pg-ext-sec-title">${isVi ? "Bunest IDE & Trình biên dịch" : "Bunest IDE & Compiler Extensions"}</div>
-      ${toggleItem("bunestExtension", "Bunest Language Extension", isVi ? "Chẩn đoán tĩnh BUNEST001–011, Quick Fix 💡, Hover ADR-008 & Snippets" : "Live BUNEST001–011 rules, Quick Fixes 💡, ADR-008 Hover & Snippets")}
-      ${toggleItem("codeLens", "Route CodeLens", isVi ? "Nút ▶ Send / Open Browser / X-Ray ngay trên mỗi @Get/@Post" : "Inline ▶ Send / Open Browser / X-Ray actions above @Get/@Post")}
+      ${toggleItem("bunestExtension", "Bunest Language Extension", isVi ? "Chẩn đoán tĩnh BUNEST001–011, Quick Fix, Hover ADR-008 & Snippets" : "Live BUNEST001–011 rules, Quick Fixes, ADR-008 Hover & Snippets")}
+      ${toggleItem("codeLens", isVi ? "Route CodeLens (tùy chọn)" : "Route CodeLens (opt-in)", isVi ? "Hiện nút ▶ Send / Open Browser / X-Ray ngay trên mỗi @Get/@Post" : "Show inline ▶ Send / Open Browser / X-Ray actions above @Get/@Post")}
       ${toggleItem("officialTsEmit", "TypeScript 5.9 + TSX Compiler", isVi ? "Biên dịch mọi cú pháp TS 5.9, satisfies, const enum, decorators & TSX" : "Official Microsoft TS 5.9 emit: satisfies, const enum, decorators & TSX")}
     </div>`;
 
@@ -2138,7 +2228,7 @@ function sampleBodyFromSchema(
     });
   }
 
-  // Explorer Sidebar Toggle (persisted; default collapsed below 1600px so Monaco has maximum width)
+  // Explorer Sidebar Toggle (always defaults collapsed unless persisted "1" so Monaco gets max width)
   const setExplorerOpen = (open: boolean, persist = false): void => {
     if (!explorerEl || !explorerToggleBtn) return;
     explorerEl.classList.toggle("is-collapsed", !open);
@@ -2151,11 +2241,9 @@ function sampleBodyFromSchema(
     }
     editorAdapter.layout();
   };
-  let initialExplorerOpen = window.innerWidth >= 1600;
+  let initialExplorerOpen = false;
   try {
-    const savedExp = localStorage.getItem("bunest-pg-explorer");
-    if (savedExp === "1") initialExplorerOpen = true;
-    else if (savedExp === "0") initialExplorerOpen = false;
+    initialExplorerOpen = localStorage.getItem("bunest-pg-explorer") === "1";
   } catch {}
   setExplorerOpen(initialExplorerOpen, false);
 
@@ -2191,21 +2279,21 @@ function sampleBodyFromSchema(
   mobCodeBtn?.addEventListener("click", () => setMobilePane("code"));
   mobPreviewBtn?.addEventListener("click", () => setMobilePane("preview"));
 
-  // Desktop / Mobile Preview Viewport Switch
-  const setPreviewViewport = (mode: "desktop" | "mobile"): void => {
-    const isMobile = mode === "mobile";
+  // Single Mobile Preview Viewport Toggle (390px phone frame)
+  const setPreviewViewport = (isMobile: boolean): void => {
     previewStageEl?.classList.toggle("is-mobile", isMobile);
-    vpDesktopBtn?.classList.toggle("is-active", !isMobile);
-    vpDesktopBtn?.setAttribute("aria-pressed", !isMobile ? "true" : "false");
-    vpMobileBtn?.classList.toggle("is-active", isMobile);
-    vpMobileBtn?.setAttribute("aria-pressed", isMobile ? "true" : "false");
+    vpToggleBtn?.classList.toggle("is-active", isMobile);
+    vpToggleBtn?.setAttribute("aria-pressed", isMobile ? "true" : "false");
   };
-  vpDesktopBtn?.addEventListener("click", () => setPreviewViewport("desktop"));
-  vpMobileBtn?.addEventListener("click", () => setPreviewViewport("mobile"));
+  vpToggleBtn?.addEventListener("click", () => {
+    const nextMobile = !previewStageEl?.classList.contains("is-mobile");
+    setPreviewViewport(nextMobile);
+  });
 
   const setExtensionsOpen = (open: boolean): void => {
     if (!extDrawerEl) return;
     extDrawerEl.hidden = !open;
+    if (drawerBackdropEl) drawerBackdropEl.hidden = !open;
     extToggleBtn?.classList.toggle("is-active", open);
     extToggleBtn?.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) renderExtensionsDrawer();
@@ -2220,6 +2308,10 @@ function sampleBodyFromSchema(
     setExtensionsOpen(false);
   });
 
+  drawerBackdropEl?.addEventListener("click", () => {
+    setExtensionsOpen(false);
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (extDrawerEl && !extDrawerEl.hidden) {
@@ -2229,20 +2321,21 @@ function sampleBodyFromSchema(
     }
   });
 
-  runBtn.addEventListener("click", () => {
+  runBtn?.addEventListener("click", () => {
     if (bootDebounce) clearTimeout(bootDebounce);
     void bootCurrentProject(true, false);
   });
 
-  resetBtn.addEventListener("click", () => {
+  resetBtn?.addEventListener("click", () => {
     const url = new URL(window.location.href);
     url.hash = "";
     history.replaceState({}, "", url.toString());
     loadPreset(activePreset);
+    setExtensionsOpen(false);
     showToast(LANG === "vi" ? "Đã khôi phục mã nguồn mẫu" : "Preset reset to default");
   });
 
-  shareBtn.addEventListener("click", async () => {
+  shareBtn?.addEventListener("click", async () => {
     const encoded = await encodeShareState({
       v: 1,
       presetId: activePreset.id,
