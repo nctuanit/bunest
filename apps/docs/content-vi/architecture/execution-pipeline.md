@@ -8,6 +8,8 @@ Nhấp vào bất kỳ giai đoạn nào bên dưới để xem chính xác th�
 
 @@component(pipeline-diagram)
 
+@@component(playground-cta:pipeline-xray)
+
 ## Trình tự chuẩn
 
 ```text

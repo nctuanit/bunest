@@ -15,7 +15,13 @@
       "name": "@bunest/docs",
       "version": "0.1.0",
       "dependencies": {
+        "@bunest/cache": "workspace:*",
+        "@bunest/cli": "workspace:*",
         "@bunest/core": "workspace:*",
+        "@bunest/messaging": "workspace:*",
+        "@bunest/observability": "workspace:*",
+        "@bunest/swagger": "workspace:*",
+        "@bunest/validation": "workspace:*",
       },
     },
     "apps/playground": {

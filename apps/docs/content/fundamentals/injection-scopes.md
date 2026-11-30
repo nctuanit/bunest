@@ -18,6 +18,8 @@ In NestJS, injecting a `Scope.REQUEST` provider into a singleton silently "bubbl
 
 @@component(scope-matrix)
 
+@@component(playground-cta:fail-fast-di)
+
 When a scope leak is detected at bootstrap, Bunest prints the exact offending chain and remediation hint:
 
 ```text

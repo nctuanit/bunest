@@ -1,0 +1,16 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": [],
+    "noEmit": true
+  },
+  "include": [
+    "./code-editor.ts",
+    "./playground-ui.ts",
+    "./di-graph-renderer.ts",
+    "./presets.ts",
+    "./protocol.ts",
+    "./share-codec.ts"
+  ]
+}

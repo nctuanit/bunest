@@ -11,6 +11,9 @@ import {
   type InterceptorLike,
   InternalServerErrorException,
   isPromiseLike as isThenable,
+  type JsonArray,
+  type JsonObject,
+  type JsonValue,
   Logger,
   type MiddlewareFunction,
   type NextFunction,
@@ -71,6 +74,17 @@ import {
   serializeResponse,
   serializeResponseMaybeAsync,
 } from "./response-serializer";
+import {
+  formatTraceTargetName,
+  roundTraceMs,
+  summarizeTraceValue,
+  traceNowMs,
+  type CompiledRouteLane,
+  type ParamResolutionTrace,
+  type ParamTraceCollector,
+  type PipelineStageEvent,
+  type PipelineTraceHook,
+} from "./pipeline-trace";
 
 export type MiddlewareEntry =
   | MiddlewareFunction
@@ -112,6 +126,7 @@ export interface CompiledRoute {
   readonly hasCustomParam?: boolean;
   readonly singletonSharedHasStandardSchemaPipe?: boolean;
   readonly singletonParamHasStandardSchemaPipe?: readonly boolean[];
+  routeLane?: CompiledRouteLane;
 }
 
 export interface PipelineRuntimeConfig {
@@ -148,6 +163,7 @@ export interface PipelineRuntimeConfig {
     host: HttpExecutionContext,
     response: Response,
   ) => Response | void;
+  readonly onPipelineTrace?: PipelineTraceHook;
 }
 
 function shouldEnforceBodyLimitHeader(
@@ -887,6 +903,13 @@ async function executeFullCompiledRoute(
   allowedMethodsForPath?: string,
 ): Promise<Response> {
   const { route } = compiled;
+  const traceHook = runtime.onPipelineTrace;
+  const emitTrace = traceHook
+    ? (event: PipelineStageEvent) => {
+        traceHook(event, ctx);
+      }
+    : undefined;
+  const ctxStartMs = emitTrace ? traceNowMs() : 0;
   let requestContainer: RequestScopeContainer | undefined;
 
   if (compiled.requiresRequestScope && runtime.bridge.createRequestContainer) {
@@ -897,6 +920,43 @@ async function executeFullCompiledRoute(
     requestContainer.registerRequestValue(REQUEST, ctx.request);
     requestContainer.registerRequestValue(REQUEST_CONTEXT, ctx);
     ctx.container = requestContainer;
+  }
+
+  if (emitTrace) {
+    const lane: CompiledRouteLane = compiled.routeLane ?? "native-zig";
+    emitTrace({
+      num: "01",
+      id: "route-match",
+      name: "Route Match",
+      status: "passed",
+      durationMs: 0.01,
+      summary: `${route.method} ${route.fullPath} → ${route.controller.name || "Controller"}.${String(route.handlerKey)}() [${lane === "native-zig" ? "Fast Path • Native Zig" : "Fallback • Radix"}]`,
+      detail: {
+        method: route.method,
+        pattern: route.fullPath,
+        pathname: ctx.pathname,
+        lane,
+        controller: route.controller.name || "Controller",
+        handler: String(route.handlerKey),
+        params: { ...ctx.params },
+      },
+    });
+    emitTrace({
+      num: "02",
+      id: "request-context",
+      name: "RequestContext Init",
+      status: "passed",
+      durationMs: roundTraceMs(traceNowMs() - ctxStartMs),
+      summary: compiled.requiresRequestScope
+        ? "Created isolated Scope.REQUEST container + AsyncLocalStorage context"
+        : "Fast SINGLETON route — zero RequestContainer allocation",
+      detail: {
+        scope: compiled.requiresRequestScope ? "REQUEST" : "SINGLETON",
+        requestContainerAllocated: Boolean(requestContainer),
+        pathname: ctx.pathname,
+        params: { ...ctx.params },
+      },
+    });
   }
 
   const executionContext = new HttpExecutionContext(
@@ -971,47 +1031,104 @@ async function executeFullCompiledRoute(
 
       // Stage 3: Security / CORS Pre-Processing
       if (runtime.onErrorTrace) ctx.traceStage = "security";
-      if (runtime.cors) {
-        if (runtime.cors.isStatic && !isCorsPreflightRequest(ctx.request)) {
-          applySyncCorsHeaders(ctx.corsHeaders, ctx.request, runtime.cors);
-        } else {
-          const corsResult = await evaluateCors(
-            ctx.request,
-            runtime.cors,
-            allowedMethodsForPath,
-          );
-          mergeCorsHeaders(ctx.corsHeaders, corsResult.headers);
+      const secStartMs = emitTrace ? traceNowMs() : 0;
+      const hasSecurityStage = Boolean(
+        runtime.cors ||
+          runtime.csrfProtection ||
+          runtime.securityHeaders ||
+          (runtime.securityHooks && runtime.securityHooks.length > 0) ||
+          runtime.bodyLimit !== undefined,
+      );
+      try {
+        if (runtime.cors) {
+          if (runtime.cors.isStatic && !isCorsPreflightRequest(ctx.request)) {
+            applySyncCorsHeaders(ctx.corsHeaders, ctx.request, runtime.cors);
+          } else {
+            const corsResult = await evaluateCors(
+              ctx.request,
+              runtime.cors,
+              allowedMethodsForPath,
+            );
+            mergeCorsHeaders(ctx.corsHeaders, corsResult.headers);
 
-          if (corsResult.isPreflight && !runtime.cors.preflightContinue) {
-            const preflight = createPreflightResponse(corsResult, runtime.cors);
-            return await finalizeResponse(preflight);
+            if (corsResult.isPreflight && !runtime.cors.preflightContinue) {
+              if (emitTrace) {
+                emitTrace({
+                  num: "03",
+                  id: "security",
+                  name: "Security & CORS",
+                  status: "short-circuited",
+                  durationMs: roundTraceMs(traceNowMs() - secStartMs),
+                  summary: "CORS preflight OPTIONS handled (204 short-circuit)",
+                  detail: { preflight: true, cors: true },
+                });
+              }
+              const preflight = createPreflightResponse(
+                corsResult,
+                runtime.cors,
+              );
+              return await finalizeResponse(preflight);
+            }
           }
         }
-      }
 
-      if (runtime.csrfProtection) {
-        runtime.csrfProtection.evaluate(ctx.request, ctx.pathname);
-      }
+        if (runtime.csrfProtection) {
+          runtime.csrfProtection.evaluate(ctx.request, ctx.pathname);
+        }
 
-      if (runtime.securityHooks && runtime.securityHooks.length > 0) {
-        const resCtx = ctx.responseContext;
-        const headerBridge = {
-          setHeader: (name: string, value: string) =>
-            resCtx.header(name, value),
-          removeHeader: (name: string) => resCtx.removeHeader(name),
-        };
-        for (let i = 0; i < runtime.securityHooks.length; i++) {
-          const hook = runtime.securityHooks[i];
-          if (!hook) continue;
-          const rejection = hook(ctx.request, headerBridge);
-          if (rejection instanceof Error) {
-            throw rejection;
+        if (runtime.securityHooks && runtime.securityHooks.length > 0) {
+          const resCtx = ctx.responseContext;
+          const headerBridge = {
+            setHeader: (name: string, value: string) =>
+              resCtx.header(name, value),
+            removeHeader: (name: string) => resCtx.removeHeader(name),
+          };
+          for (let i = 0; i < runtime.securityHooks.length; i++) {
+            const hook = runtime.securityHooks[i];
+            if (!hook) continue;
+            const rejection = hook(ctx.request, headerBridge);
+            if (rejection instanceof Error) {
+              throw rejection;
+            }
           }
         }
-      }
 
-      if (shouldEnforceBodyLimitHeader(ctx.request, runtime)) {
-        assertBodySizeHeader(ctx.request, runtime.bodyLimit);
+        if (shouldEnforceBodyLimitHeader(ctx.request, runtime)) {
+          assertBodySizeHeader(ctx.request, runtime.bodyLimit);
+        }
+      } catch (secErr) {
+        if (emitTrace) {
+          emitTrace({
+            num: "03",
+            id: "security",
+            name: "Security & CORS",
+            status: "failed",
+            durationMs: roundTraceMs(traceNowMs() - secStartMs),
+            summary:
+              secErr instanceof Error
+                ? `${secErr.name}: ${secErr.message}`
+                : "Security check rejected request",
+          });
+        }
+        throw secErr;
+      }
+      if (emitTrace) {
+        emitTrace({
+          num: "03",
+          id: "security",
+          name: "Security & CORS",
+          status: hasSecurityStage ? "passed" : "skipped",
+          durationMs: roundTraceMs(traceNowMs() - secStartMs),
+          summary: hasSecurityStage
+            ? "Security & CORS checks passed"
+            : "No CORS/CSRF/bodyLimit guards configured",
+          detail: {
+            cors: Boolean(runtime.cors),
+            csrf: Boolean(runtime.csrfProtection),
+            securityHeaders: Boolean(runtime.securityHeaders),
+            bodyLimit: runtime.bodyLimit ?? null,
+          },
+        });
       }
 
       // Resolve middleware chain (pre-resolved on singleton fast path)
@@ -1038,12 +1155,33 @@ async function executeFullCompiledRoute(
 
       // Stage 4: Middleware -> Stages 5..11
       if (runtime.onErrorTrace) ctx.traceStage = "middleware";
+      const mwStartMs = emitTrace ? traceNowMs() : 0;
+      const mwNames = emitTrace
+        ? middlewares.map((mw) => formatTraceTargetName(mw))
+        : [];
+      let reachedDownstreamAfterMw = false;
       const mwResponse = await executeMiddlewareChain(
         middlewares,
         ctx,
         async () => {
+        reachedDownstreamAfterMw = true;
+        if (emitTrace) {
+          emitTrace({
+            num: "04",
+            id: "middleware",
+            name: "Middleware",
+            status: middlewares.length > 0 ? "passed" : "skipped",
+            durationMs: roundTraceMs(traceNowMs() - mwStartMs),
+            summary:
+              middlewares.length > 0
+                ? `Executed ${middlewares.length} middleware(s): ${mwNames.join(" → ")}`
+                : "No middleware bound to this route",
+            detail: { middlewares: mwNames },
+          });
+        }
         // Stage 5: Guards (Global -> Controller -> Method)
         if (runtime.onErrorTrace) ctx.traceStage = "guard";
+        const guardStartMs = emitTrace ? traceNowMs() : 0;
         let guards: readonly CanActivate[];
         if (compiled.singletonGuards) {
           guards = compiled.singletonGuards;
@@ -1065,13 +1203,82 @@ async function executeFullCompiledRoute(
           guards = resolved;
         }
 
+        const guardResults: JsonArray = [];
         for (let i = 0; i < guards.length; i++) {
           const guard = guards[i];
           if (!guard) continue;
-          const allowed = await guard.canActivate(executionContext);
-          if (!allowed) {
-            throw new ForbiddenException("Forbidden resource");
+          const gStart = emitTrace ? traceNowMs() : 0;
+          const gName = emitTrace ? formatTraceTargetName(guard) : "";
+          try {
+            const allowed = await guard.canActivate(executionContext);
+            if (emitTrace) {
+              guardResults.push({
+                guard: gName,
+                allowed: Boolean(allowed),
+                durationMs: roundTraceMs(traceNowMs() - gStart),
+              });
+            }
+            if (!allowed) {
+              if (emitTrace) {
+                emitTrace({
+                  num: "05",
+                  id: "guards",
+                  name: "Guards",
+                  status: "failed",
+                  durationMs: roundTraceMs(traceNowMs() - guardStartMs),
+                  summary: `${gName}.canActivate() returned false → 403 Forbidden (skipped Stages 06–10)`,
+                  detail: { guards: guardResults, blockedBy: gName },
+                });
+              }
+              throw new ForbiddenException("Forbidden resource");
+            }
+          } catch (guardErr) {
+            if (
+              emitTrace &&
+              !(
+                guardResults.length > 0 &&
+                (guardResults[guardResults.length - 1] as JsonObject)
+                  ?.allowed === false
+              )
+            ) {
+              guardResults.push({
+                guard: gName,
+                allowed: false,
+                error:
+                  guardErr instanceof Error
+                    ? `${guardErr.name}: ${guardErr.message}`
+                    : String(guardErr),
+                durationMs: roundTraceMs(traceNowMs() - gStart),
+              });
+              emitTrace({
+                num: "05",
+                id: "guards",
+                name: "Guards",
+                status: "failed",
+                durationMs: roundTraceMs(traceNowMs() - guardStartMs),
+                summary:
+                  guardErr instanceof Error
+                    ? `${gName} threw ${guardErr.name}: ${guardErr.message}`
+                    : `${gName} rejected request`,
+                detail: { guards: guardResults, blockedBy: gName },
+              });
+            }
+            throw guardErr;
           }
+        }
+        if (emitTrace) {
+          emitTrace({
+            num: "05",
+            id: "guards",
+            name: "Guards",
+            status: guards.length > 0 ? "passed" : "skipped",
+            durationMs: roundTraceMs(traceNowMs() - guardStartMs),
+            summary:
+              guards.length > 0
+                ? `${guards.length} guard(s) authorized request`
+                : "No guards bound to this route",
+            detail: { guards: guardResults },
+          });
         }
 
         // Stage 6 & 10: Interceptors (Global -> Controller -> Method before; reverse after)
@@ -1097,8 +1304,30 @@ async function executeFullCompiledRoute(
           interceptors = resolved;
         }
 
+        const interceptorNames = emitTrace
+          ? interceptors.map((ic) => formatTraceTargetName(ic))
+          : [];
+        const interceptorsBeforeOrder: string[] = [];
+        const interceptorsAfterOrder: string[] = [];
+        const interceptorBeforeStartMs = emitTrace ? traceNowMs() : 0;
+        let innerStagesExecuted = false;
+        let handlerEndMs = 0;
+
         // Innermost handler: Stage 7 (Params) -> Stage 8 (Pipes) -> Stage 9 (Controller Handler)
         const executeInnerStages = async (): Promise<unknown> => {
+          innerStagesExecuted = true;
+          if (emitTrace && interceptors.length > 0) {
+            emitTrace({
+              num: "06",
+              id: "interceptors-before",
+              name: "Interceptors [Before]",
+              status: "passed",
+              durationMs: roundTraceMs(traceNowMs() - interceptorBeforeStartMs),
+              summary: `Entered onion: ${interceptorsBeforeOrder.join(" → ")}`,
+              detail: { order: interceptorsBeforeOrder },
+            });
+          }
+
           let sharedPipes: readonly PipeTransform[];
           let paramPipesList: readonly (readonly PipeTransform[])[];
 
@@ -1148,6 +1377,42 @@ async function executeFullCompiledRoute(
 
           // Stages 7 & 8: Extract parameters & run pipes
           if (runtime.onErrorTrace) ctx.traceStage = "pipe";
+          const paramTraces: ParamResolutionTrace[] = [];
+          let failedParamInfo:
+            | {
+                index: number;
+                source: string;
+                key?: string;
+                pipeName?: string;
+                extracted: JsonValue;
+                durationMs: number;
+              }
+            | undefined;
+          const traceCollector: ParamTraceCollector | undefined = emitTrace
+            ? {
+                onParamResolved: (entry) => {
+                  paramTraces.push(entry);
+                },
+                onParamFailed: (
+                  index,
+                  source,
+                  key,
+                  pipeName,
+                  extracted,
+                  durationMs,
+                ) => {
+                  failedParamInfo = {
+                    index,
+                    source,
+                    key,
+                    pipeName,
+                    extracted,
+                    durationMs,
+                  };
+                },
+              }
+            : undefined;
+
           let args: unknown[];
           try {
             args = await resolveRouteArguments(
@@ -1163,10 +1428,165 @@ async function executeFullCompiledRoute(
               compiled.requiresRequestScope
                 ? undefined
                 : compiled.singletonParamHasStandardSchemaPipe,
+              traceCollector,
             );
           } catch (paramErr) {
+            if (emitTrace) {
+              const errMsg =
+                paramErr instanceof Error
+                  ? `${paramErr.name}: ${paramErr.message}`
+                  : String(paramErr);
+              const extractedEntries: JsonArray = paramTraces.map((pt) => ({
+                index: pt.index,
+                source: pt.source,
+                ...(pt.key !== undefined ? { key: pt.key } : {}),
+                value: pt.extracted,
+              }));
+              if (failedParamInfo && !failedParamInfo.pipeName) {
+                emitTrace({
+                  num: "07",
+                  id: "params",
+                  name: "Parameter Extraction",
+                  status: "failed",
+                  durationMs: failedParamInfo.durationMs,
+                  summary: `Failed extracting @${failedParamInfo.source}${failedParamInfo.key ? `("${failedParamInfo.key}")` : ""}: ${errMsg}`,
+                  detail: {
+                    params: extractedEntries,
+                    failedParam: {
+                      index: failedParamInfo.index,
+                      source: failedParamInfo.source,
+                      ...(failedParamInfo.key !== undefined
+                        ? { key: failedParamInfo.key }
+                        : {}),
+                    },
+                    error: summarizeTraceValue(
+                      paramErr as object | string | number | boolean | null | undefined,
+                    ),
+                  },
+                });
+              } else {
+                const totalExtractMs = roundTraceMs(
+                  paramTraces.reduce((acc, p) => acc + p.extractMs, 0),
+                );
+                if (failedParamInfo) {
+                  extractedEntries.push({
+                    index: failedParamInfo.index,
+                    source: failedParamInfo.source,
+                    ...(failedParamInfo.key !== undefined
+                      ? { key: failedParamInfo.key }
+                      : {}),
+                    value: failedParamInfo.extracted,
+                  });
+                }
+                emitTrace({
+                  num: "07",
+                  id: "params",
+                  name: "Parameter Extraction",
+                  status: "passed",
+                  durationMs: totalExtractMs,
+                  summary: `Extracted ${extractedEntries.length} route parameter(s)`,
+                  detail: { params: extractedEntries },
+                });
+                const pipeEntries: JsonArray = [];
+                for (const pt of paramTraces) {
+                  for (const step of pt.pipes) {
+                    pipeEntries.push({
+                      paramIndex: pt.index,
+                      source: pt.source,
+                      ...(pt.key !== undefined ? { key: pt.key } : {}),
+                      pipe: step.pipeName,
+                      before: step.before,
+                      after: step.after,
+                      durationMs: step.durationMs,
+                    });
+                  }
+                }
+                if (failedParamInfo) {
+                  pipeEntries.push({
+                    paramIndex: failedParamInfo.index,
+                    source: failedParamInfo.source,
+                    ...(failedParamInfo.key !== undefined
+                      ? { key: failedParamInfo.key }
+                      : {}),
+                    pipe: failedParamInfo.pipeName ?? "Pipe",
+                    before: failedParamInfo.extracted,
+                    failed: true,
+                    durationMs: failedParamInfo.durationMs,
+                  });
+                }
+                emitTrace({
+                  num: "08",
+                  id: "pipes",
+                  name: "Pipes & Validation",
+                  status: "failed",
+                  durationMs: failedParamInfo?.durationMs ?? 0,
+                  summary: `${failedParamInfo?.pipeName ?? "Pipe"} rejected input → ${errMsg}`,
+                  detail: {
+                    steps: pipeEntries,
+                    error: summarizeTraceValue(
+                      paramErr as object | string | number | boolean | null | undefined,
+                    ),
+                  },
+                });
+              }
+            }
             await ctx.cleanupUploadedDiskFiles();
             throw paramErr;
+          }
+
+          if (emitTrace) {
+            const totalExtractMs = roundTraceMs(
+              paramTraces.reduce((acc, p) => acc + p.extractMs, 0),
+            );
+            const totalPipesMs = roundTraceMs(
+              paramTraces.reduce((acc, p) => acc + p.pipesMs, 0),
+            );
+            const extractedEntries: JsonArray = paramTraces.map((pt) => ({
+              index: pt.index,
+              source: pt.source,
+              ...(pt.key !== undefined ? { key: pt.key } : {}),
+              ...(pt.metatype ? { metatype: pt.metatype } : {}),
+              value: pt.extracted,
+            }));
+            emitTrace({
+              num: "07",
+              id: "params",
+              name: "Parameter Extraction",
+              status: compiled.compiledParams.length > 0 ? "passed" : "skipped",
+              durationMs: totalExtractMs,
+              summary:
+                compiled.compiledParams.length > 0
+                  ? `Extracted ${paramTraces.length} parameter(s)`
+                  : "Handler takes no decorated parameters",
+              detail: { params: extractedEntries },
+            });
+
+            const pipeEntries: JsonArray = [];
+            for (const pt of paramTraces) {
+              for (const step of pt.pipes) {
+                pipeEntries.push({
+                  paramIndex: pt.index,
+                  source: pt.source,
+                  ...(pt.key !== undefined ? { key: pt.key } : {}),
+                  pipe: step.pipeName,
+                  before: step.before,
+                  after: step.after,
+                  durationMs: step.durationMs,
+                });
+              }
+            }
+            emitTrace({
+              num: "08",
+              id: "pipes",
+              name: "Pipes & Validation",
+              status: pipeEntries.length > 0 ? "passed" : "skipped",
+              durationMs: totalPipesMs,
+              summary:
+                pipeEntries.length > 0
+                  ? `${pipeEntries.length} pipe transform/validation step(s) passed`
+                  : "No pipes ran for this request",
+              detail: { steps: pipeEntries },
+            });
           }
 
           // Stage 9: Invoke controller handler (+ optional onRouteTriggered hook)
@@ -1214,7 +1634,49 @@ async function executeFullCompiledRoute(
             ] as (...a: unknown[]) => unknown);
 
           if (runtime.onErrorTrace) ctx.traceStage = "handler";
-          const rawResult = await handlerMethod.apply(controllerInstance, args);
+          const handlerStartMs = emitTrace ? traceNowMs() : 0;
+          const ctrlLabel = `${route.controller.name || "Controller"}.${String(route.handlerKey)}()`;
+          let rawResult;
+          try {
+            rawResult = await handlerMethod.apply(controllerInstance, args);
+          } catch (handlerErr) {
+            if (emitTrace) {
+              emitTrace({
+                num: "09",
+                id: "handler",
+                name: "Controller Handler",
+                status: "failed",
+                durationMs: roundTraceMs(traceNowMs() - handlerStartMs),
+                summary: `${ctrlLabel} threw ${handlerErr instanceof Error ? `${handlerErr.name}: ${handlerErr.message}` : String(handlerErr)}`,
+                detail: {
+                  controller: route.controller.name || "Controller",
+                  handler: String(route.handlerKey),
+                  error: summarizeTraceValue(
+                    handlerErr as object | string | number | boolean | null | undefined,
+                  ),
+                },
+              });
+            }
+            throw handlerErr;
+          }
+          if (emitTrace) {
+            handlerEndMs = traceNowMs();
+            emitTrace({
+              num: "09",
+              id: "handler",
+              name: "Controller Handler",
+              status: "passed",
+              durationMs: roundTraceMs(handlerEndMs - handlerStartMs),
+              summary: `${ctrlLabel} resolved`,
+              detail: {
+                controller: route.controller.name || "Controller",
+                handler: String(route.handlerKey),
+                result: summarizeTraceValue(
+                  rawResult as object | string | number | boolean | null | undefined,
+                ),
+              },
+            });
+          }
           if (rawResult instanceof Response) {
             innerHandlerResponse = rawResult;
           }
@@ -1224,21 +1686,89 @@ async function executeFullCompiledRoute(
         let innerHandlerResponse: Response | undefined;
         let handlerResult: unknown;
         if (interceptors.length === 0) {
+          if (emitTrace) {
+            emitTrace({
+              num: "06",
+              id: "interceptors-before",
+              name: "Interceptors [Before]",
+              status: "skipped",
+              durationMs: 0,
+              summary: "No interceptors bound to this route",
+              detail: { order: [] },
+            });
+          }
           handlerResult = await executeInnerStages();
+          if (emitTrace) {
+            emitTrace({
+              num: "10",
+              id: "interceptors-after",
+              name: "Interceptors [After]",
+              status: "skipped",
+              durationMs: 0,
+              summary: "No interceptors bound to this route",
+              detail: { order: [] },
+            });
+          }
         } else {
           let nextHandler: CallHandler = { handle: executeInnerStages };
           for (let i = interceptors.length - 1; i >= 0; i--) {
             const interceptor = interceptors[i];
             if (!interceptor) continue;
             const currentNext = nextHandler;
+            const icName = interceptorNames[i] ?? "Interceptor";
             nextHandler = {
-              handle: () =>
-                Promise.resolve(
-                  interceptor.intercept(executionContext, currentNext),
-                ),
+              handle: emitTrace
+                ? async () => {
+                    interceptorsBeforeOrder.push(icName);
+                    const out = await Promise.resolve(
+                      interceptor.intercept(executionContext, currentNext),
+                    );
+                    interceptorsAfterOrder.push(icName);
+                    return out;
+                  }
+                : () =>
+                    Promise.resolve(
+                      interceptor.intercept(executionContext, currentNext),
+                    ),
             };
           }
           handlerResult = await nextHandler.handle();
+          if (emitTrace) {
+            if (!innerStagesExecuted) {
+              emitTrace({
+                num: "06",
+                id: "interceptors-before",
+                name: "Interceptors [Before]",
+                status: "short-circuited",
+                durationMs: roundTraceMs(
+                  traceNowMs() - interceptorBeforeStartMs,
+                ),
+                summary: `Short-circuited by ${interceptorsBeforeOrder[interceptorsBeforeOrder.length - 1] ?? "Interceptor"} (did not invoke next.handle())`,
+                detail: {
+                  order: interceptorsBeforeOrder,
+                  shortCircuited: true,
+                },
+              });
+            }
+            const afterDuration =
+              handlerEndMs > 0
+                ? roundTraceMs(traceNowMs() - handlerEndMs)
+                : roundTraceMs(traceNowMs() - interceptorBeforeStartMs);
+            emitTrace({
+              num: "10",
+              id: "interceptors-after",
+              name: "Interceptors [After]",
+              status: innerStagesExecuted ? "passed" : "short-circuited",
+              durationMs: afterDuration,
+              summary: `Unwound onion: ${interceptorsAfterOrder.join(" → ")}`,
+              detail: {
+                order: interceptorsAfterOrder,
+                output: summarizeTraceValue(
+                  handlerResult as object | string | number | boolean | null | undefined,
+                ),
+              },
+            });
+          }
         }
 
         // Preserve status & headers if an interceptor wrapped the handler's native Response (e.g. `{ data: response }`)
@@ -1268,17 +1798,21 @@ async function executeFullCompiledRoute(
 
         // Stage 11: Response Serialization (ADR-010) + optional @Render() + Security Headers
         if (runtime.onErrorTrace) ctx.traceStage = "serialization";
+        const serStartMs = emitTrace ? traceNowMs() : 0;
+        let serializationKind = "json/text";
         let response: Response;
         const sentDirectly = ctx.hasResponseContext()
           ? ctx.responseContext.getSentResponse()
           : undefined;
         if (sentDirectly && handlerResult === undefined) {
+          serializationKind = "ResponseContext.send()";
           response = sentDirectly;
         } else if (
           route.renderTemplate &&
           !(handlerResult instanceof Response) &&
           runtime.viewRenderer
         ) {
+          serializationKind = `@Render("${route.renderTemplate}")`;
           const model =
             handlerResult && typeof handlerResult === "object"
               ? (handlerResult as Record<string, unknown>)
@@ -1292,14 +1826,58 @@ async function executeFullCompiledRoute(
           );
           response = serializeResponse(html, route, ctx);
         } else {
+          if (handlerResult instanceof Response) {
+            serializationKind = "Native Web Response passthrough";
+          } else if (route.redirect) {
+            serializationKind = `@Redirect(${route.redirect.statusCode ?? 302})`;
+          } else if (route.isSse) {
+            serializationKind = "@Sse() text/event-stream";
+          } else if (handlerResult === undefined || handlerResult === null) {
+            serializationKind = "Empty body (RFC 9110)";
+          }
           response = await serializeResponseMaybeAsync(
             handlerResult,
             route,
             ctx,
           );
         }
-        return await finalizeResponse(response);
+        const finalRes = await finalizeResponse(response);
+        if (emitTrace) {
+          const respHeaders: JsonObject = {};
+          finalRes.headers.forEach((v, k) => {
+            respHeaders[k] = v;
+          });
+          emitTrace({
+            num: "11",
+            id: "serialization",
+            name: "Response Serialization",
+            status: "passed",
+            durationMs: roundTraceMs(traceNowMs() - serStartMs),
+            summary: `HTTP ${finalRes.status} • ${serializationKind}`,
+            detail: {
+              status: finalRes.status,
+              strategy: serializationKind,
+              contentType: finalRes.headers.get("content-type") ?? null,
+              headers: respHeaders,
+            },
+          });
+        }
+        return finalRes;
       });
+      if (emitTrace && !reachedDownstreamAfterMw) {
+        emitTrace({
+          num: "04",
+          id: "middleware",
+          name: "Middleware",
+          status: "short-circuited",
+          durationMs: roundTraceMs(traceNowMs() - mwStartMs),
+          summary: `Middleware short-circuited with HTTP ${mwResponse.status}`,
+          detail: {
+            middlewares: mwNames,
+            status: mwResponse.status,
+          },
+        });
+      }
       return !finalized && runtime.securityHeaders
         ? applySecurityHeaders(mwResponse, runtime.securityHeaders)
         : mwResponse;
@@ -1399,14 +1977,38 @@ async function executeFullCompiledRoute(
         }
       }
 
+      const filterStartMs = emitTrace ? traceNowMs() : 0;
+      let matchedFilterName = "DefaultExceptionFilter";
       const errorResponse = await executeExceptionFilters(
         error,
         activeFilters,
         runtime.defaultFilter,
         ctx,
         executionContext,
+        emitTrace
+          ? (name) => {
+              matchedFilterName = name;
+            }
+          : undefined,
       );
       const finalized = await finalizeResponse(errorResponse);
+      if (emitTrace) {
+        emitTrace({
+          num: "EX",
+          id: "exception-filter",
+          name: "Exception Filters",
+          status: "passed",
+          durationMs: roundTraceMs(traceNowMs() - filterStartMs),
+          summary: `${matchedFilterName} caught ${error instanceof Error ? error.name : "Error"} → HTTP ${finalized.status}`,
+          detail: {
+            filter: matchedFilterName,
+            status: finalized.status,
+            error: summarizeTraceValue(
+              error as object | string | number | boolean | null | undefined,
+            ),
+          },
+        });
+      }
       if (runtime.onErrorTrace) {
         const traced = runtime.onErrorTrace(
           error,
@@ -1499,16 +2101,68 @@ export async function executeFallbackException(
         activeFilters = resolved;
       }
 
+      const traceHook = runtime.onPipelineTrace;
+      if (traceHook) {
+        const is405 = Boolean(allowedMethodsForPath);
+        traceHook(
+          {
+            num: "01",
+            id: "route-match",
+            name: "Route Match",
+            status: "failed",
+            durationMs: 0.01,
+            summary: is405
+              ? `405 Method Not Allowed for ${ctx.request.method} ${ctx.pathname} (Allow: ${allowedMethodsForPath})`
+              : `No compiled route matched ${ctx.request.method} ${ctx.pathname}`,
+            detail: {
+              method: ctx.request.method,
+              pathname: ctx.pathname,
+              lane: is405 ? "native-zig" : "fallback-radix",
+              ...(allowedMethodsForPath
+                ? { allow: allowedMethodsForPath }
+                : {}),
+            },
+          },
+          ctx,
+        );
+      }
+      const filterStartMs = traceHook ? traceNowMs() : 0;
+      let matchedFilterName = "DefaultExceptionFilter";
       const fallbackRes = await executeExceptionFilters(
         error,
         activeFilters,
         runtime.defaultFilter,
         ctx,
         host,
+        traceHook
+          ? (name) => {
+              matchedFilterName = name;
+            }
+          : undefined,
       );
       const secured = runtime.securityHeaders
         ? applySecurityHeaders(fallbackRes, runtime.securityHeaders)
         : fallbackRes;
+      if (traceHook) {
+        traceHook(
+          {
+            num: "EX",
+            id: "exception-filter",
+            name: "Exception Filters",
+            status: "passed",
+            durationMs: roundTraceMs(traceNowMs() - filterStartMs),
+            summary: `${matchedFilterName} caught ${error instanceof Error ? error.name : "Error"} → HTTP ${secured.status}`,
+            detail: {
+              filter: matchedFilterName,
+              status: secured.status,
+              error: summarizeTraceValue(
+                error as object | string | number | boolean | null | undefined,
+              ),
+            },
+          },
+          ctx,
+        );
+      }
       if (runtime.onErrorTrace) {
         if (!ctx.traceStage) ctx.traceStage = "routing";
         const traced = runtime.onErrorTrace(error, ctx, host, secured);

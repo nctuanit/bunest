@@ -67,6 +67,10 @@ import {
   routeMethodToRequestMethod,
   runAdapterOnRequestHook,
 } from "../pipeline/execution-pipeline";
+import type {
+  CompiledRouteDiagnostic,
+  PipelineTraceHook,
+} from "../pipeline/pipeline-trace";
 import { mergeHeadersOntoNativeResponse } from "../pipeline/response-serializer";
 import {
   type CompiledRouteTable,
@@ -458,6 +462,7 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     readonly excludedRoutes?: RouteInfo[];
   };
   private onErrorTraceHook?: PipelineRuntimeConfig["onErrorTrace"];
+  private onPipelineTraceHook?: PipelineTraceHook;
   private devDiagnosticsHandler?: (
     req: Request,
     pathname: string,
@@ -1617,6 +1622,7 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
       mapException: (err) => this.mapException(err),
       customErrorHandler: this.customErrorHandler,
       onErrorTrace: this.onErrorTraceHook,
+      onPipelineTrace: this.onPipelineTraceHook,
     });
 
     return this.compiledTable.routes;
@@ -1626,8 +1632,24 @@ export class BunHttpAdapter extends AbstractHttpAdapter<
     return this.compiledTable?.routes ?? [];
   }
 
+  getCompiledRouteDiagnostics(): readonly CompiledRouteDiagnostic[] {
+    return this.compiledTable?.diagnostics ?? [];
+  }
+
+  async ensureCompiledRouteDiagnostics(): Promise<
+    readonly CompiledRouteDiagnostic[]
+  > {
+    const table = await this.ensureCompiled();
+    return table.diagnostics;
+  }
+
   setErrorTraceHook(hook: PipelineRuntimeConfig["onErrorTrace"]): void {
     this.onErrorTraceHook = hook;
+    this.compiledTable = undefined;
+  }
+
+  setPipelineTraceHook(hook: PipelineTraceHook | undefined): void {
+    this.onPipelineTraceHook = hook;
     this.compiledTable = undefined;
   }
 

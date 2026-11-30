@@ -6,6 +6,11 @@ import {
   normalizeBasePath,
   normalizePathname,
 } from "./navigation";
+import {
+  buildPlaygroundAssets,
+  type PlaygroundBundleResult,
+} from "./playground-bundler";
+import { renderPlaygroundHtml } from "./playground/playground-page";
 import { renderNotFoundHtml, renderPageHtml } from "./template";
 
 const SRC_DIR = import.meta.dirname;
@@ -44,6 +49,19 @@ export function createDocsServer(
   const basePath = normalizeBasePath(
     options.basePath ?? getConfiguredBasePath(),
   );
+
+  let cachedPlaygroundAssets: Promise<PlaygroundBundleResult> | null = null;
+  const getDevPlaygroundAssets = (): Promise<PlaygroundBundleResult> => {
+    if (!cachedPlaygroundAssets) {
+      cachedPlaygroundAssets = buildPlaygroundAssets({ minify: false }).catch(
+        (err) => {
+          cachedPlaygroundAssets = null;
+          throw err;
+        },
+      );
+    }
+    return cachedPlaygroundAssets;
+  };
 
   return Bun.serve({
     port: listenPort,
@@ -106,8 +124,43 @@ export function createDocsServer(
         });
       }
 
+      if (pathname === "/assets/playground.css") {
+        const assets = await getDevPlaygroundAssets();
+        return new Response(assets.css, {
+          headers: {
+            "Content-Type": "text/css; charset=utf-8",
+            "Cache-Control": "no-cache",
+          },
+        });
+      }
+
+      if (pathname === "/assets/playground.js") {
+        const assets = await getDevPlaygroundAssets();
+        return new Response(assets.uiJs, {
+          headers: {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+          },
+        });
+      }
+
+      if (pathname === "/assets/playground-worker.js") {
+        const assets = await getDevPlaygroundAssets();
+        return new Response(assets.workerJs, {
+          headers: {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+          },
+        });
+      }
+
       // Locale-aware routing (/vi/... for Vietnamese, /... for English)
       const { lang, strippedPath } = detectLangFromPathname(pathname);
+
+      // Dedicated full-viewport Interactive X-Ray Playground (/playground & /vi/playground)
+      if (strippedPath === "/playground" || strippedPath === "/playground/") {
+        return htmlResponse(renderPlaygroundHtml(basePath, lang));
+      }
 
       // JSON API for Instant SPA Navigation & Search
       if (strippedPath === "/data/search-index.json") {

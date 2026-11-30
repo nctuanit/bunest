@@ -12,10 +12,16 @@
     "start": "bun run src/server.ts",
     "build": "bun run src/build.ts",
     "preview": "bun run src/server.ts --static",
-    "typecheck": "bun check --project tsconfig.json",
+    "typecheck": "bun check --project tsconfig.json && bun check --project src/playground/tsconfig.browser.json",
     "test": "bun test"
   },
   "dependencies": {
-    "@bunest/core": "workspace:*"
+    "@bunest/cache": "workspace:*",
+    "@bunest/cli": "workspace:*",
+    "@bunest/core": "workspace:*",
+    "@bunest/messaging": "workspace:*",
+    "@bunest/observability": "workspace:*",
+    "@bunest/swagger": "workspace:*",
+    "@bunest/validation": "workspace:*"
   }
 }

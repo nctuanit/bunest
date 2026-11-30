@@ -2321,3 +2321,80 @@ a:hover {
 .bn-edit-link:hover {
   color: var(--bn-primary);
 }
+
+/* Header Playground Pill & In-Article Playground CTA */
+.bn-playground-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bn-primary-soft);
+  border: 1px solid var(--bn-primary-border);
+  color: var(--bn-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  white-space: nowrap;
+}
+
+.bn-playground-nav-btn:hover {
+  background: var(--bn-primary);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.bn-playground-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 22px 0;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--bn-primary-border);
+  background: linear-gradient(
+    135deg,
+    var(--bn-primary-soft),
+    var(--bn-bg-subtle) 65%
+  );
+}
+
+.bn-playground-cta-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 260px;
+}
+
+.bn-playground-cta-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--bn-primary);
+}
+
+.bn-playground-cta-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--bn-text);
+}
+
+.bn-playground-cta-desc {
+  margin: 0 !important;
+  font-size: 0.86rem;
+  color: var(--bn-text-secondary);
+}
+
+.bn-playground-cta-btn {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 720px) {
+  .bn-playground-nav-btn {
+    display: none;
+  }
+}

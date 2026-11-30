@@ -2,6 +2,8 @@
 
 `@bunest/validation` cung cấp khả năng kiểm tra dữ liệu DTO bền bỉ cho môi trường production mà không phụ thuộc thư viện ngoài, được vận hành mặc định bởi bộ validator (`@bunest/validation/validator`) và transformer (`@bunest/validation/transformer`) biên dịch một lần gốc của Bunest (`ValidationPipe`, [ADR-015](/architecture/adrs) & [ADR-009](/architecture/adrs)), đồng thời hỗ trợ song song mượt mà cả hai engine cho các DTO `class-validator`/`class-transformer` có sẵn, cộng thêm các adapter hạng nhất **`StandardSchemaValidationPipe`** / **`SchemaValidationPipe`** cho **Zod, Valibot, TypeBox**, hoặc các schema validator tùy chỉnh!
 
+@@component(playground-cta:single-decorator-openapi)
+
 ## Kích hoạt `ValidationPipe`
 
 Gắn `ValidationPipe` ở phạm vi toàn cục, trên một controller/method (`@UsePipes`), hoặc trên một tham số đơn lẻ (`@Body(new ValidationPipe())`):

@@ -2,6 +2,8 @@
 
 `@bunest/validation` provides production-hardened, zero-external-dep DTO validation powered by Bunest's compile-once native validator (`@bunest/validation/validator`) and transformer (`@bunest/validation/transformer`) as the default (`ValidationPipe`, [ADR-015](/architecture/adrs) & [ADR-009](/architecture/adrs)) with seamless dual-engine coexistence for upstream `class-validator`/`class-transformer` DTOs, plus first-class **`StandardSchemaValidationPipe`** / **`SchemaValidationPipe`** adapters for **Zod, Valibot, TypeBox**, or custom schema validators!
 
+@@component(playground-cta:single-decorator-openapi)
+
 ## Enabling `ValidationPipe`
 
 Bind `ValidationPipe` globally, on a controller/method (`@UsePipes`), or on a single parameter (`@Body(new ValidationPipe())`):

@@ -68,7 +68,12 @@ describe("@bunest/docs engine", () => {
     for (const page of pages.values()) {
       for (const match of page.html.matchAll(hrefRegex)) {
         const target = match[1]!;
-        if (target.startsWith("/assets/") || target.startsWith("/data/")) {
+        if (
+          target.startsWith("/assets/") ||
+          target.startsWith("/data/") ||
+          target === "/playground" ||
+          target === "/vi/playground"
+        ) {
           continue;
         }
         if (!findPageBySlug(target)) {
@@ -261,7 +266,12 @@ describe("@bunest/docs engine", () => {
       expect(page.html.length).toBeGreaterThan(200);
       for (const match of page.html.matchAll(hrefRegex)) {
         const target = match[1]!;
-        if (target.startsWith("/assets/") || target.startsWith("/data/")) {
+        if (
+          target.startsWith("/assets/") ||
+          target.startsWith("/data/") ||
+          target === "/playground" ||
+          target === "/vi/playground"
+        ) {
           continue;
         }
         const stripped = target.startsWith("/vi/")

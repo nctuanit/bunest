@@ -75,6 +75,7 @@ export interface UiStrings {
   readonly languageLabel: string;
   readonly drawerUtilitiesLabel: string;
   readonly packagesLabel: string;
+  readonly playgroundLabel: string;
   readonly notFoundTitle: string;
   readonly notFoundBodyPrefix: string;
   readonly notFoundReturn: string;
@@ -121,6 +122,7 @@ export const UI_STRINGS: Record<DocsLang, UiStrings> = {
     languageLabel: "Language",
     drawerUtilitiesLabel: "Quick links & appearance",
     packagesLabel: "Packages & Monorepo",
+    playgroundLabel: "Playground",
     notFoundTitle: "404 — Page Not Found | Bunest Documentation",
     notFoundBodyPrefix: "No documentation page matches",
     notFoundReturn: "Return to Introduction",
@@ -165,6 +167,7 @@ export const UI_STRINGS: Record<DocsLang, UiStrings> = {
     languageLabel: "Ngôn ngữ",
     drawerUtilitiesLabel: "Liên kết nhanh & giao diện",
     packagesLabel: "Gói & Monorepo",
+    playgroundLabel: "Playground",
     notFoundTitle: "404 — Không tìm thấy trang | Tài liệu Bunest",
     notFoundBodyPrefix: "Không tìm thấy trang tài liệu nào khớp với",
     notFoundReturn: "Quay về Giới thiệu",

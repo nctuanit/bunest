@@ -7,6 +7,8 @@ import {
 import { DOCS_ROOT, loadAllDocs } from "./content-loader";
 import { SUPPORTED_LANGS } from "./i18n";
 import { getConfiguredBasePath, normalizeBasePath } from "./navigation";
+import { buildPlaygroundAssets } from "./playground-bundler";
+import { renderPlaygroundHtml } from "./playground/playground-page";
 import {
   DOCS_SITE_ORIGIN,
   renderNotFoundHtml,
@@ -57,6 +59,14 @@ export async function buildStaticSite(
     );
   }
 
+  // Bundle self-hosted Interactive X-Ray Playground UI, Web Worker, and CSS
+  const pgAssets = await buildPlaygroundAssets({ minify: true });
+  await Promise.all([
+    Bun.write(join(outDir, "assets", "playground.js"), pgAssets.uiJs),
+    Bun.write(join(outDir, "assets", "playground-worker.js"), pgAssets.workerJs),
+    Bun.write(join(outDir, "assets", "playground.css"), pgAssets.css),
+  ]);
+
   let totalPages = 0;
   let totalSearchEntries = 0;
   const sitemapUrls: string[] = [];
@@ -93,6 +103,13 @@ export async function buildStaticSite(
         await Bun.write(jsonTarget, JSON.stringify(page));
       }
     }
+
+    // Write dedicated full-viewport Interactive Playground page (/playground & /vi/playground)
+    const pgHtmlTarget = join(langOutDir, "playground", "index.html");
+    await mkdir(dirname(pgHtmlTarget), { recursive: true });
+    await Bun.write(pgHtmlTarget, renderPlaygroundHtml(basePath, lang));
+    const pgPath = lang === "en" ? `${basePath}/playground` : `${basePath}/vi/playground`;
+    sitemapUrls.push(`${DOCS_SITE_ORIGIN}${pgPath}`);
   }
 
   // Write sitemap.xml & robots.txt for SEO

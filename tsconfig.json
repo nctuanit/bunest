@@ -5,5 +5,11 @@
     "packages/*/test/**/*.ts",
     "apps/**/*.ts"
   ],
-  "exclude": ["node_modules", "**/dist", "apps/vscode-bunest"]
+  "exclude": [
+    "node_modules",
+    "**/dist",
+    "apps/vscode-bunest",
+    "apps/docs/src/playground/code-editor.ts",
+    "apps/docs/src/playground/playground-ui.ts"
+  ]
 }

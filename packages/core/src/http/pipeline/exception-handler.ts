@@ -513,12 +513,17 @@ export async function executeExceptionFilters(
   defaultFilter: DefaultExceptionFilter,
   ctx: RequestContext,
   host: ArgumentsHost,
+  onFilterMatched?: (filterName: string) => void,
 ): Promise<Response> {
   for (let i = 0; i < compiledFilters.length; i++) {
     const entry = compiledFilters[i];
     if (!entry || !matchesExceptionFilter(error, entry.catchTypes)) {
       continue;
     }
+
+    onFilterMatched?.(
+      entry.filter?.constructor?.name || "CustomExceptionFilter",
+    );
 
     try {
       const filterObj = entry.filter as {
@@ -577,5 +582,6 @@ export async function executeExceptionFilters(
     }
   }
 
+  onFilterMatched?.("DefaultExceptionFilter");
   return defaultFilter.catch(error, host, ctx);
 }

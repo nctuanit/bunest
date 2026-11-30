@@ -2,6 +2,8 @@
 
 Controller chịu trách nhiệm tiếp nhận các **HTTP request** gửi đến và trả **response** về cho client. Tuân theo quy ước của NestJS, mỗi class `@Controller()` gom nhóm các endpoint liên quan dưới dạng các method được gắn decorator—không cần kế thừa `BaseMethod` hay tạo mỗi endpoint một class riêng rườm rà.
 
+@@component(playground-cta:hello-di)
+
 ## Định tuyến (Routing)
 
 Gắn class decorator `@Controller()` để khai báo tiền tố route và metadata, và gắn các decorator HTTP verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) lên các method xử lý. Bạn có thể truyền trực tiếp mã trạng thái HTTP, header, enhancer và metadata OpenAPI ngay trong decorator — không cần chồng nhiều `@ApiTags`, `@ApiOperation` hay `@HttpCode` (các decorator xếp chồng kiểu NestJS vẫn được hỗ trợ đầy đủ 100%):

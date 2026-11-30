@@ -51,6 +51,10 @@ import {
   type ResolvedMiddleware,
 } from "../pipeline/execution-pipeline";
 import {
+  formatTraceTargetName,
+  type CompiledRouteDiagnostic,
+} from "../pipeline/pipeline-trace";
+import {
   compileParameters,
   hasStandardSchemaValidationPipe,
 } from "../pipeline/param-extractor";
@@ -92,6 +96,7 @@ export type CompiledPathDispatcher = (
 export interface CompiledRouteTable {
   readonly routes: readonly RouteDefinition[];
   readonly compiledRoutes: readonly CompiledRoute[];
+  readonly diagnostics: readonly CompiledRouteDiagnostic[];
   readonly bunRoutes: Record<
     string,
     (req: Request, server: BunServerLike) => Response | Promise<Response>
@@ -141,6 +146,7 @@ export interface RouteCompilerInput {
     readonly prefix?: string;
   };
   readonly onErrorTrace?: PipelineRuntimeConfig["onErrorTrace"];
+  readonly onPipelineTrace?: PipelineRuntimeConfig["onPipelineTrace"];
 }
 
 interface VersionedCompiledGroup {
@@ -511,6 +517,7 @@ export async function compileRoutes(
     mapException,
     customErrorHandler,
     onErrorTrace,
+    onPipelineTrace,
   } = input;
 
   const runtimeVersioning = isRuntimeVersioning(versioning);
@@ -566,6 +573,7 @@ export async function compileRoutes(
     mapException,
     customErrorHandler,
     onErrorTrace,
+    onPipelineTrace,
   };
 
   // Pre-compile each route's execution plan
@@ -948,7 +956,8 @@ export async function compileRoutes(
         Boolean(onRouteTriggered) ||
         Boolean(securityHooks && securityHooks.length > 0) ||
         Boolean(customErrorHandler) ||
-        Boolean(onErrorTrace);
+        Boolean(onErrorTrace) ||
+        Boolean(onPipelineTrace);
       const hasAsyncCors = Boolean(cors && !cors.isStatic);
       const isFastSingleton =
         singletonMiddlewares.length === 0 &&
@@ -1087,13 +1096,57 @@ export async function compileRoutes(
     cookieSecrets,
   });
 
+  const routeDiagnostics = new Map<CompiledRoute, CompiledRouteDiagnostic>();
+  const recordDiagnostic = (
+    item: CompiledRoute,
+    lane: "native-zig" | "fallback-radix",
+    fallbackReason?: string,
+  ): void => {
+    item.routeLane = lane;
+    const paramPipesFlat: string[] = [];
+    for (const cp of item.compiledParams) {
+      for (const p of cp.paramPipes) {
+        paramPipesFlat.push(formatTraceTargetName(p));
+      }
+    }
+    const pipes = [
+      ...item.sharedPipeSpecs.map((p) => formatTraceTargetName(p)),
+      ...paramPipesFlat,
+    ];
+    routeDiagnostics.set(item, {
+      method: item.route.method,
+      path: item.route.path,
+      fullPath: item.route.fullPath,
+      controller: item.route.controller.name || "<Controller>",
+      handler: String(item.route.handlerKey),
+      lane,
+      ...(fallbackReason ? { fallbackReason } : {}),
+      requiresRequestScope: item.requiresRequestScope,
+      guards: item.guardSpecs.map((g) => formatTraceTargetName(g)),
+      interceptors: item.interceptorSpecs.map((ic) => formatTraceTargetName(ic)),
+      pipes,
+      filters: item.filterSpecs.map((f) => formatTraceTargetName(f.spec)),
+      parameters: item.route.parameters.map((p) => ({
+        index: p.index,
+        source: p.source,
+        ...(p.key !== undefined ? { key: p.key } : {}),
+        ...(p.metatype ? { metatype: p.metatype.name || "<anonymous>" } : {}),
+      })),
+      ...(item.route.httpCode !== undefined
+        ? { httpCode: item.route.httpCode }
+        : {}),
+      isSse: Boolean(item.route.isSse),
+    });
+  };
+
   for (const group of groupedByCanonicalPath.values()) {
     const first = group[0];
     if (!first) continue;
 
+    const shadowsFallback = shadowsFallbackRoute(first.route.fullPath);
     const allNative =
       !hasDynamicVersionedRoutes &&
-      !shadowsFallbackRoute(first.route.fullPath) &&
+      !shadowsFallback &&
       group.every(
         (item) =>
           item.route.isNativePathEligible &&
@@ -1102,9 +1155,32 @@ export async function compileRoutes(
 
     if (!allNative) {
       for (const item of group) {
+        let reason = "Fallback radix route";
+        if (hasDynamicVersionedRoutes) {
+          reason = "Runtime API versioning across dynamic routes";
+        } else if (item.route.host !== undefined) {
+          reason = "Host-constrained controller (@Controller({ host }))";
+        } else if (!item.route.isNativePathEligible) {
+          if (item.route.fullPath.includes("?") || item.route.fullPath.includes("(") || item.route.fullPath.includes("{")) {
+            reason = "Optional or regex path parameter";
+          } else if (item.route.fullPath.includes("*")) {
+            reason = "Mid-path or named wildcard segment";
+          } else {
+            reason = "Non-native path pattern";
+          }
+        } else if (shadowsFallback) {
+          reason = "Demoted to avoid shadowing an overlapping fallback route";
+        } else {
+          reason = "Shares canonical path with a different parameter name";
+        }
+        recordDiagnostic(item, "fallback-radix", reason);
         fallbackRouter.addRoute(item);
       }
       continue;
+    }
+
+    for (const item of group) {
+      recordDiagnostic(item, "native-zig");
     }
 
     const registeredPath = first.route.fullPath;
@@ -1509,9 +1585,14 @@ export async function compileRoutes(
     version: route.version,
   }));
 
+  const diagnostics: CompiledRouteDiagnostic[] = compiledRoutes
+    .map((item) => routeDiagnostics.get(item))
+    .filter((d): d is CompiledRouteDiagnostic => d !== undefined);
+
   return {
     routes: publicRoutes,
     compiledRoutes,
+    diagnostics,
     bunRoutes,
     nativeMatcher,
     fallbackRouter,

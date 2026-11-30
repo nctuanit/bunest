@@ -18,6 +18,8 @@ Trong NestJS, việc inject một provider `Scope.REQUEST` vào một singleton 
 
 @@component(scope-matrix)
 
+@@component(playground-cta:fail-fast-di)
+
 Khi phát hiện rò rỉ scope ở bước bootstrap, Bunest sẽ in ra chính xác chuỗi vi phạm cùng gợi ý khắc phục:
 
 ```text

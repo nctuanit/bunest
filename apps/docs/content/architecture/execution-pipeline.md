@@ -8,6 +8,8 @@ Click any stage below to inspect its exact execution order, short-circuit rules,
 
 @@component(pipeline-diagram)
 
+@@component(playground-cta:pipeline-xray)
+
 ## Canonical Sequence
 
 ```text

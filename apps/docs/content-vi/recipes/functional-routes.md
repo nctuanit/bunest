@@ -4,6 +4,8 @@ Bạn muốn sự gọn nhẹ kiểu Hono hay Elysia cho microservice nhỏ, web
 
 Hãy dùng **`defineRoutes()`** kết hợp **`BunestFactory.createRoutes()`** (hoặc `BunestFactory.createAuto({ routes })`).
 
+@@component(playground-cta:functional-routes)
+
 ## 1. Microservice không cần `@Controller` trong 1 file
 
 Mọi route khai báo qua `defineRoutes()` đều được biên dịch vào đúng hybrid `Bun.serve` router và pipeline 11 bước y hệt class `@Controller()`.

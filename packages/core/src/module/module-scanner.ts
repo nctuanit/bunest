@@ -16,6 +16,7 @@ import {
   isDynamicModule,
   isForwardReference,
   resolve,
+  runtimeSha256,
   ternary,
   type AutoDiscoverOptions,
   type ClassProvider,
@@ -89,7 +90,7 @@ function hashDynamicModuleDefinition(
     exports: (dynamicMeta.exports ?? []).map(tokenName),
     importsCount: (dynamicMeta.imports ?? []).length,
   });
-  return Bun.CryptoHasher.hash("sha256", payload, "hex").slice(0, 16);
+  return runtimeSha256(payload, "hex").slice(0, 16);
 }
 
 export const MULTI_PROVIDER_TOKENS: ReadonlySet<InjectionToken> = /* @__PURE__ */ new Set([

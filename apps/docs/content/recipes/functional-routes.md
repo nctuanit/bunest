@@ -4,6 +4,8 @@ Need Hono- or Elysia-level brevity for a small service, webhook receiver, or ser
 
 Use **`defineRoutes()`** together with **`BunestFactory.createRoutes()`** (or `BunestFactory.createAuto({ routes })`).
 
+@@component(playground-cta:functional-routes)
+
 ## 1. Zero-Decorator Microservice in One File
 
 Every route defined with `defineRoutes()` compiles into the exact same hybrid `Bun.serve` router and 11-stage execution pipeline as `@Controller()` classes.

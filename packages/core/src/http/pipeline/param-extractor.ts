@@ -16,6 +16,14 @@ import { PIPE_TRANSFORM_MAYBE_SYNC_SYMBOL } from "../../common/constants/tokens"
 import type { RequestContext } from "../context/request-context";
 import { HttpResponseContext } from "../context/response-context";
 import { isDangerousKey } from "../security/prototype-sanitizer";
+import {
+  formatTraceTargetName,
+  roundTraceMs,
+  summarizeTraceValue,
+  traceNowMs,
+  type ParamPipeTraceStep,
+  type ParamTraceCollector,
+} from "./pipeline-trace";
 
 interface MaybeSyncPipeTransform<TInput, TOutput>
   extends PipeTransform<TInput, TOutput> {
@@ -327,6 +335,7 @@ export async function resolveRouteArguments(
   executionContext: ExecutionContext,
   precomputedSharedHasStandardSchemaPipe?: boolean,
   precomputedParamHasStandardSchemaPipe?: readonly boolean[],
+  traceCollector?: ParamTraceCollector,
 ): Promise<unknown[]> {
   if (argCount === 0) {
     return [];
@@ -342,15 +351,55 @@ export async function resolveRouteArguments(
     const param = compiledParams[i];
     if (!param) continue;
 
-    let value = param.isAsync
-      ? await param.extract(ctx, executionContext)
-      : param.extract(ctx, executionContext);
+    const paramKey = param.metadata.data;
+    const extractStart = traceCollector ? traceNowMs() : 0;
+    let value: ReturnType<ParameterExtractorFn>;
+    try {
+      value = param.isAsync
+        ? await param.extract(ctx, executionContext)
+        : param.extract(ctx, executionContext);
+    } catch (err) {
+      if (traceCollector) {
+        traceCollector.onParamFailed(
+          param.index,
+          param.source,
+          paramKey,
+          undefined,
+          null,
+          roundTraceMs(traceNowMs() - extractStart),
+        );
+      }
+      throw err;
+    }
+    const extractMs = traceCollector
+      ? roundTraceMs(traceNowMs() - extractStart)
+      : 0;
+    const extractedPreview = traceCollector
+      ? summarizeTraceValue(value as object | string | number | boolean | null | undefined)
+      : null;
 
     if (value instanceof HttpResponseContext) {
       args[param.index] = value;
+      if (traceCollector) {
+        traceCollector.onParamResolved({
+          index: param.index,
+          source: param.source,
+          ...(paramKey !== undefined ? { key: paramKey } : {}),
+          ...(param.metadata.metatype
+            ? { metatype: param.metadata.metatype.name || "<anonymous>" }
+            : {}),
+          extracted: "[HttpResponseContext]",
+          finalValue: "[HttpResponseContext]",
+          extractMs,
+          pipesMs: 0,
+          pipes: [],
+        });
+      }
       continue;
     }
 
+    const pipeSteps: ParamPipeTraceStep[] = [];
+    const pipesStart = traceCollector ? traceNowMs() : 0;
     const paramPipes = resolvedParamPipes[i];
     const paramHasStandardSchemaPipe =
       precomputedParamHasStandardSchemaPipe !== undefined
@@ -365,11 +414,37 @@ export async function resolveRouteArguments(
     // delegate schema validation to that pipe via `metadata.schema` so its custom options
     // (`transform`, `errorHttpStatusCode`, `validateOptions`, `exceptionFactory`) take full effect.
     if (param.schema && !delegatedToPipe) {
-      value = await runInlineStandardSchema(
-        param.schema,
-        value,
-        param.metadata,
-      );
+      const stepStart = traceCollector ? traceNowMs() : 0;
+      const beforePreview = traceCollector
+        ? summarizeTraceValue(value as object | string | number | boolean | null | undefined)
+        : null;
+      try {
+        value = await runInlineStandardSchema(
+          param.schema,
+          value,
+          param.metadata,
+        );
+      } catch (err) {
+        if (traceCollector) {
+          traceCollector.onParamFailed(
+            param.index,
+            param.source,
+            paramKey,
+            "StandardSchema",
+            beforePreview,
+            roundTraceMs(traceNowMs() - stepStart),
+          );
+        }
+        throw err;
+      }
+      if (traceCollector) {
+        pipeSteps.push({
+          pipeName: "StandardSchema",
+          before: beforePreview,
+          after: summarizeTraceValue(value as object | string | number | boolean | null | undefined),
+          durationMs: roundTraceMs(traceNowMs() - stepStart),
+        });
+      }
     }
 
     // Run Global -> Controller -> Method pipes (unless raw @Req/@Res)
@@ -377,8 +452,34 @@ export async function resolveRouteArguments(
       for (let p = 0; p < sharedPipes.length; p++) {
         const pipe = sharedPipes[p];
         if (pipe) {
-          const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
-          value = isThenable(transformed) ? await transformed : transformed;
+          const stepStart = traceCollector ? traceNowMs() : 0;
+          const beforePreview = traceCollector
+            ? summarizeTraceValue(value as object | string | number | boolean | null | undefined)
+            : null;
+          try {
+            const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
+            value = isThenable(transformed) ? await transformed : transformed;
+          } catch (err) {
+            if (traceCollector) {
+              traceCollector.onParamFailed(
+                param.index,
+                param.source,
+                paramKey,
+                formatTraceTargetName(pipe),
+                beforePreview,
+                roundTraceMs(traceNowMs() - stepStart),
+              );
+            }
+            throw err;
+          }
+          if (traceCollector) {
+            pipeSteps.push({
+              pipeName: formatTraceTargetName(pipe),
+              before: beforePreview,
+              after: summarizeTraceValue(value as object | string | number | boolean | null | undefined),
+              durationMs: roundTraceMs(traceNowMs() - stepStart),
+            });
+          }
         }
       }
     }
@@ -388,13 +489,54 @@ export async function resolveRouteArguments(
       for (let p = 0; p < paramPipes.length; p++) {
         const pipe = paramPipes[p];
         if (pipe) {
-          const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
-          value = isThenable(transformed) ? await transformed : transformed;
+          const stepStart = traceCollector ? traceNowMs() : 0;
+          const beforePreview = traceCollector
+            ? summarizeTraceValue(value as object | string | number | boolean | null | undefined)
+            : null;
+          try {
+            const transformed = invokePipeMaybeSync(pipe, value, param.metadata);
+            value = isThenable(transformed) ? await transformed : transformed;
+          } catch (err) {
+            if (traceCollector) {
+              traceCollector.onParamFailed(
+                param.index,
+                param.source,
+                paramKey,
+                formatTraceTargetName(pipe),
+                beforePreview,
+                roundTraceMs(traceNowMs() - stepStart),
+              );
+            }
+            throw err;
+          }
+          if (traceCollector) {
+            pipeSteps.push({
+              pipeName: formatTraceTargetName(pipe),
+              before: beforePreview,
+              after: summarizeTraceValue(value as object | string | number | boolean | null | undefined),
+              durationMs: roundTraceMs(traceNowMs() - stepStart),
+            });
+          }
         }
       }
     }
 
     args[param.index] = value;
+    if (traceCollector) {
+      traceCollector.onParamResolved({
+        index: param.index,
+        source: param.source,
+        ...(paramKey !== undefined ? { key: paramKey } : {}),
+        ...(param.metadata.metatype
+          ? { metatype: param.metadata.metatype.name || "<anonymous>" }
+          : {}),
+        extracted: extractedPreview,
+        finalValue: summarizeTraceValue(value as object | string | number | boolean | null | undefined),
+        extractMs,
+        pipesMs: roundTraceMs(traceNowMs() - pipesStart),
+        pipes: pipeSteps,
+      });
+    }
   }
 
   return args;

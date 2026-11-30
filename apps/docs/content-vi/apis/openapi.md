@@ -2,6 +2,8 @@
 
 **`@bunest/swagger`** cung cấp độ tương thích API 100% với `@nestjs/swagger` v12 (**160/160** export) để tạo đặc tả **OpenAPI 3.1** trực tiếp từ controller, DTO, mapped types (`PartialType`/`PickType`/`OmitType`/`IntersectionType`) và các route `@Version()`—kèm theo giao diện Interactive Try-It-Out UI tích hợp sẵn không phụ thuộc thư viện ngoài (và các preset Scalar / Swagger UI).
 
+@@component(playground-cta:single-decorator-openapi)
+
 ## Cài đặt
 
 ```bash

@@ -2,6 +2,8 @@
 
 **`@bunest/swagger`** provides 100% `@nestjs/swagger` v12 API parity (**160/160** exports) for generating **OpenAPI 3.1** specifications directly from your controllers, DTOs, mapped types (`PartialType`/`PickType`/`OmitType`/`IntersectionType`), and `@Version()` routes—plus a built-in zero-dependency Interactive Try-It-Out UI (and Scalar / Swagger UI presets).
 
+@@component(playground-cta:single-decorator-openapi)
+
 ## Installation
 
 ```bash

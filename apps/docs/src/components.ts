@@ -1,6 +1,7 @@
 import { escapeHtml } from "./html.util";
 import type { DocsLang } from "./i18n";
 import { withBasePath } from "./navigation";
+import { getPresetById } from "./playground/presets";
 
 /**
  * Interactive visual diagrams & feature components embedded inside docs pages
@@ -170,7 +171,11 @@ function renderHeroCards(basePath = "", lang: DocsLang = "en"): string {
       <span>Chạy API đầu tiên</span>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
     </a>
-    <a class="bn-btn bn-btn-secondary" href="${href("/architecture/migration-from-nestjs")}" data-spa-link>
+    <a class="bn-btn bn-btn-secondary" href="${href("/playground")}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      <span>Mở Live Playground</span>
+    </a>
+    <a class="bn-btn bn-btn-ghost" href="${href("/architecture/migration-from-nestjs")}" data-spa-link>
       <span>Đến từ NestJS</span>
     </a>
     <a class="bn-btn bn-btn-ghost" href="${href("/architecture/execution-pipeline")}" data-spa-link>
@@ -222,7 +227,11 @@ function renderHeroCards(basePath = "", lang: DocsLang = "en"): string {
       <span>Run your first API</span>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
     </a>
-    <a class="bn-btn bn-btn-secondary" href="${href("/architecture/migration-from-nestjs")}" data-spa-link>
+    <a class="bn-btn bn-btn-secondary" href="${href("/playground")}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      <span>Try Live Playground</span>
+    </a>
+    <a class="bn-btn bn-btn-ghost" href="${href("/architecture/migration-from-nestjs")}" data-spa-link>
       <span>Coming from NestJS</span>
     </a>
     <a class="bn-btn bn-btn-ghost" href="${href("/architecture/execution-pipeline")}" data-spa-link>
@@ -387,12 +396,47 @@ function renderRouterArchitecture(): string {
 </div>`;
 }
 
+function renderPlaygroundCta(
+  presetId: string,
+  basePath = "",
+  lang: DocsLang = "en",
+): string {
+  const preset = getPresetById(presetId);
+  const href = `${withBasePath("/playground", basePath)}?preset=${encodeURIComponent(preset.id)}`;
+  const eyebrow =
+    lang === "vi"
+      ? "THỬ NGAY TRÊN TRÌNH DUYỆT • CHẠY BUNEST THẬT"
+      : "TRY IT LIVE IN BROWSER • REAL BUNEST RUNTIME";
+  const ctaLabel =
+    lang === "vi" ? "Mở trong Playground →" : "Open in Playground →";
+
+  return `<div class="bn-playground-cta">
+  <div class="bn-playground-cta-body">
+    <span class="bn-playground-cta-eyebrow">${escapeHtml(eyebrow)}</span>
+    <strong class="bn-playground-cta-title">${escapeHtml(preset.title[lang])}</strong>
+    <p class="bn-playground-cta-desc">${escapeHtml(preset.subtitle[lang])}</p>
+  </div>
+  <a class="bn-btn bn-btn-primary bn-playground-cta-btn" href="${escapeHtml(href)}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+    <span>${escapeHtml(ctaLabel)}</span>
+  </a>
+</div>`;
+}
+
 export function renderComponent(
   name: string,
   basePath = "",
   lang: DocsLang = "en",
 ): string {
-  switch (name.trim()) {
+  const trimmed = name.trim();
+  if (trimmed.startsWith("playground-cta:")) {
+    return renderPlaygroundCta(
+      trimmed.slice("playground-cta:".length).trim(),
+      basePath,
+      lang,
+    );
+  }
+  switch (trimmed) {
     case "hero-cards":
       return renderHeroCards(basePath, lang);
     case "pipeline-diagram":

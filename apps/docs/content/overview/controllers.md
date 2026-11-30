@@ -2,6 +2,8 @@
 
 Controllers are responsible for handling incoming **HTTP requests** and returning **responses** to the client. Following NestJS conventions, each `@Controller()` class groups related endpoints as decorated methods—no `BaseMethod` inheritance or class-per-endpoint boilerplate is required.
 
+@@component(playground-cta:hello-di)
+
 ## Routing
 
 Apply the `@Controller()` class decorator to define an optional route prefix and metadata, and attach HTTP verb decorators (`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Options`, `@Head`, `@All`, `@Sse`) to handler methods. Pass HTTP status codes, headers, enhancers, and OpenAPI metadata inline—no need to stack `@ApiTags`, `@ApiOperation`, or `@HttpCode` (though all NestJS-style stacked decorators remain 100% supported):

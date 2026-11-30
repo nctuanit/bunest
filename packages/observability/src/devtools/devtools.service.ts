@@ -303,7 +303,11 @@ export class DevtoolsService {
     if (this.options.allowInProduction === true) {
       return true;
     }
-    return Reflect.get(process.env, "NODE_ENV") !== "production";
+    return (
+      typeof process === "undefined" ||
+      !process.env ||
+      Reflect.get(process.env, "NODE_ENV") !== "production"
+    );
   }
 
   assertEndpointsEnabled(): void {

@@ -135,6 +135,23 @@ export {
   type FunctionalContractModuleOptions,
 } from "./functional/functional.module";
 
+export {
+  formatTraceTargetName,
+  roundTraceMs,
+  summarizeTraceValue,
+  traceNowMs,
+  type CompiledRouteDiagnostic,
+  type CompiledRouteLane,
+  type CompiledRouteParameterDiagnostic,
+  type ParamPipeTraceStep,
+  type ParamResolutionTrace,
+  type ParamTraceCollector,
+  type PipelineStageEvent,
+  type PipelineStageNumber,
+  type PipelineStageStatus,
+  type PipelineTraceHook,
+} from "./pipeline/pipeline-trace";
+
 // Scanner, Path Normalization & API Versioning
 export {
   canonicalizePath,

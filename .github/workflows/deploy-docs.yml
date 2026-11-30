@@ -6,6 +6,13 @@ on:
       - main
     paths:
       - "apps/docs/**"
+      - "packages/core/src/**"
+      - "packages/validation/src/**"
+      - "packages/swagger/src/**"
+      - "packages/observability/src/devtools/**"
+      - "packages/cache/src/**"
+      - "packages/messaging/src/**"
+      - "packages/cli/src/ast/**"
       - "examples/hello-world/**"
       - "scripts/smoke-quickstart.ts"
       - ".github/workflows/deploy-docs.yml"
@@ -48,6 +55,7 @@ jobs:
       - name: Typecheck & test docs engine
         run: |
           bun check -p apps/docs/tsconfig.json
+          bun check -p apps/docs/src/playground/tsconfig.browser.json
           bun test apps/docs
 
       - name: Quickstart smoke test
