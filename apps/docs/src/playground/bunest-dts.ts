@@ -663,4 +663,48 @@ declare module "@bunest/testing" {
     };
   }
 }
+
+declare const process: {
+  readonly env: Record<string, string | undefined>;
+};
+
+declare function __jsx(
+  tag: string | ((props: Record<string, unknown>) => unknown),
+  props: Record<string, unknown> | null,
+  ...children: unknown[]
+): { readonly __bunestJsx: true; readonly html: string };
+
+declare const __Fragment: unique symbol;
+
+declare namespace JSX {
+  type Element = { readonly __bunestJsx: true; readonly html: string };
+  interface IntrinsicElements {
+    [elemName: string]: Record<string, unknown>;
+  }
+}
+
+declare module "*.css" {
+  const css: string;
+  export default css;
+}
+declare module "*.html" {
+  const html: string;
+  export default html;
+}
+declare module "*.sql" {
+  const sql: string;
+  export default sql;
+}
+declare module "*.md" {
+  const md: string;
+  export default md;
+}
+declare module "*.gql" {
+  const gql: string;
+  export default gql;
+}
+declare module "*.graphql" {
+  const graphql: string;
+  export default graphql;
+}
 `;

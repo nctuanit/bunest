@@ -11,6 +11,7 @@
     "./bunest-monaco-extension.ts",
     "./code-editor.ts",
     "./monaco-editor.ts",
+    "./monaco-ts-grammar.ts",
     "./playground-ui.ts",
     "./di-graph-renderer.ts",
     "./presets.ts",

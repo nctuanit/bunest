@@ -11,6 +11,7 @@ import {
   extractRoutesForCodeLens,
   type BunestStaticDiagnostic,
 } from "./bunest-monaco-extension";
+import { BUNEST_TS_MONARCH_LANGUAGE } from "./monaco-ts-grammar";
 import type { PlaygroundFile } from "./protocol";
 
 export interface MonacoDiagnosticInput {
@@ -91,6 +92,7 @@ interface MonacoTextModel {
   getLineCount(): number;
   getWordAtPosition(position: MonacoPosition): MonacoWordAtPosition | null;
   getLanguageId(): string;
+  updateOptions?(options: Record<string, unknown>): void;
   isDisposed(): boolean;
   dispose(): void;
 }
@@ -174,6 +176,14 @@ interface MonacoApi {
   readonly languages: {
     readonly CompletionItemKind: { readonly Snippet: number };
     readonly CompletionItemInsertTextRule: { readonly InsertAsSnippet: number };
+    setMonarchTokensProvider(
+      languageId: string,
+      languageDef: Record<string, unknown>,
+    ): MonacoDisposable;
+    onLanguage?(
+      languageId: string,
+      callback: () => void,
+    ): MonacoDisposable;
     registerCodeLensProvider(
       languageId: string,
       provider: {
@@ -415,37 +425,54 @@ function configureMonacoOnce(monaco: MonacoApi): void {
   if (bunestDefaultsConfigured) return;
   bunestDefaultsConfigured = true;
 
-  // Authentic Atom One Dark Pro theme
+  // Authentic VS Code Atom One Dark Pro theme
   monaco.editor.defineTheme("bunest-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [
       { token: "", foreground: "abb2bf", background: "282c34" },
       { token: "comment", foreground: "5c6370", fontStyle: "italic" },
+      { token: "comment.doc", foreground: "5c6370", fontStyle: "italic" },
       { token: "keyword", foreground: "c678dd" },
+      { token: "keyword.arrow", foreground: "c678dd" },
       { token: "keyword.operator", foreground: "56b6c2" },
       { token: "storage", foreground: "c678dd" },
       { token: "string", foreground: "98c379" },
       { token: "string.escape", foreground: "56b6c2" },
       { token: "regexp", foreground: "56b6c2" },
+      { token: "regexp.escape", foreground: "d19a66" },
+      { token: "regexp.escape.control", foreground: "e06c75" },
       { token: "number", foreground: "d19a66" },
+      { token: "number.float", foreground: "d19a66" },
+      { token: "number.hex", foreground: "d19a66" },
       { token: "constant", foreground: "d19a66" },
+      { token: "constant.language", foreground: "d19a66" },
+      { token: "constant.enum", foreground: "d19a66" },
       { token: "type", foreground: "e5c07b" },
       { token: "type.identifier", foreground: "e5c07b" },
+      { token: "type.primitive", foreground: "e5c07b" },
+      { token: "support.class", foreground: "e5c07b" },
       { token: "class", foreground: "e5c07b" },
       { token: "interface", foreground: "e5c07b" },
       { token: "function", foreground: "61afef" },
-      { token: "identifier", foreground: "abb2bf" },
+      { token: "decorator", foreground: "61afef" },
+      { token: "annotation", foreground: "61afef" },
       { token: "variable", foreground: "e06c75" },
+      { token: "variable.this", foreground: "e06c75" },
+      { token: "property", foreground: "e06c75" },
+      { token: "identifier", foreground: "abb2bf" },
       { token: "tag", foreground: "e06c75" },
-      { token: "attribute.name", foreground: "d19a66" },
+      { token: "attribute.name", foreground: "d19a66", fontStyle: "italic" },
       { token: "attribute.value", foreground: "98c379" },
       { token: "metatag", foreground: "e06c75" },
       { token: "delimiter", foreground: "abb2bf" },
+      { token: "delimiter.bracket", foreground: "abb2bf" },
+      { token: "delimiter.angle", foreground: "abb2bf" },
+      { token: "delimiter.tag", foreground: "abb2bf" },
+      { token: "delimiter.template", foreground: "c678dd" },
       { token: "delimiter.html", foreground: "abb2bf" },
       { token: "delimiter.xml", foreground: "abb2bf" },
       { token: "operator", foreground: "56b6c2" },
-      { token: "annotation", foreground: "e5c07b" },
       { token: "string.key.json", foreground: "e06c75" },
       { token: "string.value.json", foreground: "98c379" },
       { token: "number.json", foreground: "d19a66" },
@@ -468,6 +495,15 @@ function configureMonacoOnce(monaco: MonacoApi): void {
       "editorIndentGuide.background1": "#323842",
       "editorIndentGuide.activeBackground": "#4b5263",
       "editorIndentGuide.activeBackground1": "#4b5263",
+      "editorBracketHighlight.foreground1": "#abb2bf",
+      "editorBracketHighlight.foreground2": "#abb2bf",
+      "editorBracketHighlight.foreground3": "#abb2bf",
+      "editorBracketHighlight.foreground4": "#abb2bf",
+      "editorBracketHighlight.foreground5": "#abb2bf",
+      "editorBracketHighlight.foreground6": "#abb2bf",
+      "editorBracketHighlight.unexpectedBracket.foreground": "#e06c75",
+      "editorBracketMatch.background": "#515a6b55",
+      "editorBracketMatch.border": "#528bff88",
       "editorGutter.background": "#282c34",
       "editorWidget.background": "#21252b",
       "editorWidget.border": "#181a1f",
@@ -485,24 +521,49 @@ function configureMonacoOnce(monaco: MonacoApi): void {
     },
   });
 
-  // Matching Atom One Light theme
+  // Authentic VS Code Atom One Light theme
   monaco.editor.defineTheme("bunest-light", {
     base: "vs",
     inherit: true,
     rules: [
       { token: "", foreground: "383a42", background: "fafafa" },
       { token: "comment", foreground: "a0a1a7", fontStyle: "italic" },
+      { token: "comment.doc", foreground: "a0a1a7", fontStyle: "italic" },
       { token: "keyword", foreground: "a626a4" },
+      { token: "keyword.arrow", foreground: "a626a4" },
       { token: "string", foreground: "50a14f" },
+      { token: "string.escape", foreground: "0184bc" },
+      { token: "regexp", foreground: "0184bc" },
       { token: "number", foreground: "986801" },
+      { token: "number.float", foreground: "986801" },
+      { token: "number.hex", foreground: "986801" },
+      { token: "constant", foreground: "986801" },
+      { token: "constant.language", foreground: "986801" },
+      { token: "constant.enum", foreground: "986801" },
+      { token: "type", foreground: "c18401" },
       { token: "type.identifier", foreground: "c18401" },
+      { token: "type.primitive", foreground: "c18401" },
+      { token: "support.class", foreground: "c18401" },
       { token: "function", foreground: "4078f2" },
+      { token: "decorator", foreground: "4078f2" },
+      { token: "annotation", foreground: "4078f2" },
+      { token: "variable", foreground: "e45649" },
+      { token: "variable.this", foreground: "e45649" },
+      { token: "property", foreground: "e45649" },
+      { token: "identifier", foreground: "383a42" },
       { token: "tag", foreground: "e45649" },
-      { token: "attribute.name", foreground: "986801" },
+      { token: "attribute.name", foreground: "986801", fontStyle: "italic" },
       { token: "attribute.value", foreground: "50a14f" },
+      { token: "delimiter", foreground: "383a42" },
+      { token: "delimiter.bracket", foreground: "383a42" },
+      { token: "delimiter.angle", foreground: "383a42" },
+      { token: "delimiter.tag", foreground: "383a42" },
+      { token: "delimiter.template", foreground: "a626a4" },
       { token: "operator", foreground: "0184bc" },
       { token: "string.key.json", foreground: "e45649" },
       { token: "string.value.json", foreground: "50a14f" },
+      { token: "number.json", foreground: "986801" },
+      { token: "keyword.json", foreground: "986801" },
     ],
     colors: {
       "editor.background": "#fafafa",
@@ -517,6 +578,15 @@ function configureMonacoOnce(monaco: MonacoApi): void {
       "editorIndentGuide.background1": "#e5e5e6",
       "editorIndentGuide.activeBackground": "#c8c9cc",
       "editorIndentGuide.activeBackground1": "#c8c9cc",
+      "editorBracketHighlight.foreground1": "#383a42",
+      "editorBracketHighlight.foreground2": "#383a42",
+      "editorBracketHighlight.foreground3": "#383a42",
+      "editorBracketHighlight.foreground4": "#383a42",
+      "editorBracketHighlight.foreground5": "#383a42",
+      "editorBracketHighlight.foreground6": "#383a42",
+      "editorBracketHighlight.unexpectedBracket.foreground": "#e45649",
+      "editorBracketMatch.background": "#e5e5e6aa",
+      "editorBracketMatch.border": "#4078f288",
       "editorGutter.background": "#fafafa",
       "editorWidget.background": "#eaeaea",
       "editorWidget.border": "#dbdbdc",
@@ -526,6 +596,25 @@ function configureMonacoOnce(monaco: MonacoApi): void {
       "editorCodeLens.foreground": "#7a7d87",
     },
   });
+
+  // Override Monaco's minimal built-in TS/JS Monarch grammar with our authentic
+  // VS Code Atom One Dark Pro TypeScript/TSX/JavaScript/JSX tokenizer.
+  const applyAuthenticTsGrammar = () => {
+    monaco.languages.setMonarchTokensProvider(
+      "typescript",
+      BUNEST_TS_MONARCH_LANGUAGE,
+    );
+    monaco.languages.setMonarchTokensProvider(
+      "javascript",
+      BUNEST_TS_MONARCH_LANGUAGE,
+    );
+  };
+  applyAuthenticTsGrammar();
+  for (const langId of ["typescript", "javascript"]) {
+    monaco.languages.onLanguage?.(langId, () => {
+      setTimeout(applyAuthenticTsGrammar, 0);
+    });
+  }
 
   // Configure official Microsoft TypeScript 5.9 compiler with FULL syntax + JSX/TSX + legacy decorators + emit!
   const ts = monaco.languages.typescript;
@@ -1141,6 +1230,12 @@ export class BunestMonacoEditor {
             languageForFile(path),
             uri,
           );
+          model.updateOptions?.({
+            bracketColorizationOptions: {
+              enabled: false,
+              independentColorPoolPerBracketType: false,
+            },
+          });
           this.models.set(path, model);
         } else {
           this.models.set(path, model);
