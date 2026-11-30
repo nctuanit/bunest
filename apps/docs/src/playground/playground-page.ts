@@ -7,6 +7,11 @@ import {
   DOCS_SITE_ORIGIN,
   renderBrandLogoSvg,
 } from "../template";
+import {
+  MATERIAL_UI_ICONS,
+  materialFileIconSvg,
+  materialFolderIconSvg,
+} from "./material-icons";
 
 export function renderPlaygroundHtml(
   basePath = "",
@@ -37,6 +42,8 @@ export function renderPlaygroundHtml(
   const settingsTitle = isVi
     ? "Cài đặt, Tiện ích & 14 gói @bunest/*"
     : "Settings, Extensions & 14 @bunest/* Packages";
+  const explorerTitle = isVi ? "Cây thư mục (Explorer)" : "Explorer";
+  const extensionsTitle = isVi ? "Tiện ích & Gói @bunest/*" : "Extensions & Packages";
   const headersBodyBtn = "Headers / Body";
 
   const langSwitchHtml = isVi
@@ -70,36 +77,39 @@ export function renderPlaygroundHtml(
 </head>
 <body class="pg-body" data-base-path="${escapeHtml(base)}" data-lang="${lang}">
   <div id="bn-playground-root" class="pg-shell">
-    <!-- Minimalist 44px Flat Studio Topbar -->
+    <!-- 38px VS Code Title Bar with Centered Command-Center Preset Picker -->
     <header class="pg-topbar">
       <div class="pg-topbar-left">
         <a class="pg-brand" href="${escapeHtml(docsHomeHref)}" title="Bunest v${escapeHtml(BUNEST_VERSION)} — ${escapeHtml(backDocs)}">
           ${renderBrandLogoSvg()}
           <span class="pg-brand-name">Bunest</span>
         </a>
-        <span class="pg-brand-slash" aria-hidden="true">/</span>
-        <div class="pg-preset-picker">
+        <span class="pg-topbar-sep" aria-hidden="true"></span>
+        <span class="pg-workspace-label">Playground</span>
+      </div>
+
+      <div class="pg-topbar-center">
+        <div class="pg-preset-picker" title="${isVi ? "Chọn dự án mẫu tương tác" : "Switch interactive workspace preset"}">
+          <span class="pg-preset-search-icon">${MATERIAL_UI_ICONS.search(14)}</span>
           <select id="pg-preset-select" class="pg-preset-select" aria-label="${isVi ? "Chọn dự án mẫu" : "Select interactive preset"}"></select>
-          <svg class="pg-preset-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          <span class="pg-preset-caret">${MATERIAL_UI_ICONS.chevronDown(15)}</span>
         </div>
       </div>
 
       <div class="pg-topbar-right">
         <span id="pg-status-pill" class="pg-status-pill is-booting"><span>${isVi ? "Đang khởi tạo…" : "Booting…"}</span></span>
         <button type="button" id="pg-run-btn" class="pg-btn pg-btn-primary" title="${escapeHtml(runLabel)} (Ctrl+S / Ctrl+Enter)">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          ${MATERIAL_UI_ICONS.play(14)}
           <span>${escapeHtml(runLabel)}</span>
         </button>
         <button type="button" id="pg-share-btn" class="pg-btn pg-btn-ghost" title="${isVi ? "Sao chép link chia sẻ" : "Copy shareable URL"}">
+          ${MATERIAL_UI_ICONS.share(13)}
           <span class="pg-share-text">${escapeHtml(shareLabel)}</span>
-        </button>
-        <button type="button" id="pg-ext-toggle" class="pg-icon-action" aria-expanded="false" aria-controls="pg-ext-drawer" aria-label="${escapeHtml(settingsTitle)}" title="${escapeHtml(settingsTitle)}">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
         </button>
         ${langSwitchHtml}
         <button type="button" class="pg-icon-action bn-theme-toggle" data-theme-toggle aria-label="${isVi ? "Chuyển One Dark / One Light" : "Toggle One Dark / One Light"}" title="${isVi ? "Chuyển giao diện Sáng / Tối" : "Toggle One Dark / One Light"}">
-          <svg class="bn-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-          <svg class="bn-icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          ${MATERIAL_UI_ICONS.lightMode(16)}
+          ${MATERIAL_UI_ICONS.darkMode(16)}
         </button>
       </div>
     </header>
@@ -110,142 +120,209 @@ export function renderPlaygroundHtml(
       <button type="button" id="pg-mob-preview" class="pg-mob-btn" role="tab" aria-selected="false">${isVi ? "Xem trước" : "Preview"}</button>
     </div>
 
-    <!-- Edge-to-Edge Hairline Split Workspace -->
-    <div class="pg-workspace" id="pg-split">
-      <!-- Left Pane: File Tabs + Monaco Editor -->
-      <section class="pg-pane-left" aria-label="Monaco TypeScript Code Editor">
-        <div class="pg-pane-header pg-editor-header">
-          <button type="button" id="pg-explorer-toggle" class="pg-tab-icon-btn" aria-pressed="false" aria-label="${isVi ? "Bật/tắt Cây thư mục" : "Toggle File Explorer"}" title="${isVi ? "Cây thư mục (Explorer)" : "Toggle File Explorer"}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+    <!-- Authentic VS Code Workbench: Activity Bar + Explorer Sidebar + Split Workspace -->
+    <div class="pg-workbench">
+      <!-- 46px VS Code Activity Bar -->
+      <nav class="pg-activity-bar" aria-label="Workbench Activity Bar">
+        <div class="pg-act-group">
+          <button type="button" id="pg-explorer-toggle" class="pg-act-btn" aria-pressed="false" aria-label="${escapeHtml(explorerTitle)}" title="${escapeHtml(explorerTitle)}">
+            ${MATERIAL_UI_ICONS.files(20)}
           </button>
-          <div id="pg-file-tabs" class="pg-file-tabs" role="tablist"></div>
+          <button type="button" id="pg-ext-toggle" class="pg-act-btn" aria-expanded="false" aria-controls="pg-ext-drawer" aria-label="${escapeHtml(extensionsTitle)}" title="${escapeHtml(extensionsTitle)}">
+            ${MATERIAL_UI_ICONS.extension(20)}
+          </button>
         </div>
+        <div class="pg-act-group pg-act-bottom">
+          <button type="button" class="pg-act-btn" data-pg-action="format" aria-label="${escapeHtml(formatLabel)}" title="${escapeHtml(formatLabel)} (Alt+Shift+F)">
+            ${MATERIAL_UI_ICONS.format(19)}
+          </button>
+          <button type="button" class="pg-act-btn" data-pg-action="reset" aria-label="${escapeHtml(resetLabel)}" title="${isVi ? "Khôi phục mã nguồn mẫu" : "Reset preset to default"}">
+            ${MATERIAL_UI_ICONS.reset(19)}
+          </button>
+          <button type="button" id="pg-settings-btn" class="pg-act-btn" aria-expanded="false" aria-controls="pg-ext-drawer" aria-label="${escapeHtml(settingsTitle)}" title="${escapeHtml(settingsTitle)}">
+            ${MATERIAL_UI_ICONS.settings(19)}
+          </button>
+        </div>
+      </nav>
 
-        <div class="pg-ide-body">
-          <aside id="pg-explorer" class="pg-explorer is-collapsed" aria-label="Workspace Files">
-            <div class="pg-explorer-head">
-              <span>${isVi ? "TỆP TIN" : "EXPLORER"}</span>
-              <button type="button" id="pg-explorer-add" class="pg-explorer-add" title="${isVi ? "Tạo tệp mới" : "New file"}">+</button>
-            </div>
-            <div class="pg-explorer-folder">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-              <span>bunest-app</span>
-            </div>
-            <div id="pg-file-tree" class="pg-file-tree" role="tree"></div>
-          </aside>
+      <!-- Collapsible VS Code Explorer Sidebar -->
+      <aside id="pg-explorer" class="pg-explorer is-collapsed" aria-label="Workspace Files">
+        <div class="pg-explorer-head">
+          <span>${isVi ? "TỆP TIN" : "EXPLORER"}</span>
+          <button type="button" id="pg-explorer-add" class="pg-explorer-add" aria-label="${isVi ? "Tạo tệp mới" : "New File"}" title="${isVi ? "Tạo tệp mới" : "New File"}">
+            ${MATERIAL_UI_ICONS.addFile(15)}
+          </button>
+        </div>
+        <button type="button" id="pg-explorer-folder" class="pg-explorer-folder" aria-expanded="true">
+          <span class="pg-folder-chevron">${MATERIAL_UI_ICONS.chevronDown(14)}</span>
+          <span id="pg-folder-icon" class="pg-folder-icon">${materialFolderIconSvg(true, 15)}</span>
+          <span class="pg-folder-label">BUNEST-APP</span>
+        </button>
+        <div id="pg-file-tree" class="pg-file-tree" role="tree"></div>
+      </aside>
+
+      <!-- Edge-to-Edge Split Editor & Live Preview Workspace -->
+      <div class="pg-workspace" id="pg-split">
+        <!-- Left Pane: VS Code Editor Tabs + Breadcrumbs + Monaco Editor -->
+        <section class="pg-pane-left" aria-label="Monaco TypeScript Code Editor">
+          <div class="pg-pane-header pg-editor-header">
+            <div id="pg-file-tabs" class="pg-file-tabs" role="tablist"></div>
+            <button type="button" id="pg-add-file-btn" class="pg-file-add" aria-label="${isVi ? "Thêm tệp mới" : "New file"}" title="${isVi ? "Thêm tệp mới (.ts, .tsx, .html, .css, .json, .env, .sql...)" : "New file (.ts, .tsx, .html, .css, .json, .env, .sql...)"}">
+              ${MATERIAL_UI_ICONS.add(16)}
+            </button>
+          </div>
+
+          <div class="pg-breadcrumb" aria-label="Editor breadcrumbs">
+            <span class="pg-bc-seg">bunest-app</span>
+            <span class="pg-bc-sep">${MATERIAL_UI_ICONS.chevronRight(13)}</span>
+            <span id="pg-bc-icon" class="pg-bc-icon">${materialFileIconSvg("app.controller.ts", 14)}</span>
+            <span id="pg-bc-file" class="pg-bc-file">app.controller.ts</span>
+          </div>
 
           <div class="pg-editor-col">
             <div id="pg-quick-patches" class="pg-quick-patches" hidden></div>
             <div id="pg-editor-host" class="pg-editor-host"></div>
             <div id="pg-error-drawer" class="pg-error-drawer" hidden></div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <div class="pg-divider" id="pg-divider" role="separator" aria-orientation="vertical" title="${isVi ? "Kéo để đổi kích thước • Nhấp đúp để đặt lại 50/50" : "Drag to resize • Double-click to reset 50/50"}"></div>
+        <div class="pg-divider" id="pg-divider" role="separator" aria-orientation="vertical" title="${isVi ? "Kéo để đổi kích thước • Nhấp đúp để đặt lại" : "Drag to resize • Double-click to reset"}"></div>
 
-      <!-- Right Pane: Live Preview & Inspector -->
-      <section class="pg-pane-right" aria-label="Live Preview and Bunest Inspector">
-        <div class="pg-pane-header pg-tabs-header">
-          <div class="pg-tabs-list" role="tablist">
-            <button type="button" class="pg-tab-btn is-active" data-pg-tab="preview" role="tab" aria-selected="true">${isVi ? "Xem trước" : "Preview"}</button>
-            <button type="button" class="pg-tab-btn" data-pg-tab="pipeline" role="tab" aria-selected="false">Pipeline</button>
-            <button type="button" class="pg-tab-btn" data-pg-tab="inspect" role="tab" aria-selected="false">${isVi ? "Kiểm tra" : "Inspect"}</button>
-            <button type="button" class="pg-tab-btn" data-pg-tab="console" role="tab" aria-selected="false">
-              <span>Console</span>
-              <span class="pg-tab-count" data-pg-tab-count="console" hidden>0</span>
+        <!-- Right Pane: Live Preview & Bunest Inspector -->
+        <section class="pg-pane-right" aria-label="Live Preview and Bunest Inspector">
+          <div class="pg-pane-header pg-tabs-header">
+            <div class="pg-tabs-list" role="tablist">
+              <button type="button" class="pg-tab-btn is-active" data-pg-tab="preview" role="tab" aria-selected="true">
+                ${MATERIAL_UI_ICONS.preview(14)}
+                <span>${isVi ? "Xem trước" : "Preview"}</span>
+              </button>
+              <button type="button" class="pg-tab-btn" data-pg-tab="pipeline" role="tab" aria-selected="false">
+                ${MATERIAL_UI_ICONS.pipeline(14)}
+                <span>Pipeline</span>
+              </button>
+              <button type="button" class="pg-tab-btn" data-pg-tab="inspect" role="tab" aria-selected="false">
+                ${MATERIAL_UI_ICONS.inspect(14)}
+                <span>${isVi ? "Kiểm tra" : "Inspect"}</span>
+              </button>
+              <button type="button" class="pg-tab-btn" data-pg-tab="console" role="tab" aria-selected="false">
+                ${MATERIAL_UI_ICONS.terminal(14)}
+                <span>Console</span>
+                <span class="pg-tab-count" data-pg-tab-count="console" hidden>0</span>
+              </button>
+            </div>
+            <button type="button" id="pg-expand-preview" class="pg-pane-expand" aria-pressed="false" aria-label="${isVi ? "Phóng to / Thu gọn khung xem trước" : "Maximize / Restore right pane"}" title="${isVi ? "Phóng to / Thu gọn khung xem trước" : "Maximize / Restore right pane"}">
+              ${MATERIAL_UI_ICONS.expand(14)}
             </button>
           </div>
-          <button type="button" id="pg-expand-preview" class="pg-pane-expand" aria-pressed="false" aria-label="${isVi ? "Phóng to / Thu gọn khung xem trước" : "Maximize / Restore right pane"}" title="${isVi ? "Phóng to / Thu gọn khung xem trước" : "Maximize / Restore right pane"}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-          </button>
-        </div>
 
-        <div class="pg-tab-panels">
-          <!-- Tab 0: Full-Height Embedded Live Preview -->
-          <div id="pg-panel-preview" class="pg-panel pg-panel-preview" role="tabpanel">
-            <div class="pg-browser-chrome">
-              <div class="pg-browser-nav">
-                <button type="button" id="pg-browser-back" class="pg-browser-nav-btn" hidden disabled title="${isVi ? "Quay lại" : "Back"}" aria-label="${isVi ? "Quay lại" : "Back"}">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                </button>
-                <button type="button" id="pg-browser-fwd" class="pg-browser-nav-btn" hidden disabled title="${isVi ? "Tiến tới" : "Forward"}" aria-label="${isVi ? "Tiến tới" : "Forward"}">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
-                <button type="button" id="pg-browser-reload" class="pg-browser-nav-btn" title="${isVi ? "Tải lại bản xem trước" : "Reload live preview"}" aria-label="${isVi ? "Tải lại" : "Reload"}">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                </button>
-              </div>
-              <form id="pg-browser-url-form" class="pg-browser-url-bar">
-                <span class="pg-browser-origin">bunest.local</span>
-                <input type="text" id="pg-browser-url" class="pg-browser-url-input" value="/" spellcheck="false" aria-label="Browser preview URL path" />
-              </form>
-              <button type="button" id="pg-vp-toggle" class="pg-browser-nav-btn" aria-pressed="false" aria-label="${isVi ? "Chuyển khung di động (390px)" : "Toggle mobile preview (390px)"}" title="${isVi ? "Khung di động (390px)" : "Mobile viewport (390px)"}">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-              </button>
-              <button type="button" id="pg-browser-xray-pill" class="pg-browser-xray-pill" hidden title="${isVi ? "Mở Pipeline X-Ray cho request vừa chạy" : "Inspect last request in 11-Stage Pipeline X-Ray"}"></button>
-            </div>
-            <div id="pg-preview-stage" class="pg-preview-stage">
-              <iframe id="pg-preview-iframe" class="pg-preview-iframe" sandbox="allow-scripts allow-forms" title="Bunest Live Browser Demo"></iframe>
-            </div>
-          </div>
-
-          <!-- Tab 1: HTTP Request Runner + 11-Stage Pipeline X-Ray -->
-          <div id="pg-panel-pipeline" class="pg-panel pg-panel-scroll" role="tabpanel" hidden>
-            <div class="pg-runner-card">
-              <div id="pg-scenarios" class="pg-scenarios"></div>
-              <div class="pg-http-bar">
-                <select id="pg-http-method" class="pg-select pg-method-select" aria-label="HTTP Method">
-                  <option value="GET">GET</option>
-                  <option value="POST">POST</option>
-                  <option value="PUT">PUT</option>
-                  <option value="PATCH">PATCH</option>
-                  <option value="DELETE">DELETE</option>
-                  <option value="OPTIONS">OPTIONS</option>
-                </select>
-                <input type="text" id="pg-http-path" class="pg-path-input" value="/" spellcheck="false" aria-label="Request path" />
-                <button type="button" id="pg-toggle-extras" class="pg-btn pg-btn-ghost pg-btn-sm" aria-expanded="false">${escapeHtml(headersBodyBtn)}</button>
-                <button type="button" id="pg-http-send" class="pg-btn pg-btn-primary pg-btn-sm">${escapeHtml(sendLabel)}</button>
-              </div>
-              <div id="pg-http-extras" class="pg-http-extras" hidden>
-                <div class="pg-extra-col">
-                  <label for="pg-http-headers">Headers (Key: Value)</label>
-                  <textarea id="pg-http-headers" class="pg-extra-textarea" spellcheck="false" placeholder="x-api-key: bunest-demo"></textarea>
+          <div class="pg-tab-panels">
+            <!-- Tab 0: Full-Height Embedded Live Preview -->
+            <div id="pg-panel-preview" class="pg-panel pg-panel-preview" role="tabpanel">
+              <div class="pg-browser-chrome">
+                <div class="pg-browser-nav">
+                  <button type="button" id="pg-browser-back" class="pg-browser-nav-btn" hidden disabled title="${isVi ? "Quay lại" : "Back"}" aria-label="${isVi ? "Quay lại" : "Back"}">
+                    ${MATERIAL_UI_ICONS.arrowBack(15)}
+                  </button>
+                  <button type="button" id="pg-browser-fwd" class="pg-browser-nav-btn" hidden disabled title="${isVi ? "Tiến tới" : "Forward"}" aria-label="${isVi ? "Tiến tới" : "Forward"}">
+                    ${MATERIAL_UI_ICONS.arrowForward(15)}
+                  </button>
+                  <button type="button" id="pg-browser-reload" class="pg-browser-nav-btn" title="${isVi ? "Tải lại bản xem trước" : "Reload live preview"}" aria-label="${isVi ? "Tải lại" : "Reload"}">
+                    ${MATERIAL_UI_ICONS.refresh(15)}
+                  </button>
                 </div>
-                <div class="pg-extra-col">
-                  <label for="pg-http-body">Request Body (JSON)</label>
-                  <textarea id="pg-http-body" class="pg-extra-textarea" spellcheck="false" placeholder='{ "title": "Hello Bunest" }'></textarea>
+                <form id="pg-browser-url-form" class="pg-browser-url-bar">
+                  <span class="pg-browser-origin">bunest.local</span>
+                  <input type="text" id="pg-browser-url" class="pg-browser-url-input" value="/" spellcheck="false" aria-label="Browser preview URL path" />
+                </form>
+                <button type="button" id="pg-vp-toggle" class="pg-browser-nav-btn" aria-pressed="false" aria-label="${isVi ? "Chuyển khung di động (390px)" : "Toggle mobile preview (390px)"}" title="${isVi ? "Khung di động (390px)" : "Mobile viewport (390px)"}">
+                  ${MATERIAL_UI_ICONS.smartphone(15)}
+                </button>
+                <button type="button" id="pg-browser-xray-pill" class="pg-browser-xray-pill" hidden title="${isVi ? "Mở Pipeline X-Ray cho request vừa chạy" : "Inspect last request in 11-Stage Pipeline X-Ray"}"></button>
+              </div>
+              <div id="pg-preview-stage" class="pg-preview-stage">
+                <iframe id="pg-preview-iframe" class="pg-preview-iframe" sandbox="allow-scripts allow-forms" title="Bunest Live Browser Demo"></iframe>
+              </div>
+            </div>
+
+            <!-- Tab 1: HTTP Request Runner + 11-Stage Pipeline X-Ray -->
+            <div id="pg-panel-pipeline" class="pg-panel pg-panel-scroll" role="tabpanel" hidden>
+              <div class="pg-runner-card">
+                <div id="pg-scenarios" class="pg-scenarios"></div>
+                <div class="pg-http-bar">
+                  <select id="pg-http-method" class="pg-select pg-method-select" aria-label="HTTP Method">
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="PATCH">PATCH</option>
+                    <option value="DELETE">DELETE</option>
+                    <option value="OPTIONS">OPTIONS</option>
+                  </select>
+                  <input type="text" id="pg-http-path" class="pg-path-input" value="/" spellcheck="false" aria-label="Request path" />
+                  <button type="button" id="pg-toggle-extras" class="pg-btn pg-btn-ghost pg-btn-sm" aria-expanded="false">${escapeHtml(headersBodyBtn)}</button>
+                  <button type="button" id="pg-http-send" class="pg-btn pg-btn-primary pg-btn-sm">${escapeHtml(sendLabel)}</button>
+                </div>
+                <div id="pg-http-extras" class="pg-http-extras" hidden>
+                  <div class="pg-extra-col">
+                    <label for="pg-http-headers">Headers (Key: Value)</label>
+                    <textarea id="pg-http-headers" class="pg-extra-textarea" spellcheck="false" placeholder="x-api-key: bunest-demo"></textarea>
+                  </div>
+                  <div class="pg-extra-col">
+                    <label for="pg-http-body">Request Body (JSON)</label>
+                    <textarea id="pg-http-body" class="pg-extra-textarea" spellcheck="false" placeholder='{ "title": "Hello Bunest" }'></textarea>
+                  </div>
                 </div>
               </div>
+              <div id="pg-pipeline-content" class="pg-pipeline-content"></div>
             </div>
-            <div id="pg-pipeline-content" class="pg-pipeline-content"></div>
-          </div>
 
-          <!-- Tab 2: Unified Inspect (DI Graph / Routes / OpenAPI) -->
-          <div id="pg-panel-inspect" class="pg-panel pg-panel-inspect" role="tabpanel" hidden>
-            <div class="pg-subtabs" role="tablist" aria-label="${isVi ? "Công cụ kiểm tra" : "Inspector views"}">
-              <button type="button" class="pg-subtab-btn is-active" data-pg-subtab="graph" role="tab" aria-selected="true">${isVi ? "Đồ thị DI" : "DI Graph"}</button>
-              <button type="button" class="pg-subtab-btn" data-pg-subtab="routes" role="tab" aria-selected="false">
-                <span>Routes</span>
-                <span class="pg-subtab-count" data-pg-tab-count="routes">0</span>
-              </button>
-              <button type="button" class="pg-subtab-btn" data-pg-subtab="openapi" role="tab" aria-selected="false">
-                <span>OpenAPI</span>
-                <span class="pg-subtab-count" data-pg-tab-count="openapi">0</span>
-              </button>
+            <!-- Tab 2: Unified Inspect (DI Graph / Routes / OpenAPI) -->
+            <div id="pg-panel-inspect" class="pg-panel pg-panel-inspect" role="tabpanel" hidden>
+              <div class="pg-subtabs" role="tablist" aria-label="${isVi ? "Công cụ kiểm tra" : "Inspector views"}">
+                <button type="button" class="pg-subtab-btn is-active" data-pg-subtab="graph" role="tab" aria-selected="true">${isVi ? "Đồ thị DI" : "DI Graph"}</button>
+                <button type="button" class="pg-subtab-btn" data-pg-subtab="routes" role="tab" aria-selected="false">
+                  <span>Routes</span>
+                  <span class="pg-subtab-count" data-pg-tab-count="routes">0</span>
+                </button>
+                <button type="button" class="pg-subtab-btn" data-pg-subtab="openapi" role="tab" aria-selected="false">
+                  <span>OpenAPI</span>
+                  <span class="pg-subtab-count" data-pg-tab-count="openapi">0</span>
+                </button>
+              </div>
+              <div class="pg-subpanels">
+                <div id="pg-panel-graph" class="pg-panel pg-panel-scroll" role="tabpanel"></div>
+                <div id="pg-panel-routes" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
+                <div id="pg-panel-openapi" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
+              </div>
             </div>
-            <div class="pg-subpanels">
-              <div id="pg-panel-graph" class="pg-panel pg-panel-scroll" role="tabpanel"></div>
-              <div id="pg-panel-routes" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
-              <div id="pg-panel-openapi" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
-            </div>
-          </div>
 
-          <!-- Tab 3: Console -->
-          <div id="pg-panel-console" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
-        </div>
-      </section>
+            <!-- Tab 3: Console -->
+            <div id="pg-panel-console" class="pg-panel pg-panel-scroll" role="tabpanel" hidden></div>
+          </div>
+        </section>
+      </div>
     </div>
+
+    <!-- Authentic Quiet 22px VS Code Status Bar -->
+    <footer class="pg-statusbar" aria-label="Editor Status Bar">
+      <div class="pg-sb-left">
+        <a class="pg-sb-remote" href="${escapeHtml(docsHomeHref)}" title="Bunest v${escapeHtml(BUNEST_VERSION)} — ${escapeHtml(backDocs)}">
+          ${MATERIAL_UI_ICONS.bolt(12)}
+          <span>Bunest v${escapeHtml(BUNEST_VERSION)}</span>
+        </a>
+        <button type="button" id="pg-status-live" class="pg-sb-item pg-sb-btn is-on" aria-pressed="true" title="${isVi ? "Bật/tắt tự động biên dịch khi gõ" : "Toggle live auto-reload while typing"}">
+          ${MATERIAL_UI_ICONS.sync(12)}
+          <span>${isVi ? "Live: Bật" : "Live: On"}</span>
+        </button>
+        <span id="pg-bc-badge" class="pg-sb-item pg-sb-muted">LIVE APP</span>
+      </div>
+
+      <div class="pg-sb-right">
+        <span id="pg-cursor-pos" class="pg-sb-item">Ln 1, Col 1</span>
+        <span class="pg-sb-item pg-sb-hide-sm">Spaces: 2</span>
+        <span class="pg-sb-item pg-sb-hide-sm">UTF-8</span>
+        <span id="pg-lang-mode" class="pg-sb-item">TypeScript</span>
+      </div>
+    </footer>
 
     <!-- Unified Tools, Extensions & Settings Slide-Over Drawer -->
     <div id="pg-drawer-backdrop" class="pg-drawer-backdrop" hidden></div>
@@ -255,7 +332,9 @@ export function renderPlaygroundHtml(
           <strong>${isVi ? "Cài đặt & Tiện ích" : "Settings & Extensions"}</strong>
           <span>Bunest v${escapeHtml(BUNEST_VERSION)} · TS 5.9 + TSX</span>
         </div>
-        <button type="button" id="pg-ext-close" class="pg-icon-action" aria-label="${isVi ? "Đóng" : "Close"}">&times;</button>
+        <button type="button" id="pg-ext-close" class="pg-icon-action" aria-label="${isVi ? "Đóng" : "Close"}">
+          ${MATERIAL_UI_ICONS.close(16)}
+        </button>
       </div>
 
       <div class="pg-drawer-actions">
@@ -269,15 +348,15 @@ export function renderPlaygroundHtml(
 
         <div class="pg-drawer-action-row">
           <button type="button" id="pg-format-btn" class="pg-drawer-action" title="${escapeHtml(formatLabel)} (Alt+Shift+F)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+            ${MATERIAL_UI_ICONS.format(14)}
             <span>${escapeHtml(formatLabel)}</span>
           </button>
           <button type="button" id="pg-reset-btn" class="pg-drawer-action" title="${isVi ? "Khôi phục mã nguồn mẫu" : "Reset preset to default"}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            ${MATERIAL_UI_ICONS.reset(14)}
             <span>${escapeHtml(resetLabel)}</span>
           </button>
           <a class="pg-drawer-action" href="${escapeHtml(DOCS_REPO_URL)}" target="_blank" rel="noopener noreferrer" title="GitHub">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+            ${MATERIAL_UI_ICONS.github(14)}
             <span>GitHub</span>
           </a>
         </div>
@@ -287,7 +366,7 @@ export function renderPlaygroundHtml(
 
       <div class="pg-drawer-foot">
         <span id="pg-compile-meta" class="pg-drawer-meta">TS 5.9 + TSX</span>
-        <span id="pg-cursor-pos" class="pg-drawer-meta">Ln 1, Col 1</span>
+        <span class="pg-drawer-meta">One Dark Pro · Material Icons</span>
       </div>
     </aside>
 

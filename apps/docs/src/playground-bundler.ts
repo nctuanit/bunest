@@ -226,3 +226,47 @@ export async function copyMonacoAssets(
   for (const s of sizes) totalBytes += s;
   return { fileCount: sizes.length, totalBytes };
 }
+
+const INTER_FONT_FILES = [
+  "inter-latin-wght-normal.woff2",
+  "inter-vietnamese-wght-normal.woff2",
+] as const;
+
+/**
+ * Resolves the self-hosted `@fontsource-variable/inter/files` directory so
+ * Playground renders crisp Latin + Vietnamese Inter with zero external CDNs.
+ */
+export function resolveInterFontsDir(): string {
+  const candidates = [
+    join(DOCS_ROOT, "node_modules/@fontsource-variable/inter/files"),
+    join(REPO_ROOT, "node_modules/@fontsource-variable/inter/files"),
+  ];
+  for (const dir of candidates) {
+    if (existsSyncPath(join(dir, INTER_FONT_FILES[0]))) {
+      return dir;
+    }
+  }
+  const pkgJsonPath = Bun.resolveSync(
+    "@fontsource-variable/inter/package.json",
+    DOCS_ROOT,
+  );
+  return join(dirname(pkgJsonPath), "files");
+}
+
+/**
+ * Copies Latin & Vietnamese Variable Inter WOFF2 files into `assets/fonts/`.
+ */
+export async function copyInterFontAssets(
+  targetFontsDir: string,
+): Promise<{ fileCount: number; totalBytes: number }> {
+  const srcDir = resolveInterFontsDir();
+  await ensureDir(targetFontsDir, { recursive: true });
+  const sizes = await Promise.all(
+    INTER_FONT_FILES.map((file) =>
+      Bun.write(join(targetFontsDir, file), Bun.file(join(srcDir, file))),
+    ),
+  );
+  let totalBytes = 0;
+  for (const s of sizes) totalBytes += s;
+  return { fileCount: sizes.length, totalBytes };
+}

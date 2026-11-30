@@ -1,7 +1,25 @@
 /* ==========================================================================
-   Bunest Playground v4 — Zero-Clutter Atom One Dark Pro & One Light
-   100% self-contained stylesheet (no global docs styles.css cascade)
+   Bunest Playground v5 — Authentic VS Code One Dark Pro & One Light
+   Self-hosted Variable Inter + VS Code Material Icon Theme (0 external CDNs)
    ========================================================================== */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-vietnamese-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 *,
 *::before,
@@ -11,27 +29,33 @@
 
 :root {
   color-scheme: light;
-  /* Authentic Atom One Light */
-  --pg-font-ui: "Inter", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Authentic VS Code Atom One Light */
+  --pg-font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --pg-font-code: "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", Menlo, Consolas, monospace;
 
+  --pg-titlebar: #eaecf0;
+  --pg-activity-bg: #e4e7ec;
   --pg-chrome: #f3f4f6;
+  --pg-tab-inactive: #eaecf0;
   --pg-editor-bg: #ffffff;
-  --pg-recessed: #e9ecf0;
-  --pg-surface-hover: #e6e9ef;
+  --pg-recessed: #eceff4;
+  --pg-cmd-bg: #ffffff;
+  --pg-surface-hover: #e2e6ee;
+  --pg-statusbar-bg: #eaecf0;
 
-  --pg-border: rgba(56, 58, 66, 0.1);
-  --pg-border-strong: rgba(56, 58, 66, 0.2);
+  --pg-border: #d8dce3;
+  --pg-border-strong: #c5cbd6;
+  --pg-tab-border: #dcdfe6;
 
   --pg-text: #2b2d36;
   --pg-text-2: #50535f;
-  --pg-text-muted: #7a7d87;
+  --pg-text-muted: #6e7280;
 
   --pg-accent: #4078f2;
   --pg-accent-2: #4078f2;
   --pg-accent-solid: #4078f2;
   --pg-accent-hover: #3166db;
-  --pg-accent-soft: rgba(64, 120, 242, 0.1);
+  --pg-accent-soft: rgba(64, 120, 242, 0.11);
   --pg-accent-border: rgba(64, 120, 242, 0.28);
 
   --pg-green: #50a14f;
@@ -41,23 +65,30 @@
   --pg-purple: #a626a4;
   --pg-cyan: #0184bc;
 
-  --pg-hover: rgba(56, 58, 66, 0.055);
+  --pg-hover: rgba(56, 58, 66, 0.065);
+  --pg-tree-active: #dce2ee;
   --pg-backdrop: rgba(15, 18, 25, 0.28);
   --pg-drawer-shadow: -8px 0 32px rgba(20, 24, 34, 0.12);
-  --pg-scroll-thumb: rgba(56, 58, 66, 0.15);
-  --pg-scroll-thumb-hover: rgba(56, 58, 66, 0.28);
+  --pg-scroll-thumb: rgba(56, 58, 66, 0.16);
+  --pg-scroll-thumb-hover: rgba(56, 58, 66, 0.3);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  /* Authentic Calm Atom One Dark Pro */
+  /* Authentic VS Code Atom One Dark Pro */
+  --pg-titlebar: #21252b;
+  --pg-activity-bg: #21252b;
   --pg-chrome: #21252b;
+  --pg-tab-inactive: #21252b;
   --pg-editor-bg: #282c34;
   --pg-recessed: #1b1e25;
+  --pg-cmd-bg: #282c34;
   --pg-surface-hover: #2c313c;
+  --pg-statusbar-bg: #21252b;
 
-  --pg-border: rgba(255, 255, 255, 0.07);
-  --pg-border-strong: rgba(255, 255, 255, 0.15);
+  --pg-border: #181a1f;
+  --pg-border-strong: #323844;
+  --pg-tab-border: #181a1f;
 
   --pg-text: #d7dae0;
   --pg-text-2: #abb2bf;
@@ -67,8 +98,8 @@
   --pg-accent-2: #528bff;
   --pg-accent-solid: #528bff;
   --pg-accent-hover: #6499ff;
-  --pg-accent-soft: rgba(97, 175, 239, 0.12);
-  --pg-accent-border: rgba(97, 175, 239, 0.3);
+  --pg-accent-soft: rgba(82, 139, 255, 0.14);
+  --pg-accent-border: rgba(82, 139, 255, 0.34);
 
   --pg-green: #98c379;
   --pg-yellow: #e5c07b;
@@ -77,11 +108,12 @@
   --pg-purple: #c678dd;
   --pg-cyan: #56b6c2;
 
-  --pg-hover: rgba(255, 255, 255, 0.05);
-  --pg-backdrop: rgba(0, 0, 0, 0.42);
-  --pg-drawer-shadow: -12px 0 40px rgba(0, 0, 0, 0.44);
+  --pg-hover: rgba(255, 255, 255, 0.055);
+  --pg-tree-active: #2c313c;
+  --pg-backdrop: rgba(0, 0, 0, 0.44);
+  --pg-drawer-shadow: -12px 0 40px rgba(0, 0, 0, 0.48);
   --pg-scroll-thumb: rgba(171, 178, 191, 0.16);
-  --pg-scroll-thumb-hover: rgba(171, 178, 191, 0.28);
+  --pg-scroll-thumb-hover: rgba(171, 178, 191, 0.3);
 }
 
 html,
@@ -96,10 +128,18 @@ body.pg-body {
   background: var(--pg-editor-bg);
   color: var(--pg-text);
   font-family: var(--pg-font-ui);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-size: 13px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.pg-mat-ui-icon,
+.pg-mat-file-icon,
+.pg-mat-folder-icon {
+  display: block;
+  flex-shrink: 0;
 }
 
 body.pg-body a {
@@ -117,13 +157,13 @@ body.pg-body :where(a, button, input, select, textarea, [tabindex]):focus-visibl
 }
 
 /* Self-contained theme toggle icon visibility */
-.bn-icon-sun {
+.bn-theme-toggle .bn-icon-sun {
   display: none;
 }
-[data-theme="dark"] .bn-icon-sun {
+[data-theme="dark"] .bn-theme-toggle .bn-icon-sun {
   display: block;
 }
-[data-theme="dark"] .bn-icon-moon {
+[data-theme="dark"] .bn-theme-toggle .bn-icon-moon {
   display: none;
 }
 
@@ -176,22 +216,23 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
 }
 
 /* ==========================================================================
-   Flat 44px Minimalist Topbar
+   38px VS Code Title Bar + Centered Command-Center Preset Picker
    ========================================================================== */
 .pg-topbar {
-  height: 44px;
-  flex: 0 0 44px;
-  display: flex;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 0 12px;
-  background: var(--pg-chrome);
+  padding: 0 10px;
+  background: var(--pg-titlebar);
   border-bottom: 1px solid var(--pg-border);
   z-index: 30;
 }
 
 .pg-topbar-left,
+.pg-topbar-center,
 .pg-topbar-right {
   display: flex;
   align-items: center;
@@ -199,16 +240,24 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   min-width: 0;
 }
 
+.pg-topbar-center {
+  justify-content: center;
+}
+
+.pg-topbar-right {
+  justify-content: flex-end;
+}
+
 .pg-brand {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   color: var(--pg-text);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   flex-shrink: 0;
-  padding: 4px 6px 4px 2px;
-  border-radius: 6px;
+  padding: 3px 6px 3px 2px;
+  border-radius: 5px;
   transition: background 0.14s;
 }
 
@@ -217,50 +266,67 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
 }
 
 .pg-brand .bn-logo-svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 
 .pg-brand-name {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.pg-brand-slash {
-  color: var(--pg-text-muted);
-  opacity: 0.35;
-  font-size: 14px;
-  user-select: none;
+.pg-topbar-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--pg-border-strong);
+  opacity: 0.6;
   flex-shrink: 0;
 }
 
-/* Borderless Ghost Preset Picker (wide enough that titles never truncate awkwardly) */
+.pg-workspace-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pg-text-muted);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Authentic VS Code Command Center Centered Preset Box */
 .pg-preset-picker {
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-width: 220px;
-  max-width: 340px;
-  height: 28px;
+  width: 320px;
+  max-width: 42vw;
+  height: 24px;
   border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid var(--pg-border-strong);
+  background: var(--pg-cmd-bg);
   transition: background 0.14s, border-color 0.14s;
 }
 
 .pg-preset-picker:hover {
-  background: var(--pg-hover);
-  border-color: var(--pg-border);
+  border-color: var(--pg-accent-border);
 }
 
 .pg-preset-picker:focus-within {
-  background: var(--pg-editor-bg);
-  border-color: var(--pg-accent);
+  border-color: var(--pg-accent-2);
+}
+
+.pg-preset-search-icon {
+  position: absolute;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--pg-text-muted);
+  pointer-events: none;
 }
 
 .pg-preset-caret {
   position: absolute;
-  right: 8px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
   color: var(--pg-text-muted);
   pointer-events: none;
 }
@@ -270,11 +336,11 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   -webkit-appearance: none;
   width: 100%;
   height: 100%;
-  padding: 0 26px 0 8px;
+  padding: 0 24px 0 26px;
   border: 0;
   background: transparent;
   color: var(--pg-text);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   font-family: var(--pg-font-ui);
   cursor: pointer;
@@ -292,8 +358,8 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 5px;
   border: 0;
   background: transparent;
   color: var(--pg-text-muted);
@@ -319,15 +385,15 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   background: var(--pg-red);
 }
 
-/* Minimalist Buttons */
+/* Crisp VS Code Toolbar Buttons */
 .pg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 27px;
-  padding: 0 11px;
-  border-radius: 6px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
   border: 1px solid var(--pg-border-strong);
   background: transparent;
   color: var(--pg-text);
@@ -367,6 +433,7 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   border-color: transparent;
   color: #ffffff;
   font-weight: 600;
+  padding: 0 10px 0 8px;
 }
 
 .pg-btn-primary:hover:not(:disabled) {
@@ -376,7 +443,7 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
 }
 
 .pg-btn-sm {
-  height: 26px;
+  height: 25px;
   padding: 0 9px;
   font-size: 11.5px;
 }
@@ -397,15 +464,15 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
 }
 
 .pg-icon-action {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 5px;
   border: 0;
   background: transparent;
-  color: var(--pg-text-muted);
+  color: var(--pg-text-2);
   cursor: pointer;
   font-size: 16px;
   line-height: 1;
@@ -427,9 +494,9 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -473,13 +540,260 @@ body.pg-body .tok-punct { color: var(--pg-text-2); }
 }
 
 /* ==========================================================================
-   Edge-to-Edge Hairline Split Workspace
+   Authentic VS Code Workbench (Activity Bar + Explorer Sidebar + Workspace)
+   ========================================================================== */
+.pg-workbench {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--pg-editor-bg);
+}
+
+/* 46px VS Code Activity Bar */
+.pg-activity-bar {
+  width: 46px;
+  flex: 0 0 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 0 4px;
+  background: var(--pg-activity-bg);
+  border-right: 1px solid var(--pg-border);
+  user-select: none;
+  z-index: 20;
+}
+
+.pg-act-group {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pg-act-btn {
+  position: relative;
+  width: 46px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--pg-text-muted);
+  cursor: pointer;
+  transition: color 0.14s, background 0.14s;
+}
+
+.pg-act-btn:hover {
+  color: var(--pg-text);
+}
+
+.pg-act-btn.is-active {
+  color: var(--pg-text);
+}
+
+.pg-act-btn.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--pg-accent-2);
+}
+
+/* Collapsible 182px VS Code Explorer Sidebar */
+.pg-explorer {
+  flex: 0 0 182px;
+  width: 182px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pg-chrome);
+  border-right: 1px solid var(--pg-border);
+  user-select: none;
+}
+
+.pg-explorer.is-collapsed {
+  display: none;
+}
+
+.pg-explorer-head {
+  height: 35px;
+  flex: 0 0 35px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--pg-text-2);
+}
+
+.pg-explorer-add {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--pg-text-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.pg-explorer-add:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
+.pg-explorer-folder {
+  width: 100%;
+  height: 24px;
+  flex: 0 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  background: transparent;
+  font-family: var(--pg-font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--pg-text-2);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.pg-explorer-folder:hover {
+  background: var(--pg-hover);
+}
+
+.pg-folder-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--pg-text-muted);
+  transition: transform 0.14s ease;
+}
+
+.pg-explorer-folder.is-closed .pg-folder-chevron {
+  transform: rotate(-90deg);
+}
+
+.pg-folder-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pg-folder-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-file-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 0 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-file-tree.is-hidden {
+  display: none;
+}
+
+.pg-tree-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 10px 0 18px;
+  border: 0;
+  background: transparent;
+  color: var(--pg-text-2);
+  font-family: var(--pg-font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+
+.pg-tree-item:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
+.pg-tree-item.is-active {
+  background: var(--pg-tree-active);
+  color: var(--pg-text);
+  font-weight: 500;
+}
+
+.pg-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-tree-del {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--pg-chrome);
+  color: var(--pg-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.pg-tree-item.is-active .pg-tree-del {
+  background: var(--pg-tree-active);
+}
+
+.pg-tree-item:hover .pg-tree-del {
+  opacity: 0.85;
+  pointer-events: auto;
+}
+
+.pg-tree-del:hover {
+  opacity: 1 !important;
+  background: rgba(224, 108, 117, 0.18);
+  color: var(--pg-red);
+}
+
+/* ==========================================================================
+   Edge-to-Edge Split Editor & Live Preview Workspace
    ========================================================================== */
 .pg-workspace {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--pg-left-col, 50%) 1px 1fr;
+  grid-template-columns: var(--pg-left-col, 56%) 1px 1fr;
   padding: 0;
   overflow: hidden;
   background: var(--pg-editor-bg);
@@ -513,7 +827,7 @@ body.pg-resizing iframe {
   background: var(--pg-editor-bg);
 }
 
-/* 1px Hairline Divider with Invisible 9px Drag Zone */
+/* 1px Hairline VS Code Split Sash with 9px Drag Zone */
 .pg-divider {
   position: relative;
   width: 1px;
@@ -541,55 +855,32 @@ body.pg-resizing iframe {
 
 .pg-divider:hover,
 body.pg-resizing .pg-divider {
-  background: var(--pg-accent);
+  background: var(--pg-accent-2);
 }
 
 .pg-divider:hover::after,
 body.pg-resizing .pg-divider::after {
-  background: var(--pg-accent);
+  background: var(--pg-accent-2);
 }
 
 /* ==========================================================================
-   Laser-Aligned 36px Pane Headers (Left File Strip <-> Right Tabs)
+   Laser-Aligned 35px VS Code Tab Headers (Editor Tabs <-> Panel Tabs)
    ========================================================================== */
 .pg-pane-header {
-  height: 36px;
-  flex: 0 0 36px;
+  height: 35px;
+  flex: 0 0 35px;
   display: flex;
   align-items: stretch;
-  background: var(--pg-chrome);
+  background: var(--pg-tab-inactive);
   border-bottom: 1px solid var(--pg-border);
 }
 
 /* ==========================================================================
-   Left Pane — Compact File Tabs, Optional Explorer & Monaco Host
+   Left Pane — Authentic VS Code Editor Tabs, Breadcrumbs & Monaco Host
    ========================================================================== */
 .pg-editor-header {
   min-width: 0;
-  padding-right: 4px;
-}
-
-.pg-tab-icon-btn {
-  width: 34px;
-  height: 35px;
-  flex: 0 0 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--pg-text-muted);
-  cursor: pointer;
-  transition: color 0.14s, background 0.14s;
-}
-
-.pg-tab-icon-btn:hover {
-  color: var(--pg-text);
-  background: var(--pg-hover);
-}
-
-.pg-tab-icon-btn.is-active {
-  color: var(--pg-accent);
+  padding-right: 0;
 }
 
 .pg-file-tabs {
@@ -609,8 +900,9 @@ body.pg-resizing .pg-divider::after {
   position: relative;
   display: inline-flex;
   align-items: center;
-  background: transparent;
+  background: var(--pg-tab-inactive);
   color: var(--pg-text-muted);
+  border-right: 1px solid var(--pg-tab-border);
   transition: background 0.12s, color 0.12s;
   flex-shrink: 0;
 }
@@ -634,81 +926,37 @@ body.pg-resizing .pg-divider::after {
   left: 0;
   right: 0;
   height: 1.5px;
-  background: var(--pg-accent);
+  background: var(--pg-accent-2);
 }
 
 .pg-file-tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   border: 0;
   background: transparent;
   color: inherit;
-  padding: 0 10px;
-  height: 35px;
+  padding: 0 9px 0 8px;
+  height: 34px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   font-family: var(--pg-font-ui);
   cursor: pointer;
   white-space: nowrap;
 }
 
-/* Subtle 6px Colored Dot for Non-TS File Assets */
-.pg-file-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pg-accent);
-  flex-shrink: 0;
+.pg-file-tab.is-active .pg-file-tab-btn {
+  font-weight: 500;
 }
-
-.pg-file-dot.ext-ts { background: var(--pg-accent); }
-.pg-file-dot.ext-tsx { background: var(--pg-cyan); }
-.pg-file-dot.ext-js { background: var(--pg-yellow); }
-.pg-file-dot.ext-html { background: var(--pg-orange); }
-.pg-file-dot.ext-css { background: var(--pg-purple); }
-.pg-file-dot.ext-json { background: var(--pg-green); }
-.pg-file-dot.ext-env { background: var(--pg-cyan); }
-.pg-file-dot.ext-sql { background: var(--pg-red); }
-.pg-file-dot.ext-md { background: var(--pg-text-muted); }
-.pg-file-dot.ext-gql { background: var(--pg-purple); }
-
-/* Compact badge used inside Explorer / Extensions Quick-Add */
-.pg-file-ts-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-  background: rgba(97, 175, 239, 0.14);
-  color: var(--pg-accent);
-  font-size: 8px;
-  font-weight: 700;
-  font-family: var(--pg-font-ui);
-  letter-spacing: -0.03em;
-  flex-shrink: 0;
-}
-
-.pg-file-ts-dot.ext-tsx { background: rgba(86, 182, 194, 0.15); color: var(--pg-cyan); }
-.pg-file-ts-dot.ext-js { background: rgba(229, 192, 123, 0.16); color: var(--pg-yellow); }
-.pg-file-ts-dot.ext-html { background: rgba(209, 154, 102, 0.16); color: var(--pg-orange); }
-.pg-file-ts-dot.ext-css { background: rgba(198, 120, 221, 0.16); color: var(--pg-purple); }
-.pg-file-ts-dot.ext-json { background: rgba(152, 195, 121, 0.15); color: var(--pg-green); }
-.pg-file-ts-dot.ext-env { background: rgba(86, 182, 194, 0.15); color: var(--pg-cyan); }
-.pg-file-ts-dot.ext-sql { background: rgba(224, 108, 117, 0.16); color: var(--pg-red); }
-.pg-file-ts-dot.ext-md { background: rgba(171, 178, 191, 0.15); color: var(--pg-text-2); }
-.pg-file-ts-dot.ext-gql { background: rgba(198, 120, 221, 0.18); color: var(--pg-purple); }
 
 /* Hover-only Close Button (zero wasted horizontal space at rest) */
 .pg-file-close {
   position: absolute;
-  right: 2px;
+  right: 3px;
   top: 50%;
   transform: translateY(-50%);
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border: 0;
   border-radius: 4px;
   background: var(--pg-surface-hover);
@@ -717,8 +965,6 @@ body.pg-resizing .pg-divider::after {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 13px;
-  line-height: 1;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s, background 0.12s, color 0.12s;
@@ -736,20 +982,20 @@ body.pg-resizing .pg-divider::after {
 
 .pg-file-close:hover {
   opacity: 1 !important;
-  background: rgba(224, 108, 117, 0.18);
+  background: rgba(224, 108, 117, 0.2);
   color: var(--pg-red);
 }
 
 .pg-file-add {
   border: 0;
+  border-left: 1px solid var(--pg-border);
   background: transparent;
   color: var(--pg-text-muted);
-  width: 28px;
-  height: 35px;
+  width: 32px;
+  height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
   cursor: pointer;
   flex-shrink: 0;
   transition: color 0.12s, background 0.12s;
@@ -760,146 +1006,45 @@ body.pg-resizing .pg-divider::after {
   background: var(--pg-hover);
 }
 
-/* IDE Body (Explorer + Editor Column) */
-.pg-ide-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-
-.pg-explorer {
-  flex: 0 0 176px;
-  width: 176px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--pg-chrome);
-  border-right: 1px solid var(--pg-border);
-  user-select: none;
-}
-
-.pg-explorer.is-collapsed {
-  display: none;
-}
-
-.pg-explorer-head {
-  height: 32px;
-  flex: 0 0 32px;
+/* Authentic Subtle 22px VS Code Breadcrumb Strip */
+.pg-breadcrumb {
+  height: 22px;
+  flex: 0 0 22px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 0 12px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  gap: 3px;
+  padding: 0 14px;
+  background: var(--pg-editor-bg);
   color: var(--pg-text-muted);
-  border-bottom: 1px solid var(--pg-border);
-}
-
-.pg-explorer-add {
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  border: 0;
-  background: transparent;
-  color: var(--pg-text-muted);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-
-.pg-explorer-add:hover {
-  background: var(--pg-hover);
-  color: var(--pg-text);
-}
-
-.pg-explorer-folder {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 8px 10px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--pg-text-2);
-}
-
-.pg-file-tree {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 2px 6px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.pg-tree-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 5px 0 10px;
-  border-radius: 5px;
-  border: 0;
-  background: transparent;
-  color: var(--pg-text-2);
   font-family: var(--pg-font-ui);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-
-.pg-tree-item:hover {
-  background: var(--pg-hover);
-  color: var(--pg-text);
-}
-
-.pg-tree-item.is-active {
-  background: var(--pg-surface-hover);
-  color: var(--pg-text);
-  font-weight: 500;
-}
-
-.pg-tree-name {
-  flex: 1 1 auto;
-  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 400;
+  user-select: none;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pg-tree-del {
-  width: 17px;
-  height: 17px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
+.pg-bc-seg {
   color: var(--pg-text-muted);
+}
+
+.pg-bc-sep {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  opacity: 0;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: opacity 0.12s, background 0.12s, color 0.12s;
+  opacity: 0.55;
 }
 
-.pg-tree-item:hover .pg-tree-del {
-  opacity: 0.7;
+.pg-bc-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
 }
 
-.pg-tree-del:hover {
-  opacity: 1 !important;
-  background: rgba(224, 108, 117, 0.18);
-  color: var(--pg-red);
+.pg-bc-file {
+  color: var(--pg-text-2);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Editor Main Column */
@@ -1118,7 +1263,7 @@ body.pg-resizing .pg-divider::after {
 }
 
 /* ==========================================================================
-   Right Pane — Text-Only 36px Tabs, 34px Browser Bar & Inspector Views
+   Right Pane — Aligned 35px VS Code Panel Tabs, 34px Browser Bar & Inspector
    ========================================================================== */
 .pg-tabs-header {
   justify-content: space-between;
@@ -1146,8 +1291,8 @@ body.pg-resizing .pg-divider::after {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 35px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 9px;
   border: 0;
   background: transparent;
   color: var(--pg-text-muted);
@@ -1160,6 +1305,10 @@ body.pg-resizing .pg-divider::after {
   transition: color 0.14s;
 }
 
+.pg-tab-btn .pg-mat-ui-icon {
+  opacity: 0.72;
+}
+
 .pg-tab-btn:hover {
   color: var(--pg-text);
 }
@@ -1169,14 +1318,19 @@ body.pg-resizing .pg-divider::after {
   font-weight: 600;
 }
 
+.pg-tab-btn.is-active .pg-mat-ui-icon {
+  opacity: 1;
+  color: var(--pg-accent);
+}
+
 .pg-tab-btn.is-active::after {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 6px;
+  right: 6px;
   bottom: -1px;
   height: 1.5px;
-  background: var(--pg-accent);
+  background: var(--pg-accent-2);
 }
 
 .pg-tab-count {
@@ -1988,6 +2142,86 @@ body.pg-resizing .pg-divider::after {
 .pg-log-msg { white-space: pre-wrap; word-break: break-word; }
 
 /* ==========================================================================
+   Authentic Quiet 22px VS Code Status Bar
+   ========================================================================== */
+.pg-statusbar {
+  height: 22px;
+  flex: 0 0 22px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 10px 0 0;
+  background: var(--pg-statusbar-bg);
+  border-top: 1px solid var(--pg-border);
+  color: var(--pg-text-muted);
+  font-family: var(--pg-font-ui);
+  font-size: 11px;
+  font-weight: 400;
+  user-select: none;
+  z-index: 25;
+}
+
+.pg-sb-left,
+.pg-sb-right {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pg-sb-remote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  background: var(--pg-accent-solid);
+  color: #ffffff !important;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  transition: background 0.14s;
+}
+
+.pg-sb-remote:hover {
+  background: var(--pg-accent-hover);
+}
+
+.pg-sb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  color: var(--pg-text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pg-sb-muted {
+  color: var(--pg-text-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+
+.pg-sb-btn {
+  border: 0;
+  background: transparent;
+  font-family: var(--pg-font-ui);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.pg-sb-btn:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
+.pg-sb-btn.is-on {
+  color: var(--pg-green);
+}
+
+/* ==========================================================================
    Unified Settings, Extensions & Tools Slide-Over Drawer
    ========================================================================== */
 .pg-drawer-backdrop {
@@ -2003,9 +2237,9 @@ body.pg-resizing .pg-divider::after {
 
 .pg-ext-drawer {
   position: fixed;
-  top: 44px;
+  top: 38px;
   right: 0;
-  bottom: 0;
+  bottom: 22px;
   width: min(360px, 100vw);
   display: flex;
   flex-direction: column;
@@ -2335,9 +2569,9 @@ body.pg-resizing .pg-divider::after {
 .pg-toast {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: 34px;
   padding: 7px 12px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--pg-border-strong);
   background: var(--pg-chrome);
   color: var(--pg-text);
@@ -2367,14 +2601,29 @@ body.pg-resizing .pg-divider::after {
 /* ==========================================================================
    Responsive Layout (Tablet & Mobile)
    ========================================================================== */
+@media (max-width: 1120px) {
+  .pg-topbar {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .pg-topbar-sep,
+  .pg-workspace-label {
+    display: none;
+  }
+
+  .pg-preset-picker {
+    width: 240px;
+  }
+}
+
 @media (max-width: 1040px) {
   .pg-status-pill {
     display: none;
   }
 
   .pg-preset-picker {
-    min-width: 170px;
-    max-width: 240px;
+    width: 210px;
   }
 }
 
@@ -2386,14 +2635,22 @@ body.pg-resizing .pg-divider::after {
   .pg-topbar {
     height: auto;
     flex: 0 0 auto;
-    padding: 7px 10px;
+    padding: 6px 10px;
     flex-wrap: wrap;
     gap: 6px;
   }
 
   .pg-preset-picker {
-    min-width: 150px;
-    max-width: 210px;
+    width: 190px;
+  }
+
+  .pg-activity-bar,
+  .pg-divider,
+  .pg-explorer,
+  #pg-vp-toggle,
+  .pg-pane-expand,
+  .pg-sb-hide-sm {
+    display: none !important;
   }
 
   .pg-workspace {
@@ -2412,19 +2669,13 @@ body.pg-resizing .pg-divider::after {
     display: flex;
   }
 
-  .pg-divider,
-  .pg-explorer,
-  #pg-vp-toggle,
-  .pg-pane-expand {
-    display: none !important;
-  }
-
   .pg-http-extras {
     grid-template-columns: 1fr;
   }
 
   .pg-ext-drawer {
     top: 0;
+    bottom: 0;
     width: min(360px, 100vw);
   }
 }

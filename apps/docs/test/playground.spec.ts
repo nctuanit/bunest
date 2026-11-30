@@ -712,7 +712,7 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
     const server = createDocsServer({ port: 0, staticMode: false });
     try {
       const base = server.url.toString().replace(/\/$/, "");
-      const [enPg, viPg, uiJs, workerJs, css, monacoLoader, monacoMain] = await Promise.all([
+      const [enPg, viPg, uiJs, workerJs, css, monacoLoader, monacoMain, interLatin, interVi] = await Promise.all([
         fetch(`${base}/playground`),
         fetch(`${base}/vi/playground`),
         fetch(`${base}/assets/playground.js`),
@@ -720,19 +720,28 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
         fetch(`${base}/assets/playground.css`),
         fetch(`${base}/assets/monaco/vs/loader.js`),
         fetch(`${base}/assets/monaco/vs/editor/editor.main.js`),
+        fetch(`${base}/assets/fonts/inter-latin-wght-normal.woff2`),
+        fetch(`${base}/assets/fonts/inter-vietnamese-wght-normal.woff2`),
       ]);
       expect(enPg.status).toBe(200);
       const enHtml = await enPg.text();
       expect(enHtml).toContain("bn-playground-root");
       expect(enHtml).toContain("pg-preview-iframe");
       expect(enHtml).toContain("pg-live-toggle");
+      expect(enHtml).toContain("pg-activity-bar");
+      expect(enHtml).toContain("pg-statusbar");
       expect(viPg.status).toBe(200);
       expect(await viPg.text()).toContain('lang="vi"');
       expect(uiJs.status).toBe(200);
       expect(workerJs.status).toBe(200);
       expect(css.status).toBe(200);
+      expect(await css.text()).toContain("inter-vietnamese-wght-normal.woff2");
       expect(monacoLoader.status).toBe(200);
       expect(monacoMain.status).toBe(200);
+      expect(interLatin.status).toBe(200);
+      expect(interLatin.headers.get("content-type")).toBe("font/woff2");
+      expect(interVi.status).toBe(200);
+      expect(interVi.headers.get("content-type")).toBe("font/woff2");
     } finally {
       server.stop(true);
     }
@@ -746,6 +755,8 @@ describe("Bunest Playground — Share URL Codec & Self-Hosted Zero-CDN Bundle", 
       expect(await Bun.file(join(outDir, "assets", "playground.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground-worker.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "playground.css")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "fonts", "inter-latin-wght-normal.woff2")).exists()).toBe(true);
+      expect(await Bun.file(join(outDir, "assets", "fonts", "inter-vietnamese-wght-normal.woff2")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "loader.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "editor", "editor.main.js")).exists()).toBe(true);
       expect(await Bun.file(join(outDir, "assets", "monaco", "vs", "editor", "editor.main.css")).exists()).toBe(true);

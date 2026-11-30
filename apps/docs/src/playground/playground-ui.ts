@@ -16,6 +16,12 @@ import {
   type GraphLayout,
 } from "./di-graph-renderer";
 import {
+  MATERIAL_UI_ICONS,
+  languageModeLabel,
+  materialFileIconSvg,
+  materialFolderIconSvg,
+} from "./material-icons";
+import {
   BunestMonacoEditor,
   type MonacoDiagnosticInput,
   type MonacoExtensionSettings,
@@ -436,6 +442,7 @@ function sampleBodyFromSchema(
   const resetBtn = document.getElementById("pg-reset-btn") as HTMLButtonElement | null;
   const shareBtn = document.getElementById("pg-share-btn") as HTMLButtonElement | null;
   const extToggleBtn = document.getElementById("pg-ext-toggle") as HTMLButtonElement | null;
+  const settingsBtn = document.getElementById("pg-settings-btn") as HTMLButtonElement | null;
   const extDrawerEl = document.getElementById("pg-ext-drawer") as HTMLElement | null;
   const drawerBackdropEl = document.getElementById("pg-drawer-backdrop") as HTMLElement | null;
   const extCloseBtn = document.getElementById("pg-ext-close") as HTMLButtonElement | null;
@@ -471,9 +478,16 @@ function sampleBodyFromSchema(
   const explorerToggleBtn = document.getElementById("pg-explorer-toggle") as HTMLButtonElement | null;
   const explorerEl = document.getElementById("pg-explorer") as HTMLElement | null;
   const explorerAddBtn = document.getElementById("pg-explorer-add") as HTMLButtonElement | null;
+  const explorerFolderBtn = document.getElementById("pg-explorer-folder") as HTMLButtonElement | null;
+  const folderIconEl = document.getElementById("pg-folder-icon") as HTMLElement | null;
   const fileTreeEl = document.getElementById("pg-file-tree") as HTMLElement | null;
   const presetBadgeEl = document.getElementById("pg-bc-badge") as HTMLElement | null;
+  const bcIconEl = document.getElementById("pg-bc-icon") as HTMLElement | null;
+  const bcFileEl = document.getElementById("pg-bc-file") as HTMLElement | null;
+  const langModeEl = document.getElementById("pg-lang-mode") as HTMLElement | null;
+  const statusLiveBtn = document.getElementById("pg-status-live") as HTMLButtonElement | null;
   const fileTabsEl = document.getElementById("pg-file-tabs");
+  const addFileBtn = document.getElementById("pg-add-file-btn") as HTMLButtonElement | null;
   const editorHost = document.getElementById("pg-editor-host")!;
   const cursorPosEl = document.getElementById("pg-cursor-pos");
   const compileMetaEl = document.getElementById("pg-compile-meta");
@@ -682,8 +696,8 @@ function sampleBodyFromSchema(
     dividerEl.addEventListener("pointerup", endDrag);
     dividerEl.addEventListener("pointercancel", endDrag);
     dividerEl.addEventListener("dblclick", () => {
-      lastPct = 50;
-      splitEl.style.setProperty("--pg-left-col", "50%");
+      lastPct = 56;
+      splitEl.style.setProperty("--pg-left-col", "56%");
       try {
         localStorage.removeItem("bunest-pg-split");
       } catch {}
@@ -1100,32 +1114,6 @@ function sampleBodyFromSchema(
     ).join("");
   }
 
-  function fileBadgeInfo(path: string): {
-    label: string;
-    cls: string;
-    isPlainTs: boolean;
-  } {
-    const lower = path.toLowerCase();
-    const base = lower.split("/").pop() ?? lower;
-    if (base === ".env" || base.startsWith(".env.") || lower.endsWith(".env")) {
-      return { label: "EV", cls: "ext-env", isPlainTs: false };
-    }
-    if (lower.endsWith(".tsx")) return { label: "TX", cls: "ext-tsx", isPlainTs: false };
-    if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) {
-      return { label: "TS", cls: "ext-ts", isPlainTs: true };
-    }
-    if (lower.endsWith(".jsx") || lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-      return { label: "JS", cls: "ext-js", isPlainTs: false };
-    }
-    if (lower.endsWith(".html") || lower.endsWith(".htm")) return { label: "HT", cls: "ext-html", isPlainTs: false };
-    if (lower.endsWith(".css") || lower.endsWith(".scss")) return { label: "CS", cls: "ext-css", isPlainTs: false };
-    if (lower.endsWith(".json")) return { label: "{}", cls: "ext-json", isPlainTs: false };
-    if (lower.endsWith(".sql")) return { label: "SQ", cls: "ext-sql", isPlainTs: false };
-    if (lower.endsWith(".md") || lower.endsWith(".mdx")) return { label: "MD", cls: "ext-md", isPlainTs: false };
-    if (lower.endsWith(".gql") || lower.endsWith(".graphql")) return { label: "GQ", cls: "ext-gql", isPlainTs: false };
-    return { label: "TX", cls: "ext-ts", isPlainTs: true };
-  }
-
   function starterContentForFile(path: string): string {
     const lower = path.toLowerCase();
     const base = lower.split("/").pop() ?? lower;
@@ -1194,6 +1182,11 @@ function sampleBodyFromSchema(
 
   function syncBreadcrumbs(): void {
     if (presetBadgeEl) presetBadgeEl.textContent = activePreset.badge;
+    if (bcIconEl && activeFilePath) {
+      bcIconEl.innerHTML = materialFileIconSvg(activeFilePath, 14);
+    }
+    if (bcFileEl) bcFileEl.textContent = activeFilePath;
+    if (langModeEl) langModeEl.textContent = languageModeLabel(activeFilePath);
   }
 
   function renderFileTree(): void {
@@ -1202,11 +1195,10 @@ function sampleBodyFromSchema(
     fileTreeEl.innerHTML = files
       .map((f) => {
         const active = f.path === activeFilePath;
-        const badge = fileBadgeInfo(f.path);
         return `<div class="pg-tree-item${active ? " is-active" : ""}" role="treeitem" aria-selected="${active ? "true" : "false"}" data-tree-select="${esc(f.path)}">
-          <span class="pg-file-ts-dot ${badge.cls}" aria-hidden="true">${badge.label}</span>
+          ${materialFileIconSvg(f.path, 16)}
           <span class="pg-tree-name" title="${esc(f.path)}">${esc(f.path)}</span>
-          ${canClose ? `<button type="button" class="pg-tree-del" data-tree-del="${esc(f.path)}" aria-label="Delete ${esc(f.path)}" title="Delete">&times;</button>` : ""}
+          ${canClose ? `<button type="button" class="pg-tree-del" data-tree-del="${esc(f.path)}" aria-label="Delete ${esc(f.path)}" title="Delete">${MATERIAL_UI_ICONS.close(13)}</button>` : ""}
         </div>`;
       })
       .join("");
@@ -1233,18 +1225,14 @@ function sampleBodyFromSchema(
       .map((f) => {
         const active = f.path === activeFilePath;
         const canClose = files.length > 1;
-        const badge = fileBadgeInfo(f.path);
-        const dotHtml = badge.isPlainTs
-          ? ""
-          : `<span class="pg-file-dot ${badge.cls}" aria-hidden="true"></span>`;
         return `<div class="pg-file-tab${active ? " is-active" : ""}" data-file-path="${esc(f.path)}">
-          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}">${dotHtml}<span>${esc(f.path)}</span></button>
-          ${canClose ? `<button type="button" class="pg-file-close" data-delete-file="${esc(f.path)}" aria-label="Close ${esc(f.path)}">&times;</button>` : ""}
+          <button type="button" class="pg-file-tab-btn" data-select-file="${esc(f.path)}">${materialFileIconSvg(f.path, 15)}<span>${esc(f.path)}</span></button>
+          ${canClose ? `<button type="button" class="pg-file-close" data-delete-file="${esc(f.path)}" aria-label="Close ${esc(f.path)}">${MATERIAL_UI_ICONS.close(13)}</button>` : ""}
         </div>`;
       })
       .join("");
 
-    fileTabsEl.innerHTML = `${tabsHtml}<button type="button" class="pg-file-add" id="pg-add-file-btn" title="${LANG === "vi" ? "Thêm file (.ts, .tsx, .html, .css, .json, .env, .sql...)" : "Add file (.ts, .tsx, .html, .css, .json, .env, .sql...)"}">+</button>`;
+    fileTabsEl.innerHTML = tabsHtml;
 
     fileTabsEl.querySelectorAll("[data-select-file]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1260,10 +1248,6 @@ function sampleBodyFromSchema(
         if (path) deleteFileByPath(path);
       });
     });
-
-    document
-      .getElementById("pg-add-file-btn")
-      ?.addEventListener("click", promptNewFile);
 
     renderFileTree();
     syncBreadcrumbs();
@@ -2086,19 +2070,42 @@ function sampleBodyFromSchema(
     loadPreset(next);
   });
 
-  liveToggleBtn?.addEventListener("click", () => {
-    liveMode = !liveMode;
-    liveToggleBtn.classList.toggle("is-on", liveMode);
-    liveToggleBtn.setAttribute("aria-pressed", liveMode ? "true" : "false");
+  const setLiveMode = (next: boolean): void => {
+    liveMode = next;
+    liveToggleBtn?.classList.toggle("is-on", liveMode);
+    liveToggleBtn?.setAttribute("aria-pressed", liveMode ? "true" : "false");
+    if (statusLiveBtn) {
+      statusLiveBtn.classList.toggle("is-on", liveMode);
+      statusLiveBtn.setAttribute("aria-pressed", liveMode ? "true" : "false");
+      const lbl = statusLiveBtn.querySelector("span");
+      if (lbl) {
+        lbl.textContent =
+          LANG === "vi"
+            ? liveMode
+              ? "Live: Bật"
+              : "Live: Tắt"
+            : liveMode
+              ? "Live: On"
+              : "Live: Off";
+      }
+    }
     if (liveMode) {
       void bootCurrentProject(true, false);
     }
-  });
+  };
 
-  formatBtn?.addEventListener("click", () => {
+  liveToggleBtn?.addEventListener("click", () => setLiveMode(!liveMode));
+  statusLiveBtn?.addEventListener("click", () => setLiveMode(!liveMode));
+
+  const runFormatAction = (): void => {
     editorAdapter.formatDocument();
     setExtensionsOpen(false);
     showToast(LANG === "vi" ? "Đã định dạng code" : "Document formatted");
+  };
+
+  formatBtn?.addEventListener("click", runFormatAction);
+  document.querySelectorAll<HTMLButtonElement>('[data-pg-action="format"]').forEach((btn) => {
+    btn.addEventListener("click", runFormatAction);
   });
 
   // -------------------------------------------------------------------------
@@ -2174,7 +2181,7 @@ function sampleBodyFromSchema(
     const fileSection = `<div class="pg-ext-section">
       <div class="pg-ext-sec-title">${isVi ? "Tạo nhanh file theo đuôi mở rộng" : "Quick-Add Any File Extension"}</div>
       <div class="pg-ext-chips">
-        ${FILE_EXT_TEMPLATES.map((t) => `<button type="button" class="pg-ext-file-chip" data-create-ext="${esc(t.name)}"><span class="pg-file-ts-dot ${t.cls}">${esc(t.label.replace(".", "").slice(0, 2).toUpperCase())}</span><span>+ ${esc(t.label)}</span></button>`).join("")}
+        ${FILE_EXT_TEMPLATES.map((t) => `<button type="button" class="pg-ext-file-chip" data-create-ext="${esc(t.name)}">${materialFileIconSvg(t.name, 14)}<span>+ ${esc(t.label)}</span></button>`).join("")}
       </div>
     </div>`;
 
@@ -2228,7 +2235,8 @@ function sampleBodyFromSchema(
     });
   }
 
-  // Explorer Sidebar Toggle (always defaults collapsed unless persisted "1" so Monaco gets max width)
+  // VS Code Explorer Sidebar Toggle (open by default on >=1400px desktop, collapsed on narrower laptops)
+  const EXPLORER_STORAGE_KEY = "bunest-pg-explorer-v2";
   const setExplorerOpen = (open: boolean, persist = false): void => {
     if (!explorerEl || !explorerToggleBtn) return;
     explorerEl.classList.toggle("is-collapsed", !open);
@@ -2236,14 +2244,16 @@ function sampleBodyFromSchema(
     explorerToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
     if (persist) {
       try {
-        localStorage.setItem("bunest-pg-explorer", open ? "1" : "0");
+        localStorage.setItem(EXPLORER_STORAGE_KEY, open ? "1" : "0");
       } catch {}
     }
     editorAdapter.layout();
   };
-  let initialExplorerOpen = false;
+  let initialExplorerOpen = window.innerWidth >= 1400;
   try {
-    initialExplorerOpen = localStorage.getItem("bunest-pg-explorer") === "1";
+    const savedExplorer = localStorage.getItem(EXPLORER_STORAGE_KEY);
+    if (savedExplorer === "1") initialExplorerOpen = true;
+    else if (savedExplorer === "0") initialExplorerOpen = false;
   } catch {}
   setExplorerOpen(initialExplorerOpen, false);
 
@@ -2252,7 +2262,19 @@ function sampleBodyFromSchema(
     setExplorerOpen(explorerEl.classList.contains("is-collapsed"), true);
   });
 
+  let folderOpen = true;
+  explorerFolderBtn?.addEventListener("click", () => {
+    folderOpen = !folderOpen;
+    explorerFolderBtn.classList.toggle("is-closed", !folderOpen);
+    explorerFolderBtn.setAttribute("aria-expanded", folderOpen ? "true" : "false");
+    fileTreeEl?.classList.toggle("is-hidden", !folderOpen);
+    if (folderIconEl) {
+      folderIconEl.innerHTML = materialFolderIconSvg(folderOpen, 15);
+    }
+  });
+
   explorerAddBtn?.addEventListener("click", promptNewFile);
+  addFileBtn?.addEventListener("click", promptNewFile);
 
   // Expand / Restore Right Pane Fullscreen Toggle
   const setPreviewExpanded = (expanded: boolean): void => {
@@ -2296,13 +2318,18 @@ function sampleBodyFromSchema(
     if (drawerBackdropEl) drawerBackdropEl.hidden = !open;
     extToggleBtn?.classList.toggle("is-active", open);
     extToggleBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    settingsBtn?.classList.toggle("is-active", open);
+    settingsBtn?.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) renderExtensionsDrawer();
   };
 
-  extToggleBtn?.addEventListener("click", () => {
+  const toggleExtensionsDrawer = (): void => {
     if (!extDrawerEl) return;
     setExtensionsOpen(Boolean(extDrawerEl.hidden));
-  });
+  };
+
+  extToggleBtn?.addEventListener("click", toggleExtensionsDrawer);
+  settingsBtn?.addEventListener("click", toggleExtensionsDrawer);
 
   extCloseBtn?.addEventListener("click", () => {
     setExtensionsOpen(false);
@@ -2326,13 +2353,18 @@ function sampleBodyFromSchema(
     void bootCurrentProject(true, false);
   });
 
-  resetBtn?.addEventListener("click", () => {
+  const runResetAction = (): void => {
     const url = new URL(window.location.href);
     url.hash = "";
     history.replaceState({}, "", url.toString());
     loadPreset(activePreset);
     setExtensionsOpen(false);
     showToast(LANG === "vi" ? "Đã khôi phục mã nguồn mẫu" : "Preset reset to default");
+  };
+
+  resetBtn?.addEventListener("click", runResetAction);
+  document.querySelectorAll<HTMLButtonElement>('[data-pg-action="reset"]').forEach((btn) => {
+    btn.addEventListener("click", runResetAction);
   });
 
   shareBtn?.addEventListener("click", async () => {

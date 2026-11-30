@@ -8,6 +8,7 @@ import {
 } from "./navigation";
 import {
   buildPlaygroundAssets,
+  resolveInterFontsDir,
   resolveMonacoVsDir,
   type PlaygroundBundleResult,
 } from "./playground-bundler";
@@ -153,6 +154,31 @@ export function createDocsServer(
             "Cache-Control": "no-cache",
           },
         });
+      }
+
+      if (pathname.startsWith("/assets/fonts/")) {
+        const fontsRoot = resolve(resolveInterFontsDir());
+        const rel = pathname.slice("/assets/fonts/".length);
+        const resolvedFile = resolve(join(fontsRoot, rel));
+        if (
+          resolvedFile !== fontsRoot &&
+          !resolvedFile.startsWith(`${fontsRoot}/`) &&
+          !resolvedFile.startsWith(`${fontsRoot}\\`)
+        ) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const f = Bun.file(resolvedFile);
+        if (await f.exists()) {
+          return new Response(f, {
+            headers: {
+              "Content-Type": resolvedFile.endsWith(".woff2")
+                ? "font/woff2"
+                : "application/octet-stream",
+              "Cache-Control": "public, max-age=86400",
+            },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
       }
 
       if (pathname.startsWith("/assets/monaco/vs/")) {

@@ -14,6 +14,7 @@
     "./monaco-ts-grammar.ts",
     "./playground-ui.ts",
     "./di-graph-renderer.ts",
+    "./material-icons.ts",
     "./presets.ts",
     "./protocol.ts",
     "./share-codec.ts"
